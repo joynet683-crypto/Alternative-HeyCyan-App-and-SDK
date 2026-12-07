@@ -39,6 +39,12 @@ data class LiveTokenConfig(
     val renewable: Boolean = false,
     /** The session's image cap from the token response; 0 for the app default. */
     val maxImagesPerSession: Int = 0,
+    /** Direct personal-key sessions: a prebuilt Live voice name (e.g. "Kore"). */
+    val voiceName: String? = null,
+    /** Direct personal-key sessions: the BCP-47 locale that conditions the voice (e.g. "ko"). */
+    val languageCode: String? = null,
+    /** Direct personal-key sessions: visual token budget LOW / MEDIUM / HIGH. */
+    val mediaResolution: String? = null,
 ) {
     /** The old Free/Economy WebSocket proxy (/api/pro/live/free), kept as the old-server fallback. */
     val viaProxy: Boolean get() = reservationId == LiveTokenModes.PROXY_RESERVATION

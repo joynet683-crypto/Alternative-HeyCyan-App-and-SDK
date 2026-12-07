@@ -122,9 +122,27 @@ internal object GeminiLiveProtocol {
             val contextWindowCompression = JSONObject()
                 .put("triggerTokens", 25000)
                 .put("slidingWindow", JSONObject().put("targetTokens", 8000))
+            val generationConfig = JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+            // Direct personal-key sessions pick the voice and locale explicitly: without languageCode
+            // a prebuilt voice is conditioned on en-US, which tints Korean answers with an accent.
+            val voice = config.voiceName?.takeIf { it.isNotBlank() }
+            val locale = config.languageCode?.takeIf { it.isNotBlank() }
+            if (voice != null || locale != null) {
+                val speechConfig = JSONObject()
+                voice?.let {
+                    speechConfig.put(
+                        "voiceConfig",
+                        JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", it)),
+                    )
+                }
+                locale?.let { speechConfig.put("languageCode", it) }
+                generationConfig.put("speechConfig", speechConfig)
+            }
+            // Fewer visual tokens per frame means a faster first audio chunk for photo questions.
+            config.mediaResolution?.takeIf { it.isNotBlank() }?.let { generationConfig.put("mediaResolution", it) }
             JSONObject()
                 .put("model", config.model)
-                .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
+                .put("generationConfig", generationConfig)
                 .put("realtimeInputConfig", realtimeInputConfig)
                 .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject())

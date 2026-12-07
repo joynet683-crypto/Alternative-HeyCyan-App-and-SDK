@@ -72,7 +72,7 @@ internal class GeminiLiveQuestions(
             settings = ImageQuestionPreferences.get(context),
             userQuestion = null,
         )
-        val useRelay = !hasPaidPlan(context)
+        val useRelay = !hasPaidPlan(context) && !com.fersaiyan.cyanbridge.ai.live.GeminiDirectPrefs.isActive(context)
         Log.i("GeminiLive", "Live started from the dashboard useRelay=$useRelay")
         GeminiLivePermissionGateActivity.launch(
             context = context,
@@ -120,17 +120,18 @@ internal class GeminiLiveQuestions(
             val launchContext = screen?.activity ?: env.appContext
             try {
                 val isPro = hasPaidPlan(launchContext)
+                val direct = com.fersaiyan.cyanbridge.ai.live.GeminiDirectPrefs.isActive(launchContext)
                 GeminiLivePermissionGateActivity.launch(
                     context = launchContext,
                     language = languageTag,
                     imagePrompt = baseImagePrompt,
                     initialImagePath = imagePath,
                     initialPrompt = initialPrompt,
-                    useRelay = !isPro,
+                    useRelay = !isPro && !direct,
                 )
                 Log.i(
                     "GeminiLive",
-                    "Requested Live launch initialImage=${!imagePath.isNullOrBlank()} useRelay=${!isPro}",
+                    "Requested Live launch initialImage=${!imagePath.isNullOrBlank()} useRelay=${!isPro && !direct} direct=$direct",
                 )
                 // Keep a visible in-app stop action when MainActivity is open; the
                 // foreground service notification remains the background Stop control.

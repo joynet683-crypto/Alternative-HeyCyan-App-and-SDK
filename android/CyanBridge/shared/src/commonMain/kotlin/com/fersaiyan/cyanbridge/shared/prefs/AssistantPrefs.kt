@@ -52,6 +52,31 @@ object AssistantPrefs {
     }
 
     /**
+     * Personal Gemini API key (Google AI Studio, `AIza…`): connects straight to Google instead of
+     * the CyanBridge relay. The key itself lives in [GeminiDirectSecrets].
+     */
+    object GeminiDirect : PrefsFile("gemini_direct_prefs") {
+        /** "Direct Gemini Mode": the personal key replaces the relay for Live and questions. */
+        val enabled = boolean("enabled", false)
+        /** Live model id, e.g. gemini-4-live (fastest first audio) or gemini-3.8-live. */
+        val liveModel = string("live_model", "gemini-4-live")
+        /** One-shot question model id, e.g. gemini-3.5-flash-lite (fastest) or gemini-3.8-flash. */
+        val questionModel = string("question_model", "gemini-3.5-flash-lite")
+        /** Prebuilt Live voice for Korean speech (see the Live speechConfig voice list). */
+        val voiceName = string("voice_name", "Kore")
+        /** When the connection test last succeeded (wall clock ms); 0 before the first. */
+        val lastTestAtMs = long("last_test_at_ms", 0L)
+        val lastTestSetupMs = long("last_test_setup_ms", 0L)
+        val lastTestFirstAudioMs = long("last_test_first_audio_ms", 0L)
+        val lastTestModel = string("last_test_model", "")
+    }
+
+    /** The personal Gemini API key: encrypted at rest on Android (Keystore), never logged. */
+    object GeminiDirectSecrets : PrefsFile("gemini_direct_secrets", secure = true) {
+        val apiKey = string("api_key", "")
+    }
+
+    /**
      * OpenAI-compatible server behind the Local provider. The API key is in [RemoteOpenAiSecrets]
      * on Android and in the Keychain on iOS.
      */
@@ -84,6 +109,7 @@ object AssistantPrefs {
 
     val files: List<PrefsFile> = listOf(
         Provider, WakeWord, ImageQuestions, LegacyVisionProfile, Language, GeminiLive,
+        GeminiDirect, GeminiDirectSecrets,
         RemoteOpenAi, RemoteOpenAiSecrets, QuestionRouting,
     )
 }

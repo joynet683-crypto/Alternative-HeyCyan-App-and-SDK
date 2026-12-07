@@ -14,6 +14,8 @@
     <string name="settings_appearance">모양</string>
     <string name="settings_appearance_description">테마, 강조색 프로필, 동적 색상 및 대비</string>
     <string name="settings_custom_ai_provider">AI 제공업체</string>
+    <string name="settings_gemini_direct">Gemini 직접 연결 (개인 키)</string>
+    <string name="settings_gemini_direct_description">내 API 키로 릴레이 없이 실시간 대화</string>
     <string name="settings_memory_privacy">메모리 개인정보 보호</string>
     <string name="settings_transcripts">텍스트 변환</string>
     <string name="settings_data">데이터</string>

@@ -33,6 +33,8 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_appearance_description">Theme, accent profile, dynamic color, and contrast</string>
     <string name="settings_custom_ai_provider">AI provider</string>
+    <string name="settings_gemini_direct">Gemini direct (personal key)</string>
+    <string name="settings_gemini_direct_description">Real-time Gemini with your own API key, no relay</string>
     <string name="settings_memory_privacy">Memory Privacy</string>
     <string name="settings_transcripts">Transcripts</string>
     <string name="settings_data">Data</string>

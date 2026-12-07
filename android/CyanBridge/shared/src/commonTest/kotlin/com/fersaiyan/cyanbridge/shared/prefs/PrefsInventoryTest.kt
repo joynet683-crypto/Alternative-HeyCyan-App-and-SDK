@@ -121,6 +121,15 @@ class PrefsInventoryTest {
         app_language/selected_language STRING null ios=cyanbridge_app_language/selected_language
         gemini_live/pro_economy BOOLEAN true
         gemini_live/live_image_delay INT 0
+        gemini_direct_prefs/enabled BOOLEAN false
+        gemini_direct_prefs/live_model STRING "gemini-4-live"
+        gemini_direct_prefs/question_model STRING "gemini-3.5-flash-lite"
+        gemini_direct_prefs/voice_name STRING "Kore"
+        gemini_direct_prefs/last_test_at_ms LONG 0
+        gemini_direct_prefs/last_test_setup_ms LONG 0
+        gemini_direct_prefs/last_test_first_audio_ms LONG 0
+        gemini_direct_prefs/last_test_model STRING ""
+        gemini_direct_secrets (secure)/api_key STRING ""
         remote_openai_prefs/base_url STRING "" ios=cyanbridge_remote_openai/base_url
         remote_openai_prefs/api_key STRING ""
         remote_openai_prefs/model STRING "" ios=cyanbridge_remote_openai/model

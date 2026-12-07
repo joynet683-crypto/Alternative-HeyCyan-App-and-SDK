@@ -94,7 +94,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
                 }
             )
         }
-        client = GeminiLiveClient(this, this, tokenProvider = GeminiLiveDebugEndpoint.tokenProvider(this))
+        client = GeminiLiveClient(this, this, tokenProvider = GeminiLiveTokenRouter.providerFor(this))
         announcementTts = TtsSpeaker(applicationContext, TAG)
         visionController = GeminiLiveVisionController(this, client!!) { message ->
             visionStatus = message

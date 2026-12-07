@@ -75,6 +75,8 @@ data object RequestMicrophone : ScreenEffect
 /** The visible Gemini Live session: status lines, timers, start and stop. */
 class GeminiLiveViewModel(
     private val session: GeminiLiveSession,
+    /** The user's own Gemini API key replaces the relay ("Direct Gemini Mode"); no plan is needed. */
+    private val directKeyMode: () -> Boolean = { false },
     private val hasPaidPlan: () -> Boolean,
 ) : ViewModel() {
     private val _state = MutableStateFlow(GeminiLiveScreenState())
@@ -82,7 +84,7 @@ class GeminiLiveViewModel(
     private val effects = ScreenEffects()
     val effectFlow get() = effects.flow
 
-    private var useRelayForFreeTier = !hasPaidPlan()
+    private var useRelayForFreeTier = !directKeyMode() && !hasPaidPlan()
     private var listening = false
     private var resumed = false
     private var startedAtMs = 0L
@@ -106,23 +108,30 @@ class GeminiLiveViewModel(
         if (granted) startLive() else effects.toast("Microphone permission is required for Gemini Live", long = true)
     }
 
-    /** Start: explains the Pro direct or Free relay route, then asks for the microphone. */
+    /** Start: explains the personal-key, Pro direct or Free relay route, then asks for the microphone. */
     fun requestStart() {
-        // Pro connects directly with a constrained token. Free connects to the authenticated
-        // CyanBridge WebSocket proxy, which retains both Google credentials on Vercel.
+        // Direct mode streams straight to Google with the user's own API key (no relay, no daily
+        // limit). Pro connects directly with a constrained token; Free uses the CyanBridge proxy.
+        val direct = directKeyMode()
         val isPro = hasPaidPlan()
-        useRelayForFreeTier = !isPro
-        val message = if (isPro) {
-            "Gemini Live (Pro) uses an ephemeral token + GCP Vertex paid route. Your microphone streams " +
+        useRelayForFreeTier = !direct && !isPro
+        val message = when {
+            direct -> "Gemini Live uses your personal Gemini API key: the microphone and glasses images " +
+                "stream straight from this phone to Google, with no CyanBridge relay in between and no " +
+                "25-minute daily limit. Usage is billed to your own Google AI Studio key."
+            isPro -> "Gemini Live (Pro) uses an ephemeral token + GCP Vertex paid route. Your microphone streams " +
                 "directly to Google with a short-lived token (no API key on device). Glasses vision is streamed live."
-        } else {
-            "Gemini Live (Free) routes continuously through the CyanBridge server. Vercel holds the " +
+            else -> "Gemini Live (Free) routes continuously through the CyanBridge server. Vercel holds the " +
                 "Google API key and ephemeral token while proxying selected speech and images. " +
                 "No Google credential is stored on this device."
         }
         effects.send(
             ScreenDialog(
-                title = if (isPro) "Gemini Live — Pro (direct)" else "Gemini Live — Free (relay)",
+                title = when {
+                    direct -> "Gemini Live — Direct (personal key)"
+                    isPro -> "Gemini Live — Pro (direct)"
+                    else -> "Gemini Live — Free (relay)"
+                },
                 message = message + " Compatible streaming glasses contribute visual context. Other Pro models are unaffected.",
                 positive = DialogButton("Continue") {
                     if (session.microphoneGranted()) startLive() else effects.send(RequestMicrophone)

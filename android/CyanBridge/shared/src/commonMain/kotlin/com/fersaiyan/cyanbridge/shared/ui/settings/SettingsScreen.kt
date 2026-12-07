@@ -122,6 +122,10 @@ data class SettingsUiState(
     val mediaSyncFlowAvailable: Boolean = false,
     /** The remembered media sync flow; null asks on every Sync tap. */
     val mediaSyncFlow: GlassesSyncFlow? = null,
+    /** A personal Gemini API key screen exists (Android only for now). */
+    val geminiDirectAvailable: Boolean = false,
+    /** State line for the personal-key card: on/off, masking, last latency. */
+    val geminiDirectStatus: String = "",
 )
 
 /** Platform-owned effects stay in the platform layer; this composable only renders state and dispatches intent. */
@@ -160,6 +164,7 @@ interface SettingsScreenActions {
     fun downloadVoiceModel() = Unit
     fun setVisionAssistanceEnabled(enabled: Boolean) = Unit
     fun setMediaSyncFlow(flow: GlassesSyncFlow?) = Unit
+    fun openGeminiDirect() = Unit
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalResourceApi::class)
@@ -264,6 +269,19 @@ fun SettingsScreen(
                             onDismissRequest = { choosing = false },
                         )
                     }
+                }
+            }
+            if (state.geminiDirectAvailable) {
+                item {
+                    QuickActionCard(
+                        title = stringResource(Res.string.settings_gemini_direct),
+                        subtitle = state.geminiDirectStatus.ifBlank {
+                            stringResource(Res.string.settings_gemini_direct_description)
+                        },
+                        actionLabel = stringResource(Res.string.action_open),
+                        onClick = actions::openGeminiDirect,
+                        testTag = "settings_gemini_direct",
+                    )
                 }
             }
             item {

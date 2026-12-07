@@ -35,6 +35,7 @@ import com.fersaiyan.cyanbridge.agent.ProSubscriptionServerPrefs
 import com.fersaiyan.cyanbridge.agent.ProSubscriptionVerifier
 import com.fersaiyan.cyanbridge.ai.router.AiProviderPrefs
 import com.fersaiyan.cyanbridge.ai.router.AiProviderType
+import com.fersaiyan.cyanbridge.ai.live.GeminiDirectPrefs
 import com.fersaiyan.cyanbridge.ai.vision.ImageQuestionPreferences
 import com.fersaiyan.cyanbridge.integrations.knowledge.KnowledgeImportCoordinator
 import com.fersaiyan.cyanbridge.integrations.knowledge.KnowledgeSource
@@ -255,7 +256,24 @@ class SettingsDestination : NavScreen(), SettingsScreenActions {
             visionAssistanceEnabled = VisionAssistancePreferences.isEnabled(visionAssistancePreferences()),
             mediaSyncFlowAvailable = true,
             mediaSyncFlow = AppPrefs.Main.mediaSyncFlow[this],
+            geminiDirectAvailable = true,
+            geminiDirectStatus = geminiDirectStatus(),
         )
+    }
+
+    /** The personal-key card line: whether direct mode is on, the masked key and the Live model. */
+    private fun geminiDirectStatus(): String {
+        val masked = GeminiDirectPrefs.maskedKey(this)
+        return when {
+            masked.isBlank() -> "꺼짐 · 개인 키 없음 (릴레이 사용)"
+            GeminiDirectPrefs.isActive(this) ->
+                "켜짐 · $masked · ${GeminiDirectPrefs.liveModel(this)}"
+            else -> "꺼짐 · 키 $masked 저장됨"
+        }
+    }
+
+    override fun openGeminiDirect() {
+        startActivity(AppRoute.GEMINI_DIRECT.intent(this))
     }
 
     override fun setMediaSyncFlow(flow: GlassesSyncFlow?) {

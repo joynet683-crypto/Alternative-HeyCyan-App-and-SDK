@@ -54,9 +54,14 @@ class GeminiLiveDestination : NavScreen() {
                     context = applicationContext,
                     initialImagePath = intent.getStringExtra(EXTRA_INITIAL_IMAGE_PATH)?.takeIf { it.isNotBlank() },
                     initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT)?.takeIf { it.isNotBlank() },
+                    // The personal key (Direct Gemini Mode) wins over the relay; null keeps the relay.
+                    tokenProvider = GeminiLiveTokenRouter.providerFor(applicationContext),
                 )
                 val platform = AndroidProAccountPlatform(applicationContext)
-                GeminiLiveViewModel(session) { platform.entitlement.hasPaidPlan() }.also(session::attach)
+                val appContext = applicationContext
+                GeminiLiveViewModel(session, directKeyMode = { GeminiDirectPrefs.isActive(appContext) }) {
+                    platform.entitlement.hasPaidPlan()
+                }.also(session::attach)
             }
         }
     }
@@ -67,6 +72,8 @@ class GeminiLiveDestination : NavScreen() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Warm DNS + TLS for the direct host before the user presses Start (no-op on the relay route).
+        GeminiDirectWarmup.warm(applicationContext)
         setContentView(R.layout.activity_gemini_live)
         val status = findViewById<TextView>(R.id.gemini_live_status)
         val elapsed = findViewById<TextView>(R.id.gemini_live_elapsed)
@@ -120,12 +127,13 @@ private class AndroidGeminiLiveSession(
     context: Context,
     private val initialImagePath: String?,
     private val initialPrompt: String?,
+    tokenProvider: GeminiLiveTokenProvider? = null,
 ) : GeminiLiveSession, GeminiLiveClient.Listener {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope: CoroutineScope = MainScope()
     private lateinit var viewModel: GeminiLiveViewModel
-    private val client = GeminiLiveClient(this.context, this)
+    private val client = GeminiLiveClient(this.context, this, tokenProvider = tokenProvider)
     private val visionController = GeminiLiveVisionController(this.context, client) { message ->
         onMain { viewModel.onVisionStatus(message) }
     }
