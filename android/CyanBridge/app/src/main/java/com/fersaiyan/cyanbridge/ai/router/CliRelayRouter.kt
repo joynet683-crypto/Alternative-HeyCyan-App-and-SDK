@@ -99,7 +99,13 @@ object CliRelayClient {
         backendOverride: CliRelayBackend? = null,
         modelOverride: String? = null,
         onDelta: ((String) -> Unit)? = null,
-    ): Result<String> = relay(context).voiceQuery(prompt, backendOverride, modelOverride, onDelta)
+    ): Result<String> {
+        // Direct Gemini Mode: the personal key answers on Google's side, with no relay hop.
+        if (com.fersaiyan.cyanbridge.ai.direct.DirectGeminiClient.shouldHandle(context, backendOverride)) {
+            return com.fersaiyan.cyanbridge.ai.direct.DirectGeminiClient.text(context, prompt, modelOverride, onDelta)
+        }
+        return relay(context).voiceQuery(prompt, backendOverride, modelOverride, onDelta)
+    }
 
     suspend fun voiceQueryDetailed(
         context: Context,
@@ -122,18 +128,35 @@ object CliRelayClient {
         turnNote: String? = null,
         history: List<RelayTurn> = emptyList(),
         onDelta: ((String) -> Unit)? = null,
-    ): Result<String> = relay(context).imageQuery(
-        image = imageMedia(imagePath),
-        prompt = prompt,
-        backendOverride = backendOverride,
-        modelOverride = modelOverride,
-        audio = audioPath?.let { audioMedia(context, it) },
-        spokenQuestion = spokenQuestion,
-        systemContext = systemContext,
-        turnNote = turnNote,
-        history = history,
-        onDelta = onDelta,
-    )
+    ): Result<String> {
+        // Direct Gemini Mode: photo (and spoken question) upload straight to the personal key's model.
+        if (com.fersaiyan.cyanbridge.ai.direct.DirectGeminiClient.shouldHandle(context, backendOverride)) {
+            return com.fersaiyan.cyanbridge.ai.direct.DirectGeminiClient.image(
+                context = context,
+                imagePath = imagePath,
+                prompt = prompt,
+                audioPath = audioPath,
+                spokenQuestion = spokenQuestion,
+                systemContext = systemContext,
+                turnNote = turnNote,
+                history = history,
+                modelOverride = modelOverride,
+                onDelta = onDelta,
+            )
+        }
+        return relay(context).imageQuery(
+            image = imageMedia(imagePath),
+            prompt = prompt,
+            backendOverride = backendOverride,
+            modelOverride = modelOverride,
+            audio = audioPath?.let { audioMedia(context, it) },
+            spokenQuestion = spokenQuestion,
+            systemContext = systemContext,
+            turnNote = turnNote,
+            history = history,
+            onDelta = onDelta,
+        )
+    }
 
     suspend fun audioQuery(
         context: Context,

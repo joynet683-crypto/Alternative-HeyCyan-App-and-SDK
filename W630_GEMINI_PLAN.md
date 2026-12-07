@@ -72,13 +72,35 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
   펌웨어 버전을 남길 것 — 원인 판별의 유일한 근거입니다.
 - **주의**: OTA(펌웨어 업데이트)는 벽돌 위험이 있으니 초기에는 실행하지 마세요(`docs/OTA_FIRMWARE_SOURCES.md`).
 
-### P2. 본인 제미나이 API 키 직접 사용
-- [ ] 설정 → AI 제공자에 **Gemini (직접 입력)** 항목 추가: API 키, 모델 ID(예: `gemini-2.5-flash`), Live 사용 여부
-- [ ] 키는 `EncryptedSharedPreferences`/Android Keystore 로 저장, 로그·크래시 리포트에 절대 노출 금지
-- [ ] 이미지 질문은 1회 호출(저비용 모델), 실시간 대화만 Live 세션으로 분리 → 비용 절감
-- [ ] 실패 시 폴백: 현재 릴레이 경로로 되돌릴 수 있게 토글 유지
-- **수용 기준**: 키 입력 후 광고 없이 질문→답변이 안경 스피커로 나오고, 키 삭제 시 릴레이 경로로 복귀
-- **관련 파일**: `ai/live/GeminiLiveTokenProvider.kt`, `ai/live/GeminiLiveProtocol.kt`, `ai/router/AiProviderPrefs.kt`, 설정 화면(`agent/`·`ui/`)
+### P2. 본인 제미나이 API 키 직접 사용 (완료 — 2026-12-07)
+- [x] 설정에 **Gemini 직접 연결 (개인 키)** 화면 추가: 키 입력·저장·삭제, 직접 연결 토글, Live/사진 모델 선택, **연결 테스트**
+- [x] 키는 `EncryptedSharedPreferences`(Android Keystore, AES-256)에만 저장. 화면에는 `AIza…4f9c` 형태로만 표시, 로그·진단·백업에 원문 금지
+- [x] 실시간 대화는 **Google Live WebSocket에 직접 연결**(`?key=`), 릴레이 25분/일 제한·Pro 예약 없음
+- [x] 사진 질문은 한 번 호출 모델(`gemini-3.5-flash-lite`)로 분리 — 화면에서 선택
+- [x] 키 삭제·토글 끄기 시 기존 CyanBridge 릴레이 경로로 즉시 복귀
+- **수용 기준**: 키 저장 → 연결 테스트가 실제 ms를 보여 주고 → 폰 마이크/스피커로 실시간 대화 시작 → 키 삭제 시 릴레이 복귀
+- **구현 파일**
+  - `ai/live/GeminiDirectPrefs.kt` — 키·모델·테스트 결과 저장, 키 형식 검사, 마스킹
+  - `ai/live/GeminiDirectLiveTokenProvider.kt` — 직접 Live 설정(`LiveTokenConfig` mode=`direct`), 토큰 라우터, DNS/TLS 워밍업
+  - `ai/live/GeminiDirectConnectionTest.kt` — 모델 조회(키 확인) → Live `setupComplete` → 첫 오디오까지 단계별 ms 측정
+  - `ai/live/GeminiDirectDestination.kt` — 설정 화면(한국어/영어 병기), `AppRoute.GEMINI_DIRECT`
+  - `ai/live/GeminiLiveProtocol.kt` — `speechConfig`(음성 `Kore` + `languageCode ko`)와 `mediaResolution` 추가
+  - `shared/.../live/GeminiLiveViewModel.kt` — 직접 연결 모드 안내 문구(요금·릴레이 없음)
+  - `shared/.../prefs/AssistantPrefs.kt` — `gemini_direct_prefs`(일반) / `gemini_direct_secrets`(암호화)
+- **지연 최소화 조치**
+  1. 기본 모델 `gemini-4-live` — Gemini 3.8 Live 대비 첫 음성(TTFA) 3배 이상 빠름(Google 문서, 2026-12)
+  2. 한국어일 때 음성 `Kore` + `languageCode: ko` — en-US 억양 보정 지연/발음 문제 제거
+  3. 사진은 `MEDIA_RESOLUTION_MEDIUM`(HIGH의 1/4 토큰)으로 업로드·첫 응답 단축
+  4. VAD: 말 시작 HIGH 감도·무음 500 ms·prefix 40 ms(기존 유지) + 앱이 `goAway` 때 즉시 로컬 재설정(릴레이 왕복 없음)
+  5. 화면 진입 시 같은 호스트로 `models` 조회를 미리 보내 DNS/TLS 세션을 데움(90초 스로틀, 토큰 비용 없음)
+  6. 40 ms PCM 패킷 스트리밍·24 kHz 즉시 재생 파이프라인은 기존 그대로 사용(추가 버퍼 없음)
+- **사용법**: 설정 → **Gemini 직접 연결 (개인 키)** → AI Studio 키(`AIza…`) 붙여넣기 → **키 저장** → **연결 테스트**(예: `연결 성공 · 첫 음성까지 900ms`) → **실시간 대화 시작**
+- **주의**: 키는 공개 저장소에 절대 커밋하지 않습니다. 앱 안에서만 저장됩니다. 무료 등급은 데이터가 제품 개선에 쓰일 수 있고, 유료 등급은 분당 과금됩니다.
+
+### P2b. 사진/음성 한 번 질문의 직접 호출 (다음 단계)
+- [ ] `CliRelayClient.imageQuery`/`voiceQuery`가 직접 모드에서 `generativelanguage.googleapis.com` SSE(`streamGenerateContent`)로 분기
+- [ ] 안경 버튼 질문이 계정 없이도 개인 키로 답하고, 문장 단위 TTS는 기존 스트리밍 재생 유지
+- **수용 기준**: Pro 계정 없이 사진 질문 1회 → 2초 안에 첫 문장 재생
 
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
