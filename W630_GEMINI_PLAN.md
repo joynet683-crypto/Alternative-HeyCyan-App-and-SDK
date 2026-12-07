@@ -47,15 +47,21 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 3. 단계별 로드맵
 
-### P0. 자동 빌드 파이프라인 (지금)
+### P0. 자동 빌드 파이프라인 (완료)
 - [x] 포크 + `ci/build-w630-apk.sh` (arm64-v8a 디버그 APK, 아티팩트 업로드)
-- [ ] **`ci/build-w630-apk.sh` 를 호출하는 `.github/workflows/build-w630-apk.yml` 추가 — 워크플로 파일은
-      연결된 GitHub 권한으로 쓸 수 없어서 GitHub 웹에서 한 번 직접 추가해야 합니다(25줄 내외).**
-- [ ] Actions 첫 실행 성공 확인 → `cyanbridge-w630-debug-apk` 아티팩트 확보
+- [x] `.github/workflows/build-w630-apk.yml` 추가 (GitHub App 에 workflows 권한이 없어 웹에서 1회 직접 커밋)
+- [x] Actions 첫 실행 성공 (run 47753004751, 12분 39초) → `cyanbridge-w630-debug-apk` 아티팩트 생성
+- [ ] 폰에 설치·실행 확인(안경 없이도 UI 진입)
 - **수용 기준**: 워크플로 녹색, `app-debug.apk` 다운로드 가능, 폰에 설치·실행됨(안경 없이도 UI 진입)
-- **알려진 위험**: 이 포크의 첫 호스팅 빌드는 (a) compileSdk 37.1 플랫폼 자동 설치, (b) NDK+CMake
-  네이티브(llama.cpp) 컴파일, (c) MYVU 서브모듈 고정 커밋 부재 우회 — 이 세 가지에서 걸릴 수 있어
-  첫 실행 로그를 보고 `ci/build-w630-apk.sh` 를 고쳐 나가야 할 수 있습니다.
+
+**첫 빌드에서 실제로 막혔고 해결한 것**
+1. **MYVU 서브모듈 고정 커밋 부재** — `a3b0d31…` 이 MYVU 저장소에 없어 `submodules: recursive` 가 실패.
+   → `ci/build-w630-apk.sh` 가 고정 커밋 → `cyanbridge-myvu-connection-fixes` 브랜치 순으로 대체 (실제 사용: `0d5fd45`).
+2. **그 대체 소스에 `ConnectionManager.autoReconnectAttempt()` 가 없음** — 컴파일 오류 1건
+   (`MeizuMyvuManager.kt`, `Unresolved reference`). → 재연결 연속실패 횟수를 매니저 안에서 직접 세도록 수정
+   (커밋 `ba592ae0`). **Meizu MYVU 전용 경로라 W630 동작에는 영향 없음.**
+3. SDK 패키지는 `platforms;android-37.1`, `ndk;27.2.12479018`, `cmake;3.22.1` 이 실제로 설치됨
+   (`build-tools;37.1.0` 은 목록에 없어 AGP 자동 설치로 처리). JDK 는 Temurin 21 로 빌드.
 
 ### P1. W630 실기 연결 검증 (수령 당일)
 - [ ] BLE 페어링 → 기기 목록에 W630 표시, 연결 유지
@@ -92,6 +98,13 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - [ ] (선택) 태그 푸시 시 Release 에 APK 첨부하는 잡 추가
 
 ## 4. APK 받아서 설치하는 방법
+
+**현재 최신 빌드 결과** (2026-12-07, run 47753004751)
+- APK: `app-debug.apk`, **165 MB**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+- SHA256: `5e2d61e48d016585b58badaa313120a441483f7325b35f32f37d13b21d14955f`
+- 아티팩트 zip: 61 MB (`cyanbridge-w630-debug-apk`)
+- 네이티브 확인: `libcyan_llama.so` + `libggml-cpu-android_armv8.0~armv9.2` 7종 포함
+
 
 1. GitHub 저장소 → **Actions** → **Build W630 debug APK** → **Run workflow** (ABI: `arm64-v8a`)
 2. 실행이 끝나면 해당 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 다운로드(압축 해제하면 `app-debug.apk`)
