@@ -68,6 +68,16 @@ class MeizuMyvuManager private constructor(context: Context) : ConnectionManager
     /** The last failure showed HeyCyan glasses, not MYVU: no automatic retries until the user connects again. */
     @Volatile
     private var wrongGlassesDetected = false
+    /**
+     * MYVU 재연결 연속 실패 횟수.
+     *
+     * 상류 저장소는 서브모듈 고정 커밋의 `ConnectionManager.autoReconnectAttempt()` 를 쓰지만,
+     * 그 커밋이 MYVU 공개 저장소에 남아 있지 않아 공개 브랜치 소스로 빌드합니다(ci/build-w630-apk.sh).
+     * 공개 브랜치에는 그 접근자가 없으므로 같은 의미(READY 에서 0으로 초기화, FAILED 마다 +1)를 여기서 셉니다.
+     * W630(HeyCyan) 동작에는 영향이 없고 Meizu MYVU 연결에만 쓰입니다.
+     */
+    @Volatile
+    private var autoReconnectStreak = 0
     @Volatile
     private var relayUnavailableSinceMs = 0L
     private val relayFailureTimeout = Runnable {
@@ -252,6 +262,7 @@ class MeizuMyvuManager private constructor(context: Context) : ConnectionManager
                 if (failureReason != null) ": $failureReason" else "",
         )
         if (connectionState == ConnectionState.READY) {
+            autoReconnectStreak = 0
             if (relayReady) updateRelayReadiness(true) else scheduleRelayFailureTimeout()
         } else if (connectionState == ConnectionState.FAILED) {
             lastFailureElapsedMs = SystemClock.elapsedRealtime()
@@ -265,7 +276,8 @@ class MeizuMyvuManager private constructor(context: Context) : ConnectionManager
                 Log.w(TAG, "MYVU connection reached HeyCyan glasses; automatic retries stop until the user connects")
             }
             Log.w(TAG, "MYVU connection failed at ${failure.stage}: ${failure.reason}")
-            val retry = connection.autoReconnectAttempt()
+            autoReconnectStreak += 1
+            val retry = autoReconnectStreak
             if (MeizuMyvuConnectionPolicy.shouldPromptFailure(retry, wrongGlassesDetected)) {
                 reportFailureOnce(failure)
             } else {
