@@ -36,6 +36,8 @@ object DiagnosticRedactor {
         Rule(Regex("""eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}""")) { "<jwt>" },
         Rule(Regex("""\bsk-[A-Za-z0-9_-]{16,}""")) { "<api-key>" },
         Rule(Regex("""\bAIza[0-9A-Za-z_-]{30,}""")) { "<api-key>" },
+        // Auth keys issued by AI Studio since 2026-05-28 (`AQ.` + a dotted, base64url-ish body).
+        Rule(Regex("""\bAQ\.[0-9A-Za-z._-]{20,}""")) { "<api-key>" },
         Rule(Regex("""\bAR\|\d+\|[0-9a-fA-F]{16,}""")) { "<client-token>" },
         Rule(Regex("""\b(gh[pousr]_)[A-Za-z0-9]{20,}""")) { "<github-token>" },
         Rule(Regex("""\brelay_[A-Za-z0-9_-]{30,}""")) { "relay_<token>" },

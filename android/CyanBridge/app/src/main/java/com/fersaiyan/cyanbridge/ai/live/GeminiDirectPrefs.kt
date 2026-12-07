@@ -14,8 +14,21 @@ import com.fersaiyan.cyanbridge.shared.prefs.set
  * the app falls back to the CyanBridge relay instead of crashing.
  */
 object GeminiDirectPrefs {
-    /** Google AI Studio keys start with this prefix. */
-    const val KEY_PREFIX = "AIza"
+    /**
+     * Google AI Studio key prefixes. Since 2026-05-28 every new AI Studio key is an **auth key**
+     * (`AQ.…`, about 53 characters); older **standard keys** (`AIza…`) keep working, so both are
+     * accepted here. The prefix is only a quick plausibility check; the network answers the rest.
+     */
+    val KEY_PREFIXES: List<String> = listOf("AQ.", "AIza")
+
+    private const val MIN_KEY_LENGTH = 20
+    private const val MAX_KEY_LENGTH = 200
+
+    /** `AQ.` for an auth key, `AIza` for a legacy standard key, else null. */
+    fun prefixOf(key: String): String? {
+        val trimmed = key.trim()
+        return KEY_PREFIXES.firstOrNull { trimmed.startsWith(it) }
+    }
 
     /** Models offered on the Direct Gemini screen, fastest first. */
     val LIVE_MODELS: List<GeminiModelChoice> = listOf(
@@ -50,12 +63,12 @@ object GeminiDirectPrefs {
     )
 
     fun apiKey(context: Context): String = runCatching {
-        AssistantPrefs.GeminiDirectSecrets.apiKey[context.applicationContext].trim()
+        normalizeKey(AssistantPrefs.GeminiDirectSecrets.apiKey[context.applicationContext])
     }.getOrDefault("")
 
     fun setApiKey(context: Context, key: String) {
         runCatching {
-            AssistantPrefs.GeminiDirectSecrets.apiKey[context.applicationContext] = key.trim()
+            AssistantPrefs.GeminiDirectSecrets.apiKey[context.applicationContext] = normalizeKey(key)
         }.onFailure { android.util.Log.w("GeminiDirect", "Could not store the key: ${it.javaClass.simpleName}") }
     }
 
@@ -65,17 +78,35 @@ object GeminiDirectPrefs {
         }.onFailure { android.util.Log.w("GeminiDirect", "Could not clear the key: ${it.javaClass.simpleName}") }
     }
 
+    /**
+     * The pasted text as the key itself: trims, drops the quotes a copy can add, and removes the line
+     * breaks that a note, a chat bubble or a wrapped terminal can leave inside the key. Keys never
+     * contain whitespace, so nothing real is lost.
+     */
+    fun normalizeKey(raw: String): String =
+        raw.trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+            .filterNot(Char::isWhitespace)
+
     /** True when the key looks like an AI Studio key; the network check is the real test. */
     fun isKeyPlausible(key: String): Boolean {
-        val trimmed = key.trim()
-        return trimmed.startsWith(KEY_PREFIX) && trimmed.length in 30..80 && trimmed.none(Char::isWhitespace)
+        val trimmed = normalizeKey(key)
+        if (prefixOf(trimmed) == null) return false
+        // AI Studio's key list shows a shortened form (`AQ.…4f9c`, `AIza…4f9c`); that is not the key.
+        if (trimmed.contains("…") || trimmed.contains("...")) return false
+        if (trimmed.length !in MIN_KEY_LENGTH..MAX_KEY_LENGTH) return false
+        // Keys are printable ASCII without spaces; anything else means a wrong paste (a Korean word,
+        // a smart quote, a line of prose). The exact alphabet is Google's business, not ours.
+        return trimmed.all { it.code in 0x21..0x7E }
     }
 
-    /** A short identifying form for the UI: `AIza…4f9c`. Never the whole key. */
+    /** A short identifying form for the UI: `AQ.…4f9c` or `AIza…4f9c`. Never the whole key. */
     fun maskedKey(context: Context): String {
         val key = apiKey(context)
         if (key.isBlank()) return ""
-        return if (key.length <= 10) "$KEY_PREFIX…" else "${key.take(4)}…${key.takeLast(4)}"
+        val head = prefixOf(key) ?: key.take(4)
+        return if (key.length <= head.length + 8) "$head…" else "$head…${key.takeLast(4)}"
     }
 
     fun hasKey(context: Context): Boolean = apiKey(context).isNotBlank()

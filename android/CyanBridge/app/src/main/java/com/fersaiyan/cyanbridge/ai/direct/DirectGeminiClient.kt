@@ -194,9 +194,10 @@ object DirectGeminiClient {
         body: String,
         onDelta: ((String) -> Unit)?,
     ): String {
-        val url = "${GeminiDirectHost.REST_BASE}/models/$model:streamGenerateContent?alt=sse&key=$apiKey"
+        val url = "${GeminiDirectHost.REST_BASE}/models/$model:streamGenerateContent?alt=sse"
         val request = Request.Builder()
             .url(url)
+            .header(GeminiDirectHost.API_KEY_HEADER, apiKey)
             .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         val client: OkHttpClient = GeminiLiveHttp.client(context).newBuilder()

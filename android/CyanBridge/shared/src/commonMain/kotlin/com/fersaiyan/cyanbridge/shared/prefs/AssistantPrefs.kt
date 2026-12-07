@@ -52,8 +52,8 @@ object AssistantPrefs {
     }
 
     /**
-     * Personal Gemini API key (Google AI Studio, `AIza…`): connects straight to Google instead of
-     * the CyanBridge relay. The key itself lives in [GeminiDirectSecrets].
+     * Personal Gemini API key (Google AI Studio, `AQ.…` auth key or legacy `AIza…`): connects straight
+     * to Google instead of the CyanBridge relay. The key itself lives in [GeminiDirectSecrets].
      */
     object GeminiDirect : PrefsFile("gemini_direct_prefs") {
         /** "Direct Gemini Mode": the personal key replaces the relay for Live and questions. */

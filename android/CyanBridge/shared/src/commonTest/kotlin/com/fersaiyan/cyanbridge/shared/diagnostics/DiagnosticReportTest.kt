@@ -20,6 +20,7 @@ class DiagnosticReportTest {
             Triple("contact akio+ci@cyanbridgelabs.com now", "akio", "<email>"),
             Triple("Authorization: Bearer relay_AbCdEf0123456789AbCdEf0123456789AbCdEf0123", "relay_AbCd", "<redacted>"),
             Triple("key sk-proj-abcdefghijklmnop1234 used", "sk-proj", "<api-key>"),
+            Triple("gemini key AQ.Ab8RN6Lx9Qw2ErTyUiOp3AsDfGhJkLzXyZ0 found", "Lx9Qw2", "<api-key>"),
             Triple("client AR|1057183300587462|77e92a3d9f02778279c80f220a2d81a2", "77e92a3d", "<client-token>"),
             Triple("GET https://relay.example/v1/x?api_key=AIzaSyB123&q=hello ok", "hello", "https://relay.example/v1/x?<query>"),
             Triple("User transcription: what is on my desk", "my desk", "transcription: <"),

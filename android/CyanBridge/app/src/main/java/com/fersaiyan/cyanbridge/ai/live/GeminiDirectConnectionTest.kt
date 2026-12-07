@@ -50,7 +50,7 @@ internal class GeminiDirectConnectionTest(private val context: Context) {
         if (!GeminiDirectPrefs.isKeyPlausible(key)) {
             return@withContext Outcome(
                 ok = false,
-                message = "키가 없거나 형식이 올바르지 않습니다. AI Studio에서 발급한 AIza… 키를 붙여넣으세요.",
+                message = "키가 없거나 형식이 올바르지 않습니다. AI Studio에서 발급한 AIza… 또는 AQ.… 키를 붙여넣으세요.",
             )
         }
         val model = GeminiDirectPrefs.liveModel(appContext)
@@ -66,7 +66,11 @@ internal class GeminiDirectConnectionTest(private val context: Context) {
     private fun checkKey(key: String, model: String): Outcome? {
         val http = GeminiLiveHttp.client(appContext)
         val started = System.currentTimeMillis()
-        val request = Request.Builder().url(GeminiDirectHost.modelUrl(key, model)).get().build()
+        val request = Request.Builder()
+            .url(GeminiDirectHost.modelUrl(model))
+            .header(GeminiDirectHost.API_KEY_HEADER, key)
+            .get()
+            .build()
         return runCatching {
             http.newCall(request).execute().use { response ->
                 val elapsed = System.currentTimeMillis() - started

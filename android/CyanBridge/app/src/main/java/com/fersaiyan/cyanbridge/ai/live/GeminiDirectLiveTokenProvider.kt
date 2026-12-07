@@ -13,11 +13,18 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/** Where a personal Gemini API key talks to Google. One place, so the URL and its `key` parameter stay consistent. */
+/** Where a personal Gemini API key talks to Google. One place, so the host and the auth header stay consistent. */
 internal object GeminiDirectHost {
     const val REST_BASE = "https://generativelanguage.googleapis.com/v1beta"
     const val LIVE_ENDPOINT =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+
+    /**
+     * The header Google reads a Gemini API key from. Both key kinds travel here: the auth keys AI
+     * Studio issues since 2026-05-28 (`AQ.…`) and the older standard keys (`AIza…`). The key never
+     * goes into a URL, so it cannot end up in a log, a diagnostic line or a redirect.
+     */
+    const val API_KEY_HEADER = "x-goog-api-key"
 
     /** `models/…` as the API expects it in a setup frame. */
     fun qualifiedModel(id: String): String {
@@ -26,14 +33,17 @@ internal object GeminiDirectHost {
     }
 
     /**
-     * The API-key-authenticated Live WebSocket. The key rides in the `key` query parameter (the only
-     * authentication the raw WebSocket endpoint documents), so this URL must never be logged.
+     * The API-key-authenticated Live WebSocket, without the key: [GeminiLiveProtocol.buildConnectRequest]
+     * sets [API_KEY_HEADER] from [LiveTokenConfig.apiKey] on the upgrade request instead.
      */
-    fun liveUrl(apiKey: String): String = "$LIVE_ENDPOINT?key=${apiKey.trim()}"
+    fun liveUrl(): String = LIVE_ENDPOINT
 
-    /** A cheap models lookup on the same host: validates the key and warms DNS + TLS for the socket. */
-    fun modelUrl(apiKey: String, modelId: String): String =
-        "$REST_BASE/models/${qualifiedModel(modelId).removePrefix("models/")}?key=${apiKey.trim()}"
+    /** A cheap single-model lookup on the same host: validates the key and warms DNS + TLS for the socket. */
+    fun modelUrl(modelId: String): String =
+        "$REST_BASE/models/${qualifiedModel(modelId).removePrefix("models/")}"
+
+    /** The models list, used only to warm DNS + TLS: it costs no tokens. */
+    fun modelsUrl(pageSize: Int = 1): String = "$REST_BASE/models?pageSize=$pageSize"
 }
 
 /**
@@ -83,12 +93,13 @@ class DirectGeminiLiveTokenProvider(
             return LiveTokenConfig(
                 token = "",
                 model = GeminiDirectHost.qualifiedModel(modelId),
-                websocketUrl = GeminiDirectHost.liveUrl(apiKey),
+                websocketUrl = GeminiDirectHost.liveUrl(),
                 expiresAtMs = System.currentTimeMillis() + SESSION_CONFIG_TTL_MS,
                 reservationId = "direct",
-                // No Authorization header and no x-goog-api-key: the URL already carries the key once.
+                // No Authorization header: the key itself rides in x-goog-api-key (buildConnectRequest), which
+                // is where Google reads an AQ. auth key as well as an AIza standard key.
                 authorizationHeader = null,
-                apiKey = null,
+                apiKey = apiKey.trim(),
                 setupJson = null,
                 economy = false,
                 freeTier = false,
@@ -140,7 +151,8 @@ internal object GeminiDirectWarmup {
             lastStartedAtMs = now
         }
         val request = Request.Builder()
-            .url("${GeminiDirectHost.REST_BASE}/models?pageSize=1&key=$key")
+            .url(GeminiDirectHost.modelsUrl())
+            .header(GeminiDirectHost.API_KEY_HEADER, key)
             .get()
             .build()
         runCatching {

@@ -45,7 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → Gemini 직접 연결: paste a personal Google AI Studio key (`AIza…`), choose the Live model,
+ * Settings → Gemini 직접 연결: paste a personal Google AI Studio key (`AQ.…` auth key or the older
+ * `AIza…` standard key), choose the Live model,
  * test the connection with real latencies, and start a phone-only voice session.
  *
  * The key is stored in the app's encrypted preferences and only ever leaves the device in a request
@@ -102,9 +103,15 @@ class GeminiDirectDestination : NavScreen() {
     }
 
     private fun saveKey(raw: String) {
-        val key = raw.trim()
+        val key = GeminiDirectPrefs.normalizeKey(raw)
         if (!GeminiDirectPrefs.isKeyPlausible(key)) {
-            Toast.makeText(this, "AIza…로 시작하는 Gemini API 키를 붙여넣으세요.", Toast.LENGTH_LONG).show()
+            // AI Studio's key list shows a shortened key; copying that value is the usual mistake.
+            val hint = if (key.contains("…") || key.contains("...")) {
+                "키가 중간에 잘려 있습니다. AI Studio에서 그 키를 열고 '키 복사'로 전체 키를 복사해 붙여넣으세요."
+            } else {
+                "AIza… 또는 AQ.…로 시작하는 Gemini API 키를 붙여넣으세요."
+            }
+            Toast.makeText(this, hint, Toast.LENGTH_LONG).show()
             return
         }
         GeminiDirectPrefs.setApiKey(this, key)
@@ -192,12 +199,12 @@ class GeminiDirectDestination : NavScreen() {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = keyInput,
-                    onValueChange = { keyInput = it.trim() },
+                    onValueChange = { keyInput = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("gemini_direct_key"),
-                    label = { Text("Gemini API 키 (AIza…)") },
-                    placeholder = { Text("AIzaSy…") },
+                    label = { Text("Gemini API 키 (AQ.… 또는 AIza…)") },
+                    placeholder = { Text("AQ.Ab8… 또는 AIzaSy…") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -220,7 +227,8 @@ class GeminiDirectDestination : NavScreen() {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "발급: aistudio.google.com → API keys → Create API key. 무료 등급도 Live API를 쓸 수 있습니다.",
+                    "발급: aistudio.google.com → API keys → Create API key. 무료 등급도 Live API를 쓸 수 있습니다.\n" +
+                        "새로 만든 키는 AQ.…로 시작합니다. 목록의 가린 값이 아니라 키를 열어 '키 복사'로 전체를 복사하세요.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
