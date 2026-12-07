@@ -157,6 +157,15 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **구현 파일**: `ai/direct/DirectGeminiClient.kt`, `ai/router/CliRelayRouter.kt`
 - **남은 확인**: 안경 도착 후 사진 1장 질문으로 첫 문장 재생 시간 측정(현재는 컴파일까지만 CI 검증)
 
+### P2c. AQ. 신형 제미나이 키 지원 (완료 — 2026-12-08)
+- [x] 2026-05-28부터 AI Studio가 발급하는 신형 인증 키(`AQ.…`, 약 53자)를 받도록 수정 — `AIza`만 허용하던 검사를 `AQ.`/`AIza` 둘 다로 확대(`GeminiDirectPrefs.prefixOf`/`isKeyPlausible`)
+- [x] 붙여넣은 값 정리(`normalizeKey`): 앞뒤 공백·줄바꿈·따옴표 제거. AI Studio 목록에 보이는 잘린 표시(`AQ.…4f9c`)는 거부하고 "키 복사로 전체 키를 복사" 안내
+- [x] 설정 화면 한국어 문구·예시·저장 키 표시를 두 형식 모두로: 라벨 `Gemini API 키 (AQ.… 또는 AIza…)`, 예시 `AQ.Ab8… 또는 AIzaSy…`, 표시 `AQ.…4f9c`/`AIza…4f9c`
+- [x] 키 전달을 `?key=` 쿼리에서 `x-goog-api-key` 헤더로 변경(Live WebSocket·모델 확인·DNS 워밍업·사진 질문 공통). AQ. 인증 키에 대해 Google이 안내하는 방식이고, 키가 URL·로그·리다이렉트에 남지 않음
+- [x] 진단 보고서 가림 규칙에 `AQ.…` 추가(`DiagnosticRedactor` + 테스트 1건)
+- **빌드**: run `47938588538`(커밋 `25913c2f`, 워크플로 9분 03초) → `app-debug.apk` 172,232,039 bytes, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, SHA256 `d7035f74f470738d96ca0ce3fe6b9b525a899b1420c0c83bb0829e739697a823`
+- **남은 확인**: 실제 AQ. 키로 폰에서 **연결 테스트**가 성공하는지(키는 폰에만 저장되므로 CI에서는 형식·컴파일까지만 검증)
+
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
 - [ ] 각 모드: 시스템 프롬프트 + 이미지 질문 프롬프트 + 답변 길이 상한(스피커용 2~3문장)
