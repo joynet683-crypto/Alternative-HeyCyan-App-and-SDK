@@ -46,6 +46,59 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 3. 단계별 로드맵
 
+### P0-1. 설치 차단 해소 + 한글화 (완료, 2026-12-07)
+
+**문제**: 이전 `app-debug.apk`를 Galaxy 폰에 설치하면 삼성 Auto Blocker / Google Play Protect가
+"악성 앱으로 의심… 피싱과 같은 범죄에 사용될 수 있으므로 설치할 수 없습니다. … 이 제한을 끌 수 없습니다"로 막았습니다.
+원인은 (1) 신고된 패키지 이름 `com.fersaiyan.cyanbridge`, (2) 피싱 앱이 즐겨 쓰는 권한 조합(오버레이·설치 유도·
+통화/SMS 제어·알림 접근·배터리 예외·백그라운드 프로세스 종료)이었습니다.
+
+**1) 민감 권한 제거 (최종 APK에서 0건 확인)**
+- 매니페스트 본문에서 빼고, 라이브러리(AAR)가 다시 병합하지 못하도록 `tools:node="remove"`로 13종을 명시:
+  `SYSTEM_ALERT_WINDOW`, `REQUEST_INSTALL_PACKAGES`, `QUERY_ALL_PACKAGES`, `KILL_BACKGROUND_PROCESSES`,
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `DOWNLOAD_WITHOUT_NOTIFICATION`, `RECEIVE_USER_PRESENT`,
+  `READ_SMS`, `RECEIVE_SMS`, `CALL_PHONE`, `ANSWER_PHONE_CALLS`(Mentra/Meta SDK가 병합),
+  `BIND_NOTIFICATION_LISTENER_SERVICE`, `BIND_ACCESSIBILITY_SERVICE`
+- `NotificationForwarderService`(알림 접근) 선언 삭제 — 클래스는 남겨 코드가 컴파일되고
+  `isListenerBound()`가 항상 false라 기능이 조용히 꺼진다(크래시 없음).
+- 오버레이 권한 요청 팝업(MainActivity)·`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 호출 삭제.
+  권한이 없으면 그 화면은 아무 것도 바꿀 수 없어 사용자를 막다른 길로 보내기 때문. 배터리 안내 화면은
+  시스템 "배터리 최적화 앱 목록"을 연다.
+- 남은 권한은 W630 + 폰 제미나이에 필요한 것만: Bluetooth/Nearby Wi-Fi/위치(neverForLocation),
+  INTERNET, CAMERA, RECORD_AUDIO, POST_NOTIFICATIONS, FGS(마이크·연결기기·데이터동기화·미디어재생),
+  WAKE_LOCK, MODIFY_AUDIO_SETTINGS, READ/WRITE_EXTERNAL_STORAGE(maxSdk 28), RECEIVE_BOOT_COMPLETED,
+  com.android.vending.BILLING(Play 결제 라이브러리), FGS_LOCATION(라이브러리 병합, 미사용).
+
+**2) 전용 패키지 이름**
+- `applicationId` = **`com.joynet.w630gemini`** (namespace `com.fersaiyan.cyanbridge` 유지 → 클래스·FileProvider
+  authority `${applicationId}.fileprovider`·BuildConfig 참조 그대로). 앱 이름 **W630 제미나이**(ko) / W630 Gemini.
+- `NotificationForwarderService`의 자기 패키지 상수는 `BuildConfig.APPLICATION_ID`로, FileProvider 외부 경로는
+  새 ID로 바꿈.
+
+**3) 한글화**
+- Compose Multiplatform 리소스 `values-ko`가 기본 `values`의 모든 키를 덮도록 보충: **885/885 키**(124개 추가 —
+  대시보드 실시간 미리보기·Gemini Live 사진 새로고침·전송 권한 안내, 노트/채팅, Pro 복원, 네이티브 플러그인 6종,
+  안경 커스터마이징, 온보딩 음성/메모리, 플러그인 생태계, 기기 페어링).
+- 하드코딩돼 있던 메인 탭 문구를 리소스로 옮기고 번역(Tasker 연동·비디오·프로필 내려받기·설정,
+  AI 대화 기록 가져오기 등).
+- 대시보드 캡처 버튼을 동작이 드러나는 말로: **사진 촬영 / 동영상 촬영 / 음성 녹음**.
+- 앱 안의 언어 설정이 "시스템 기본값"이면 폰 언어(한국어)를 그대로 따른다. 이전에 영어를 골랐다면
+  설정 → 언어 → 한국어로 바꾸면 된다.
+
+**4) CI 검증 (다시는 민감 권한이 섞여 나가지 않도록)**
+- `ci/build-w630-apk.sh`가 빌드 후 `aapt2 dump permissions`로 병합된 권한을 출력하고,
+  제거 대상 목록이 하나라도 남으면 **빌드를 실패**시킨다. `aapt2 dump badging`으로 패키지 ID·기본/한국어 앱 이름도 출력.
+
+**빌드 결과**
+- 최종: run **47774847971** (success, 8분 27초, 2026-12-07T07:48:33Z→07:57:00Z, commit `e422eb3a`)
+- APK 172,232,039 bytes (165 MB), arm64-v8a, SHA256 `6ac5689585734883786c1ef69627ada6e478dd6dc80c2172903893595fe4fb35`
+- 이전 단계: run 47773111092 (success, 11분 13초, commit `a863be85`, SHA256 `88b7e2c7…`)
+
+**남은 확인(사용자 실기)**
+- Galaxy 폰에 설치되는지(Play Protect/Auto Blocker 통과). 그래도 막히면 APK 서명 키(디버그)와 기기 보호 설정이
+  변수이므로, `adb install -r` 경로와 보호 기능 상태를 함께 확인해야 한다.
+- 알림 전달·오버레이·배터리 예외 "한 번에 끄기" 버튼은 이 빌드에서 제공되지 않는다(의도된 제거).
+
 ### P0. 자동 빌드 파이프라인 (완료)
 - [x] 포크 + `ci/build-w630-apk.sh` (arm64-v8a 디버그 APK, 아티팩트 업로드)
 - [x] `.github/workflows/build-w630-apk.yml` 추가 (GitHub App 에 workflows 권한이 없어 웹에서 1회 직접 커밋)
@@ -123,10 +176,12 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-07, P2+P2b, run 47767477993)
-- APK: `app-debug.apk`, **172,207,903 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
-- SHA256: `4ff7ba00b05f675f1322e5596924b90516efa0268d46884f4997789fcfd3666b`
-- 빌드 시간: 10분 5초 (06:54:13Z → 07:04:18Z, success)
+**현재 최신 빌드 결과** (2026-12-07, P0-1 권한 제거·패키지 변경·한글화, run 47774847971)
+- APK: `app-debug.apk`, **172,232,039 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+- 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
+- SHA256: `6ac5689585734883786c1ef69627ada6e478dd6dc80c2172903893595fe4fb35`
+- 빌드 시간: 8분 27초 (07:48:33Z → 07:57:00Z, success), commit `e422eb3a`
+- 직전 빌드(P2+P2b): run 47767477993, 10분 5초, SHA256 `4ff7ba00…`
 - 네이티브: `lib/arm64-v8a/libcyan_llama.so` + LiteRT 등 45개
 - (직전 P1 빌드: run 47765853298, 9분 52초, SHA256 `4aff4d84…`)
 
