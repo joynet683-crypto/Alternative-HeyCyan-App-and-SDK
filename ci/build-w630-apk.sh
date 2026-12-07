@@ -13,9 +13,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 echo "== 1) JDK 선택 =="
+# 러너에는 여러 JDK가 깔려 있습니다. AGP 9.x 는 JDK 17+ 를 요구하고, 상류 CI 도 Android Studio
+# JBR(21)로 빌드하므로, 있으면 21을 먼저 쓰고 없으면 지금 JAVA_HOME 을 그대로 씁니다.
+for cand in /usr/lib/jvm/temurin-21* /usr/lib/jvm/msopenjdk-21* /usr/lib/jvm/java-21-*; do
+  if [ -x "${cand}/bin/java" ]; then export JAVA_HOME="$cand"; break; fi
+done
 if [ -z "${JAVA_HOME:-}" ] || ! "${JAVA_HOME}/bin/java" -version >/dev/null 2>&1; then
-  for cand in /usr/lib/jvm/temurin-21* /usr/lib/jvm/msopenjdk-21* /usr/lib/jvm/java-21-* \
-              /usr/lib/jvm/temurin-17* /usr/lib/jvm/java-17-*; do
+  for cand in /usr/lib/jvm/temurin-17* /usr/lib/jvm/java-17-*; do
     if [ -x "${cand}/bin/java" ]; then export JAVA_HOME="$cand"; break; fi
   done
 fi
