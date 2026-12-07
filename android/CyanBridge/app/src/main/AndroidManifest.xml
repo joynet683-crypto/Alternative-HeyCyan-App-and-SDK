@@ -29,15 +29,26 @@
          without Wi-Fi; media sync and live preview check for it (network/DeviceWifi). -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_USER_PRESENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- W630 개인 빌드: 피싱 의심 신고(Google Play Protect / 삼성 Auto Blocker)의 주된 근거가 되는
+         민감 권한을 쓰지 않는다. 이 앱은 화면 위 오버레이, 다른 앱 설치 유도, 백그라운드 프로세스 종료,
+         배터리 최적화 예외 요청, 숨은 다운로드, 알림 접근, SMS/전화 접근을 하지 않는다.
+         라이브러리(AAR)가 같은 권한을 병합해 넣는 경우까지 tools:node="remove"로 확실히 걷어낸다. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_USER_PRESENT" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.CALL_PHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" tools:node="remove" />
 
     <!-- Narrow package visibility replaces QUERY_ALL_PACKAGES. -->
     <queries>
@@ -167,9 +178,9 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
-        <service android:name=".bridge.notifications.NotificationForwarderService" android:exported="true" android:label="CyanBridge notification forwarding" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
-        </service>
+        <!-- W630 개인 빌드: 알림 접근(NotificationListenerService)은 피싱 앱이 가장 자주 쓰는 권한 조합이라
+             서비스를 선언하지 않는다. NotificationForwarderService 클래스는 남겨 두어 참조 코드가 컴파일되고,
+             isListenerBound()가 항상 false를 돌려주어 기능이 조용히 비활성 상태로 동작한다. -->
         <receiver android:name=".localagent.daily.DailyFactsReminderReceiver" android:exported="false" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />

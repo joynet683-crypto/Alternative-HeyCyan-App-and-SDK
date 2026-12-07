@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- W630 한글화: 누락된 화면/기능 명칭 보충 -->
+    <string name="customization_title">안경 커스터마이징</string>
+    <string name="customization_subtitle">알림음, LED, 셔터음, 호출어 바꾸기</string>
+    <string name="customization_upgrade">Standard &amp;amp; Max 보기</string>
+    <string name="customization_refresh">안경 다시 확인</string>
+    <string name="customization_tones">알림음</string>
+    <string name="customization_tones_hint">바꾸고 싶은 소리의 오디오 파일을 고르세요. 나머지는 그대로 둡니다. 안경에는 짧은 소리만 저장되므로 긴 소리는 길이에 맞게 줄여집니다.</string>
+    <string name="customization_choose_file">파일 선택</string>
+    <string name="customization_remove">삭제</string>
+    <string name="customization_options">옵션</string>
+    <string name="customization_disable_led">녹화 LED 끄기</string>
+    <string name="customization_mute_shutter">셔터음 끄기</string>
+    <string name="customization_wake_word">호출어</string>
+    <string name="customization_wake_phrase">호출 문구(선택)</string>
+    <string name="customization_wake_language">언어</string>
+    <string name="customization_wake_guidance">안경을 착용하세요. 샘플마다 안경 마이크로 약 3초를 녹음합니다. 조용한 방에서 실제로 쓸 때처럼 문구를 한 번씩 말하세요.</string>
+    <string name="customization_record">샘플 녹음</string>
+    <string name="customization_stop">중지</string>
+    <string name="customization_samples">샘플: %1$d개 (필요 %2$d~%3$d개)</string>
+    <string name="customization_sample_row">샘플 %1$d · %2$s초 · 최대 %3$d dBFS</string>
+    <string name="customization_delete">삭제</string>
+    <string name="customization_consent">녹음과 파일이 이 펌웨어를 만드는 데 업로드되고, 빌드가 메일로 오거나 요청이 거절되면 삭제되는 데 동의합니다. CyanBridge가 아직 제 안경의 펌웨어 버전을 가지고 있지 않다면, 요청을 검토해 같은 모델의 같거나 더 새로운 공식 펌웨어로 빌드할 수 있다는 데 동의합니다. 그러면 커스텀 펌웨어를 설치할 때 안경이 그 버전으로 업데이트됩니다. 버전을 검토하는 동안 제 녹음은 최대 30일 보관됩니다(동의 버전 %1$s). 펌웨어 설치는 제 책임으로 진행합니다.</string>
+    <string name="customization_submit">커스터마이징 요청 보내기</string>
+    <string name="customization_builds">내 빌드</string>
+    <string name="customization_no_builds">아직 빌드가 없습니다.</string>
+    <string name="customization_cancel_build">취소</string>
+    <string name="customization_install">커스텀 펌웨어 설치</string>
+    <string name="customization_install_hint">메일이 오면 첨부 파일을 저장한 뒤 여기에서 설치하세요.</string>
+    <string name="customization_request_code">요청 코드: %1$s</string>
+    <string name="customization_mic_level">마이크 레벨</string>
+</resources>

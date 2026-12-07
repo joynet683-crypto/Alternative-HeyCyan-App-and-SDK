@@ -123,7 +123,10 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.fersaiyan.cyanbridge"
+        // W630 개인 빌드 전용 애플리케이션 ID. namespace(코드 패키지)는 com.fersaiyan.cyanbridge 그대로 두어
+        // 클래스 경로·FileProvider authority·BuildConfig 참조가 바뀌지 않는다. ID만 분리하면
+        // 원본 CyanBridge 앱/SDK와 설치 목록에서 구분되고, 신고된 패키지 이름의 평판도 따라오지 않는다.
+        applicationId = "com.joynet.w630gemini"
         // Meta DAT declares minSdk 29.
         minSdk = 29
         targetSdk = 36

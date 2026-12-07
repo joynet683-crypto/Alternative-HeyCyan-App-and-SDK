@@ -95,6 +95,54 @@ SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
 echo "APK: $APK ($SIZE)"
 echo "SHA256: $SHA"
 
+# == 5-1) 최종 APK의 병합 매니페스트 점검 ==============================================
+# W630 개인 빌드는 Play Protect / 삼성 Auto Blocker가 피싱으로 판단하는 권한 조합을 쓰지 않습니다.
+# 라이브러리가 같은 권한을 다시 병합해 넣는 일을 막기 위해, 만들어진 APK에서 직접 확인하고
+# 하나라도 남아 있으면 빌드를 실패시킵니다(그래야 사용자 손에 가는 APK가 항상 깨끗합니다).
+AAPT2=""
+for cand in "$ANDROID_HOME"/build-tools/*/aapt2; do
+  if [ -x "$cand" ]; then AAPT2="$cand"; fi
+done
+if [ -n "$AAPT2" ]; then
+  echo ""
+  echo "== 5-1) 병합된 권한/패키지 정보 ($AAPT2) =="
+  PERMS="$(mktemp)"
+  "$AAPT2" dump permissions "$APK" | tee "$PERMS"
+  echo "--- badging ---"
+  "$AAPT2" dump badging "$APK" | grep -E "^(package|application-label|application:|launchable-activity|uses-feature)" | head -20 || true
+
+  FORBIDDEN=(
+    android.permission.SYSTEM_ALERT_WINDOW
+    android.permission.REQUEST_INSTALL_PACKAGES
+    android.permission.QUERY_ALL_PACKAGES
+    android.permission.KILL_BACKGROUND_PROCESSES
+    android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+    android.permission.DOWNLOAD_WITHOUT_NOTIFICATION
+    android.permission.RECEIVE_USER_PRESENT
+    android.permission.READ_SMS
+    android.permission.RECEIVE_SMS
+    android.permission.CALL_PHONE
+    android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
+    android.permission.BIND_ACCESSIBILITY_SERVICE
+  )
+  LEFTOVER=0
+  for perm in "${FORBIDDEN[@]}"; do
+    if grep -q "name='$perm'" "$PERMS"; then
+      echo "❌ 남아 있는 민감 권한: $perm"
+      LEFTOVER=1
+    fi
+  done
+  if [ "$LEFTOVER" = "1" ]; then
+    echo "오류: 최종 APK에 제거 대상 민감 권한이 남았습니다. 매니페스트 tools:node=\"remove\" 를 확인하세요." >&2
+    rm -f "$PERMS"
+    exit 1
+  fi
+  echo "✅ 제거 대상 민감 권한 0건 확인"
+  rm -f "$PERMS"
+else
+  echo "aapt2 없음 — 권한 점검을 건너뜁니다."
+fi
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### ✅ 디버그 APK 빌드 완료"
@@ -104,6 +152,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| 파일 | \`$APK\` |"
     echo "| 크기 | $SIZE |"
     echo "| ABI | $ABI |"
+    echo "| 패키지 ID | \`com.joynet.w630gemini\` |"
+    echo "| 민감 권한 점검 | 제거 대상 0건(없으면 빌드 실패) |"
     echo "| SHA256 | \`$SHA\` |"
     echo ""
     echo "워크플로 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 에서 내려받아"

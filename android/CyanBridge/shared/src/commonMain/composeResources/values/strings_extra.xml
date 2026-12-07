@@ -563,4 +563,15 @@
     <string name="voice_enroll_phrase_3">Remind me to buy fresh bread and coffee on the way home.</string>
     <string name="pro_memory_for_cloud">Use my memory with cloud models</string>
     <string name="pro_memory_for_cloud_note">Off: your user facts, today's notes and memory search results stay on this phone. On: they are sent with your questions and chats to cloud models (Pro and Tasker's Gemini) so answers can use them. The local model always uses them.</string>
+
+    <!-- W630: main-tab labels previously hardcoded in Compose -->
+    <string name="settings_tasker_integrations">Tasker integrations</string>
+    <string name="settings_import_ai_history">Import AI conversation history</string>
+    <string name="settings_import_chatgpt">Import ChatGPT data</string>
+    <string name="settings_import_claude">Import Claude data</string>
+    <string name="plugins_tasker_section">Tasker integrations</string>
+    <string name="plugins_tasker_notice">These features keep their CyanBridge settings and AI/memory logic, but require the matching Tasker profile for Android automation or scheduling.</string>
+    <string name="plugins_tasker_videos">Watch Tasker setup videos</string>
+    <string name="plugins_tasker_download">Download profile</string>
+    <string name="plugins_action_settings">Settings</string>
 </resources>

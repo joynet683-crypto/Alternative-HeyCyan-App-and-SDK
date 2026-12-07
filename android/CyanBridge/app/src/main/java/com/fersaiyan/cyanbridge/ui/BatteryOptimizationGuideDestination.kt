@@ -64,20 +64,11 @@ class BatteryOptimizationGuideDestination : NavScreen() {
     }
 
     private fun openDisableBatteryOptimizationFlow() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            Toast.makeText(this, getString(R.string.battery_opt_not_supported), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        try {
-            startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-            )
-        } catch (_: ActivityNotFoundException) {
-            openBatteryOptimizationList()
-        }
+        // W630 개인 빌드: REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 권한을 선언하지 않는다. 권한 없이
+        // ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 를 열면 아무 것도 바꿀 수 없는 화면이 뜨거나
+        // SecurityException 이 난다. 대신 시스템의 배터리 최적화 앱 목록을 열어 사용자가 직접
+        // "제한 없음"을 고를 수 있게 한다.
+        openBatteryOptimizationList()
     }
 
     private fun openBatteryOptimizationList() {

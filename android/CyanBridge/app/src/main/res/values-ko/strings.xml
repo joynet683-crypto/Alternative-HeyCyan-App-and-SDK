@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">CyanBridge</string>
+    <string name="app_name">W630 제미나이</string>
     <string name="language_system_default">시스템 기본값</string>
     <string name="language_selection_title">앱 언어 선택</string>
     <string name="action_cancel">취소</string>
@@ -81,4 +81,15 @@
     <string name="voice_profile_delete_title">음성 프로필을 삭제할까요?</string>
     <string name="voice_profile_delete_body">이 휴대폰에서 녹음한 문장과 음성 템플릿이 삭제됩니다.</string>
     <string name="voice_profile_delete_confirm">삭제</string>
+
+    <!-- W630 한글화: 누락된 온보딩 문구 보충 -->
+    <string name="onboarding_device_ram">이 기기: RAM %.1f GB</string>
+    <string name="onboarding_ram_warning_title">메모리 부족</string>
+    <string name="onboarding_ram_limited">이 기기의 RAM은 %.1f GB입니다. 작은 로컬 AI 모델만 권장하며, 큰 모델은 느리거나 예기치 않게 종료될 수 있습니다.</string>
+    <string name="onboarding_ram_too_low">이 기기의 RAM은 %.1f GB뿐입니다. 로컬 AI는 최소 4 GB가 필요해 지금은 맞는 모델이 없습니다. 계속 진행한 뒤 나중에 클라우드나 원격 서버를 설정할 수 있습니다.</string>
+    <string name="onboarding_bluetooth_skip_title">Bluetooth 없이 계속할까요?</string>
+    <string name="onboarding_bluetooth_skip_body">이 권한은 나중에 허용할 수 있습니다. 그때까지 CyanBridge는 안경을 찾거나 페어링, 연결할 수 없습니다.</string>
+    <string name="onboarding_bluetooth_skip_confirm">그래도 계속</string>
+    <string name="onboarding_bluetooth_skip_cancel">돌아가기</string>
+    <string name="onboarding_find_glasses">사용 가능한 안경 찾기</string>
 </resources>

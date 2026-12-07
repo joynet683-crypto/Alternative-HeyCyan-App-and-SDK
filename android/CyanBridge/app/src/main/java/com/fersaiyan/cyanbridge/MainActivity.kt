@@ -93,8 +93,6 @@ import kotlinx.coroutines.isActive
 import java.io.File
 import java.net.URL
 import kotlinx.coroutines.delay
-import android.provider.Settings
-import android.net.Uri
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -423,7 +421,6 @@ class MainActivity : AppCompatActivity() {
 
     // AI Hijack settings
     private var isAiHijackEnabled = true // Default to enabled
-    private var overlayPermissionPromptShown = false
     private var isImageAssistantMode = true // Use assistant vs share intent
 
     // Must outlive Activity destruction long enough to confirm P2P teardown.
@@ -1055,15 +1052,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Check for Overlay permission needed for background launch
-        if (isAiHijackEnabled && !Settings.canDrawOverlays(this) && !overlayPermissionPromptShown) {
-            overlayPermissionPromptShown = true
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-            startActivityForResult(intent, 1234)
-            Toast.makeText(this, "Please enable Overlay permission for background AI", Toast.LENGTH_LONG).show()
-        }
+        // W630 개인 빌드: SYSTEM_ALERT_WINDOW 권한을 선언하지 않으므로(매니페스트에서 제거)
+        // 오버레이 권한을 요구하는 화면을 띄우지 않는다. 요구해도 이 빌드에서는 허용할 수 없어
+        // 사용자를 막다른 설정 화면으로 보내기만 한다. 배경 실행은 포그라운드 서비스와 알림으로 동작한다.
 
         refreshAiQueryButtonsState()
         refreshGeminiLiveImageDelay()

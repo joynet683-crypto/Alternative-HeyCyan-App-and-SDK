@@ -33,7 +33,8 @@ class NotificationForwarderService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "NotificationForwarder"
-        private const val CYANBRIDGE_PACKAGE = "com.fersaiyan.cyanbridge"
+        // 설치된 애플리케이션 ID(이 빌드는 com.joynet.w630gemini). 자기 알림을 되돌려 보내지 않도록 막는 데 쓴다.
+        private val CYANBRIDGE_PACKAGE = com.fersaiyan.cyanbridge.BuildConfig.APPLICATION_ID
 
         /** Global toggle — set from UI. */
         @Volatile

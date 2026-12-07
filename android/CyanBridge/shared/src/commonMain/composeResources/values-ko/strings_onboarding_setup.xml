@@ -11,4 +11,25 @@
     <string name="onboarding_skip_all">모두 건너뛰기</string>
     <string name="onboarding_next">다음</string>
     <string name="onboarding_get_started">시작하기</string>
+
+    <!-- W630 한글화: 누락된 화면/기능 명칭 보충 -->
+    <string name="onboarding_device_ram">이 기기: RAM %1$s GB</string>
+    <string name="onboarding_ram_warning_title">메모리 부족</string>
+    <string name="onboarding_ram_limited">이 기기의 RAM은 %1$s GB입니다. 작은 로컬 AI 모델만 권장하며, 큰 모델은 느리거나 예기치 않게 종료될 수 있습니다.</string>
+    <string name="onboarding_ram_too_low">이 기기의 RAM은 %1$s GB뿐입니다. 로컬 AI는 최소 4 GB가 필요해 지금은 맞는 모델이 없습니다. 계속 진행한 뒤 나중에 클라우드나 원격 서버를 설정할 수 있습니다.</string>
+    <string name="onboarding_bluetooth_skip_title">Bluetooth 없이 계속할까요?</string>
+    <string name="onboarding_bluetooth_skip_body">이 권한은 나중에 허용할 수 있습니다. 그때까지 CyanBridge는 안경을 찾거나 페어링, 연결할 수 없습니다.</string>
+    <string name="onboarding_bluetooth_skip_confirm">그래도 계속</string>
+    <string name="onboarding_bluetooth_skip_cancel">돌아가기</string>
+    <string name="onboarding_find_glasses">사용 가능한 안경 찾기</string>
+    <string name="onboarding_duration_note_short">약 1분 · 언제나 직접 결정합니다</string>
+    <string name="onboarding_voice_title">말로 묻기</string>
+    <string name="onboarding_voice_desc">안경이나 휴대전화로 말해서 질문하세요.</string>
+    <string name="onboarding_voice_details">CyanBridge는 질문할 때, 호출어를 말할 때, 회의를 녹음할 때 마이크를 쓰고, 말한 내용을 글로 바꾸는 데 음성 인식을 씁니다. 나중에 처음 질문할 때 허용할 수도 있습니다.</string>
+    <string name="onboarding_voice_allowed">마이크와 음성 인식이 허용되었습니다</string>
+    <string name="onboarding_voice_denied">마이크와 음성 인식이 허용되지 않았습니다</string>
+    <string name="onboarding_allow_voice">마이크와 음성 인식 허용</string>
+    <string name="onboarding_open_ios_settings">설정 열기</string>
+    <string name="onboarding_model_none_title">지금은 온디바이스 모델 없음</string>
+    <string name="onboarding_model_none_desc">나중에 설정에서 모델을 내려받거나 가져오기, 또는 직접 서버에 연결할 수 있습니다.</string>
 </resources>

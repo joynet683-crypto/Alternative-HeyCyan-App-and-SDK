@@ -14,7 +14,7 @@
     <string name="oral_model_needs_token">Hugging Face 읽기 토큰이 필요합니다(설정 › 로컬 모델).</string>
     <string name="oral_model_open_settings">토큰 설정 열기</string>
     <string name="oral_model_access_denied">Hugging Face에서 이 모델에 접근할 수 없습니다.</string>
-    <string name="oral_request_access">Solicite acesso</string>
+    <string name="oral_request_access">접근 요청</string>
     <string name="oral_model_retry">다시 시도</string>
     <string name="oral_model_failed">실패: %1$s</string>
     <string name="oral_section_case">사례</string>

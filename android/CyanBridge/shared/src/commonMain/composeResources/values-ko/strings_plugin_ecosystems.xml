@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- W630 한글화: 누락된 화면/기능 명칭 보충 -->
+    <string name="plugins_ecosystem_memomind_title">MemoMind 웹 플러그인</string>
+    <string name="plugins_ecosystem_memomind_body">MemoMind PhoneSDK(.mmpkg)로 만든 웹 플러그인입니다. CyanBridge는 허용한 권한만 가진 샌드박스에서 실행합니다.</string>
+    <string name="plugins_ecosystem_mentra_title">Mentra 미니앱</string>
+    <string name="plugins_ecosystem_mentra_body">Mentra 미니앱 스토어나 개발자의 미니앱 주소에서 받아 안경 화면에 표시합니다. 자막과 텔레프롬프터는 동작하고, Mentra 클라우드가 필요한 기능은 쓸 수 없습니다.</string>
+    <string name="plugins_ecosystem_experimental">실험적</string>
+    <string name="plugins_ecosystem_open">열기</string>
+    <string name="plugins_ecosystem_enable">Mentra 미니앱 사용</string>
+    <string name="plugins_ecosystem_installed">%1$d개 설치됨</string>
+</resources>
