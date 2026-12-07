@@ -1,0 +1,120 @@
+# W630 × 제미나이 커스텀 앱 로드맵
+
+이 저장소는 **HeyCyan 계열 AI 안경 W630**을 **제미나이(Gemini)** 로 쓰기 위한 포크입니다.
+바탕은 오픈소스 **CyanBridge** — 저장소 `FerSaiyan/Alternative-HeyCyan-App-and-SDK`(Apache-2.0) —
+이고, 원본은 스마트글라스 동반 앱 + 안드로이드 SDK 모음이며 실제 앱 본체는 `android/CyanBridge/` 입니다.
+이 포크는 **개인용 테스트 빌드**를 목적으로 하며, 코드를 고칠 때마다 설치 가능한 `.apk` 가
+GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.sh`(수정 가능한 본체)에 있고,
+`.github/workflows/build-w630-apk.yml` 은 그 스크립트를 호출하는 얇은 래퍼입니다.
+
+> 원본의 CI(`.github/workflows/android-self-hosted.yml`)는 상류 저장소 소유자의 self-hosted 러너
+> 전용이고 `if: github.repository == 'FerSaiyan/...'` 조건으로 막혀 있어 **포크에서는 실행되지 않습니다.**
+> 그래서 이 포크에는 GitHub 호스팅 러너용 빌드 워크플로를 따로 두었습니다.
+
+---
+
+## 1. 지금 코드로 이미 되는 것 (상류 코드 근거)
+
+| 영역 | 상태 | 근거 파일 |
+| --- | --- | --- |
+| 안경 BLE 연결·제어 | HeyCyan GATT 프로파일 클라이언트 내장 | `app/src/main/java/com/fersaiyan/cyanbridge/devices/GattServiceProbe.kt`, `devices/BleDeviceClassifier` |
+| 사진·영상·녹음 전송 | Wi-Fi Direct(P2P) 채널로 전송 | `network/WifiP2pChannelGroupDriver.kt`, `media/sync/GlassesMediaSyncCoordinator.kt` |
+| 실시간 미리보기 / OTA | Wi-Fi P2P 기반 매니저 존재 | `ota/LivePreviewManager.kt`, `ota/OtaManager.kt` |
+| W630 기기 인식 | 블루투스 이름 힌트 목록에 `W630T` 포함 | `shared/src/commonMain/.../devices/HeyCyanNameHints.kt` |
+| 제미나이 실시간 대화(Live) | CyanBridge 계정 릴레이 경유, 무료 25분/UTC 하루 | `ai/live/GeminiLiveTokenProvider.kt`, `README.md` |
+| CLI 릴레이(제미나이/코덱스) | 제공자 선택지로 존재 | `shared/src/commonMain/.../ai/AiProviderRouting.kt` |
+| OpenAI 호환 서버(자체 키) | Base URL + API 키 입력 지원 | `localmodels/remote/RemoteOpenAiClient.kt`, `RemoteOpenAiPrefs` |
+| 온디바이스 로컬 모델 | LiteRT-LM(.litertlm/.task), llama.cpp(.gguf) | `android/CyanBridge/docs/local-models.md`, `llama-runtime/` |
+| 한국어 | UI 한국어 선택 가능, 한국어 프롬프트·안내 문구 내장 | `ui/localization/AppLanguagePreferences.kt`(`KOREAN("ko","한국어")`), `ai/vision/ImageQuestionPrompt.kt`, 번역·캡션 언어 목록에 `ko` |
+
+**중요한 한계 두 가지**
+
+1. **"본인 제미나이 API 키"를 넣는 화면은 아직 없습니다.** 현재 Gemini Live 는 CyanBridge 계정 릴레이
+   (`/api/pro/live/token`)를 거치고, 직접 키를 쓰는 경로는 디버그 설정에서만 채워지는 구조입니다
+   (`ai/live/GeminiLiveProtocol.kt` 주석: apiKey 는 debug prefs / Direct provider 에서만).
+   → 본인 키(Google AI Studio)로 쓰려면 **설정 화면 + 키 저장 + 직접 WebSocket 연결**을 추가해야 합니다. 아래 P2.
+2. **W630 이름은 "힌트"일 뿐입니다.** `HeyCyanNameHints` 는 블루투스 이름 접두사 목록이라 실제 연결은
+   GATT 프로파일과 펌웨어 버전에 달려 있습니다. 수령 후 P1 검증이 반드시 필요합니다.
+
+## 2. 빌드 환경(이 저장소 기준, 상류 설정 그대로)
+
+- Gradle **9.6.1**(wrapper), Android Gradle Plugin **9.3.3**, Kotlin 2.4.21
+- `compileSdk` 37.1 / `minSdk` 29 / `targetSdk` 36, `versionCode` 42, `versionName` 2.6.0
+- NDK **27.2.12479018** + CMake — `llama-runtime` 이 llama.cpp(고정 커밋 `b1b770d`)를 FetchContent 로 받아 ABI 별 컴파일
+- JDK **17**
+- 서브모듈 `android/CyanBridge/app/src/main/myvu-upstream` **필수**(체크아웃 시 `submodules: recursive`)
+- Meta Wearables DAT 1.1.0 은 Maven Central 에서 받으므로 **별도 토큰/시크릿 불필요**
+
+## 3. 단계별 로드맵
+
+### P0. 자동 빌드 파이프라인 (지금)
+- [x] 포크 + `ci/build-w630-apk.sh` (arm64-v8a 디버그 APK, 아티팩트 업로드)
+- [ ] **`ci/build-w630-apk.sh` 를 호출하는 `.github/workflows/build-w630-apk.yml` 추가 — 워크플로 파일은
+      연결된 GitHub 권한으로 쓸 수 없어서 GitHub 웹에서 한 번 직접 추가해야 합니다(25줄 내외).**
+- [ ] Actions 첫 실행 성공 확인 → `cyanbridge-w630-debug-apk` 아티팩트 확보
+- **수용 기준**: 워크플로 녹색, `app-debug.apk` 다운로드 가능, 폰에 설치·실행됨(안경 없이도 UI 진입)
+- **알려진 위험**: 이 포크의 첫 호스팅 빌드는 (a) compileSdk 37.1 플랫폼 자동 설치, (b) NDK+CMake
+  네이티브(llama.cpp) 컴파일, (c) MYVU 서브모듈 고정 커밋 부재 우회 — 이 세 가지에서 걸릴 수 있어
+  첫 실행 로그를 보고 `ci/build-w630-apk.sh` 를 고쳐 나가야 할 수 있습니다.
+
+### P1. W630 실기 연결 검증 (수령 당일)
+- [ ] BLE 페어링 → 기기 목록에 W630 표시, 연결 유지
+- [ ] 버튼으로 사진 촬영 → 폰 갤러리/앱 내 저장
+- [ ] Wi-Fi Direct 전송으로 사진·영상 받기(속도 기록)
+- [ ] 스피커로 TTS 재생, 마이크 입력 레벨 확인
+- **수용 기준**: 위 4개 항목 통과. 실패 시 `GattServiceProbe` 로그(서비스/캐릭터리스틱 UUID)와
+  펌웨어 버전을 남길 것 — 원인 판별의 유일한 근거입니다.
+- **주의**: OTA(펌웨어 업데이트)는 벽돌 위험이 있으니 초기에는 실행하지 마세요(`docs/OTA_FIRMWARE_SOURCES.md`).
+
+### P2. 본인 제미나이 API 키 직접 사용
+- [ ] 설정 → AI 제공자에 **Gemini (직접 입력)** 항목 추가: API 키, 모델 ID(예: `gemini-2.5-flash`), Live 사용 여부
+- [ ] 키는 `EncryptedSharedPreferences`/Android Keystore 로 저장, 로그·크래시 리포트에 절대 노출 금지
+- [ ] 이미지 질문은 1회 호출(저비용 모델), 실시간 대화만 Live 세션으로 분리 → 비용 절감
+- [ ] 실패 시 폴백: 현재 릴레이 경로로 되돌릴 수 있게 토글 유지
+- **수용 기준**: 키 입력 후 광고 없이 질문→답변이 안경 스피커로 나오고, 키 삭제 시 릴레이 경로로 복귀
+- **관련 파일**: `ai/live/GeminiLiveTokenProvider.kt`, `ai/live/GeminiLiveProtocol.kt`, `ai/router/AiProviderPrefs.kt`, 설정 화면(`agent/`·`ui/`)
+
+### P3. 한국어 모드 프리셋 3종
+- [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
+- [ ] 각 모드: 시스템 프롬프트 + 이미지 질문 프롬프트 + 답변 길이 상한(스피커용 2~3문장)
+- [ ] 안경 버튼 한 번으로 모드 순환/실행
+- **수용 기준**: 모드별 답변 어투·길이가 구분되고, 응답이 스피커로 끊김 없이 재생
+- **관련 파일**: `ai/vision/ImageQuestionPrompt.kt`(한국어 문구 이미 있음), `ProSubscriptionAiPrefs.getSystemPrompt`
+
+### P4. 한국어 음성 품질
+- [ ] TTS 속도·억양 조정, 고유명사 발음 보정, 숫자·단위 읽기 규칙
+- [ ] 번역은 직역 대신 의역 우선(프롬프트 지시)
+- **수용 기준**: 매장·길거리 소음 환경에서 한 번에 알아듣는 비율 체감 개선
+
+### P5. 매일 쓸 수 있는 빌드로 마무리
+- [ ] 릴리스 서명 키 생성 → **로컬 `keystore.properties` 또는 GitHub Secrets** 로만 주입(저장소 커밋 금지)
+- [ ] 서명 키를 바꾸면 앱 데이터가 초기화된다는 점 유의(`app/build.gradle` debug 서명 주석 참고)
+- [ ] (선택) 태그 푸시 시 Release 에 APK 첨부하는 잡 추가
+
+## 4. APK 받아서 설치하는 방법
+
+1. GitHub 저장소 → **Actions** → **Build W630 debug APK** → **Run workflow** (ABI: `arm64-v8a`)
+2. 실행이 끝나면 해당 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 다운로드(압축 해제하면 `app-debug.apk`)
+3. 폰에서 직접 설치: "출처를 알 수 없는 앱 설치" 허용 후 APK 탭
+   또는 PC 연결 시: `adb install -r app-debug.apk`
+
+> 안경 수령 전에도 쓸 수 있는 대안: 상류 공식 릴리스 APK(v2.6.0, arm64-v8a, 68MB)를 먼저 설치해
+> 폰 단독 기능(로컬 모델·Gemini Live UI)을 확인할 수 있습니다.
+> `https://github.com/FerSaiyan/Alternative-HeyCyan-App-and-SDK/releases/download/v2.6.0/CyanBridge-2.6.0-code42-arm64-v8a.apk`
+> 다만 이 APK는 상류 릴리스 키로 서명돼 있어, 이 포크에서 만든 디버그 APK와 서명이 달라
+> **동시에 설치되지 않습니다**(한쪽을 지워야 함).
+
+## 5. 비용·법적 주의
+
+- **제미나이 API 요금**: Google AI Studio 무료 등급은 분당 호출 제한이 있고, 유료 전환 시 사용량 과금.
+  Google Cloud 예산 알림을 걸어두는 것을 권장합니다. (ChatGPT 구독과는 별개 과금)
+- **라이선스**: 이 저장소 원본 코드는 Apache-2.0 이지만 `LICENSING.md` 기준으로 **MoYoung SDK 는 GPL-3.0**,
+  벤더 SDK·바이너리·모델은 각자의 조건을 유지합니다. **개인용 빌드는 문제 없지만, 앱을 배포(공유·판매)하면
+  GPL 등 추가 의무가 생깁니다.** 상류 `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.md` 를 지우지 마세요.
+- **안경 하드웨어**: 같은 모델명이라도 칩·펌웨어가 달라 동작이 다를 수 있습니다. 초기 불량 대비 개봉 영상은 남겨두세요.
+
+## 6. 다음 작업(우선순위)
+
+1. Actions 첫 빌드 성공/실패 원인 확인 (실패 시 로그 기준으로 워크플로 보정)
+2. P1 실기 체크리스트를 수령일에 그대로 실행
+3. P2 착수: API 키 입력 화면 + 직접 Live 연결

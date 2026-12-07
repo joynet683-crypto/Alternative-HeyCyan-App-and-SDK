@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# W630(HeyCyan 계열) 디버그 APK 빌드 스크립트 — GitHub 호스팅 러너(ubuntu-latest) 기준.
+#
+# 이 파일이 빌드 로직의 본체입니다. .github/workflows/build-w630-apk.yml 은 이 스크립트를
+# 호출만 하므로, 빌드 옵션을 고칠 때는 이 파일만 수정하면 됩니다.
+#
+# 사용: bash ci/build-w630-apk.sh [arm64-v8a|x86_64|all]   (기본 arm64-v8a)
+#       ABI 환경변수로도 지정할 수 있습니다.
+set -euo pipefail
+
+ABI="${1:-${ABI:-arm64-v8a}}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+echo "== 1) JDK 선택 =="
+if [ -z "${JAVA_HOME:-}" ] || ! "${JAVA_HOME}/bin/java" -version >/dev/null 2>&1; then
+  for cand in /usr/lib/jvm/temurin-21* /usr/lib/jvm/msopenjdk-21* /usr/lib/jvm/java-21-* \
+              /usr/lib/jvm/temurin-17* /usr/lib/jvm/java-17-*; do
+    if [ -x "${cand}/bin/java" ]; then export JAVA_HOME="$cand"; break; fi
+  done
+fi
+if [ -z "${JAVA_HOME:-}" ]; then
+  echo "오류: JDK를 찾지 못했습니다." >&2
+  exit 1
+fi
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version 2>&1 | head -2
+
+echo "== 2) Android SDK 패키지 =="
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+echo "ANDROID_HOME=$ANDROID_HOME"
+SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+[ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager || true)"
+if [ -n "${SDKMANAGER:-}" ]; then
+  { yes || true; } | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+  # 목록에 없는 패키지명은 건너뜁니다. 빠진 SDK 구성요소는 AGP가 자동 설치를 시도하며,
+  # 실패하면 빌드 로그에 "Failed to find target/hash string" 형태로 드러납니다.
+  for pkg in "platform-tools" "platforms;android-37.1" "build-tools;37.1.0" "ndk;27.2.12479018" "cmake;3.22.1"; do
+    printf -- '-- %s: ' "$pkg"
+    if "$SDKMANAGER" "$pkg" >/dev/null 2>&1; then echo "설치"; else echo "건너뜀(AGP 자동 설치 시도)"; fi
+  done
+else
+  echo "sdkmanager 없음 — AGP 자동 설치에 맡깁니다."
+fi
+
+echo "== 3) MYVU 서브모듈 =="
+SUB="android/CyanBridge/app/src/main/myvu-upstream"
+URL="$(git config -f .gitmodules --get "submodule.$SUB.url")"
+PINNED="$(git ls-tree HEAD "$SUB" | awk '{print $3}')"
+echo "경로: $SUB"
+echo "URL: $URL"
+echo "저장소에 기록된 커밋: $PINNED"
+# 알려진 문제: 상류에 고정된 커밋이 서브모듈 저장소(FerSaiyan/Meizu-Myvu-Client)에 남아 있지 않아
+# (clone 시 'not our ref', API 422) checkout 의 submodules: recursive 가 실패합니다.
+# 그래서 고정 커밋 -> CyanBridge 통합 브랜치 -> 기본 브랜치 순으로 시도합니다.
+git submodule init || true
+if git submodule update --init --depth 1 "$SUB" 2>/dev/null; then
+  echo "-> 고정 커밋으로 체크아웃"
+else
+  for REF in cyanbridge-myvu-connection-fixes HEAD; do
+    echo "-> 대체 시도: $REF"
+    rm -rf "$SUB"
+    if git clone --quiet --depth 1 --branch "$REF" "$URL" "$SUB" 2>/dev/null \
+       || git clone --quiet --depth 1 "$URL" "$SUB" 2>/dev/null; then
+      break
+    fi
+  done
+fi
+test -d "$SUB/android/app/src/main/java/com/myvu" || {
+  echo "오류: MYVU 서브모듈 소스를 준비하지 못했습니다." >&2
+  exit 1
+}
+echo "MYVU: $(git -C "$SUB" log -1 --format='%h %s' 2>/dev/null || echo '?')"
+
+echo "== 4) 디버그 APK 빌드 (ABI=$ABI) =="
+cd android/CyanBridge
+ARGS=(--no-daemon --stacktrace --max-workers=4 :app:assembleDebug)
+if [ "$ABI" != "all" ]; then
+  # llama-runtime 은 CMake+NDK 로 ABI 별 네이티브를 컴파일합니다. 한 ABI만 빌드하면
+  # 4 vCPU 호스팅 러너에서 빌드 시간이 크게 줄어듭니다.
+  ARGS+=("-PtestAbi=$ABI")
+fi
+./gradlew "${ARGS[@]}"
+
+echo "== 5) 결과 확인 =="
+APK="$(ls -1t app/build/outputs/apk/debug/*.apk | head -1)"
+test -f "$APK"
+SIZE="$(du -h "$APK" | cut -f1)"
+SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+echo "APK: $APK ($SIZE)"
+echo "SHA256: $SHA"
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### ✅ 디버그 APK 빌드 완료"
+    echo ""
+    echo "| 항목 | 값 |"
+    echo "| --- | --- |"
+    echo "| 파일 | \`$APK\` |"
+    echo "| 크기 | $SIZE |"
+    echo "| ABI | $ABI |"
+    echo "| SHA256 | \`$SHA\` |"
+    echo ""
+    echo "워크플로 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 에서 내려받아"
+    echo "폰에 설치(출처를 알 수 없는 앱 허용) 또는 \`adb install -r app-debug.apk\` 로 설치하세요."
+  } >> "$GITHUB_STEP_SUMMARY"
+fi
