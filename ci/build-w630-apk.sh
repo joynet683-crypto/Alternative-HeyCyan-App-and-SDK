@@ -109,7 +109,10 @@ if [ -n "$AAPT2" ]; then
   PERMS="$(mktemp)"
   "$AAPT2" dump permissions "$APK" | tee "$PERMS"
   echo "--- badging ---"
-  "$AAPT2" dump badging "$APK" | grep -E "^(package|application-label|application:|launchable-activity|uses-feature)" | head -20 || true
+  "$AAPT2" dump badging "$APK" | grep -E "^package:" || true
+  "$AAPT2" dump badging "$APK" | grep -E "^application-label:" || true
+  "$AAPT2" dump badging "$APK" | grep -E "^application-label-ko:" || true
+  "$AAPT2" dump badging "$APK" | grep -E "^launchable-activity:" | head -3 || true
 
   FORBIDDEN=(
     android.permission.SYSTEM_ALERT_WINDOW
@@ -124,6 +127,7 @@ if [ -n "$AAPT2" ]; then
     android.permission.CALL_PHONE
     android.permission.BIND_NOTIFICATION_LISTENER_SERVICE
     android.permission.BIND_ACCESSIBILITY_SERVICE
+    android.permission.ANSWER_PHONE_CALLS
   )
   LEFTOVER=0
   for perm in "${FORBIDDEN[@]}"; do

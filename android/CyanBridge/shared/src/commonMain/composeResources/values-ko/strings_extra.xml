@@ -331,9 +331,9 @@
     <string name="dashboard_flow">흐름: %1$s</string>
     <string name="dashboard_stop_sync">동기화 중지</string>
     <string name="dashboard_media_controls">미디어 컨트롤</string>
-    <string name="dashboard_photo">사진</string>
-    <string name="dashboard_video">동영상</string>
-    <string name="dashboard_audio">오디오</string>
+    <string name="dashboard_photo">사진 촬영</string>
+    <string name="dashboard_video">동영상 촬영</string>
+    <string name="dashboard_audio">음성 녹음</string>
     <string name="dashboard_count">개수</string>
     <string name="dashboard_sync_wifi">Wi-Fi로 데이터 동기화</string>
     <string name="dashboard_eye_vue_live_preview">Eyevue 실시간 미리보기</string>
