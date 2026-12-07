@@ -27,12 +27,11 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 | 온디바이스 로컬 모델 | LiteRT-LM(.litertlm/.task), llama.cpp(.gguf) | `android/CyanBridge/docs/local-models.md`, `llama-runtime/` |
 | 한국어 | UI 한국어 선택 가능, 한국어 프롬프트·안내 문구 내장 | `ui/localization/AppLanguagePreferences.kt`(`KOREAN("ko","한국어")`), `ai/vision/ImageQuestionPrompt.kt`, 번역·캡션 언어 목록에 `ko` |
 
-**중요한 한계 두 가지**
+**중요한 한계**
 
-1. **"본인 제미나이 API 키"를 넣는 화면은 아직 없습니다.** 현재 Gemini Live 는 CyanBridge 계정 릴레이
-   (`/api/pro/live/token`)를 거치고, 직접 키를 쓰는 경로는 디버그 설정에서만 채워지는 구조입니다
-   (`ai/live/GeminiLiveProtocol.kt` 주석: apiKey 는 debug prefs / Direct provider 에서만).
-   → 본인 키(Google AI Studio)로 쓰려면 **설정 화면 + 키 저장 + 직접 WebSocket 연결**을 추가해야 합니다. 아래 P2.
+1. ~~"본인 제미나이 API 키"를 넣는 화면은 아직 없습니다.~~ → **P2에서 해결**: 설정 → Gemini 직접 연결에서
+   개인 키를 넣으면 Live·사진 질문이 릴레이를 거치지 않고 Google로 직접 갑니다(25분/일 제한 없음).
+   키가 없거나 토글이 꺼져 있으면 기존 릴레이 경로가 그대로 동작합니다.
 2. **W630 이름은 "힌트"일 뿐입니다.** `HeyCyanNameHints` 는 블루투스 이름 접두사 목록이라 실제 연결은
    GATT 프로파일과 펌웨어 버전에 달려 있습니다. 수령 후 P1 검증이 반드시 필요합니다.
 
@@ -97,10 +96,13 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **사용법**: 설정 → **Gemini 직접 연결 (개인 키)** → AI Studio 키(`AIza…`) 붙여넣기 → **키 저장** → **연결 테스트**(예: `연결 성공 · 첫 음성까지 900ms`) → **실시간 대화 시작**
 - **주의**: 키는 공개 저장소에 절대 커밋하지 않습니다. 앱 안에서만 저장됩니다. 무료 등급은 데이터가 제품 개선에 쓰일 수 있고, 유료 등급은 분당 과금됩니다.
 
-### P2b. 사진/음성 한 번 질문의 직접 호출 (다음 단계)
-- [ ] `CliRelayClient.imageQuery`/`voiceQuery`가 직접 모드에서 `generativelanguage.googleapis.com` SSE(`streamGenerateContent`)로 분기
-- [ ] 안경 버튼 질문이 계정 없이도 개인 키로 답하고, 문장 단위 TTS는 기존 스트리밍 재생 유지
-- **수용 기준**: Pro 계정 없이 사진 질문 1회 → 2초 안에 첫 문장 재생
+### P2b. 사진/음성 한 번 질문의 직접 호출 (완료 — 2026-12-07)
+- [x] `CliRelayClient.imageQuery`/`voiceQuery`가 직접 모드에서 `generativelanguage.googleapis.com`의 `:streamGenerateContent?alt=sse`로 분기
+- [x] 사진(JPEG)·말로 한 질문 녹음·이전 대화를 한 요청에 담아 전송, 조각(SSE)마다 `onDelta` → 기존 문장 단위 TTS 스트리밍 그대로 재생
+- [x] 호출자가 다른 백엔드(CODEX 등)를 지정하면 그 경로는 건드리지 않음(`backendOverride` 가드)
+- [x] 사진 모델 기본 `gemini-3.5-flash-lite`(문서상 가장 빠름, 입력 $0.30/1M), 설정 화면에서 `gemini-3.8-flash`로 변경 가능
+- **구현 파일**: `ai/direct/DirectGeminiClient.kt`, `ai/router/CliRelayRouter.kt`
+- **남은 확인**: 안경 도착 후 사진 1장 질문으로 첫 문장 재생 시간 측정(현재는 컴파일까지만 CI 검증)
 
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
@@ -121,11 +123,12 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-07, run 47753004751)
-- APK: `app-debug.apk`, **165 MB**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
-- SHA256: `5e2d61e48d016585b58badaa313120a441483f7325b35f32f37d13b21d14955f`
-- 아티팩트 zip: 61 MB (`cyanbridge-w630-debug-apk`)
-- 네이티브 확인: `libcyan_llama.so` + `libggml-cpu-android_armv8.0~armv9.2` 7종 포함
+**현재 최신 빌드 결과** (2026-12-07, P2+P2b, run 47767477993)
+- APK: `app-debug.apk`, **172,207,903 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+- SHA256: `4ff7ba00b05f675f1322e5596924b90516efa0268d46884f4997789fcfd3666b`
+- 빌드 시간: 10분 5초 (06:54:13Z → 07:04:18Z, success)
+- 네이티브: `lib/arm64-v8a/libcyan_llama.so` + LiteRT 등 45개
+- (직전 P1 빌드: run 47765853298, 9분 52초, SHA256 `4aff4d84…`)
 
 
 1. GitHub 저장소 → **Actions** → **Build W630 debug APK** → **Run workflow** (ABI: `arm64-v8a`)
@@ -150,6 +153,9 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 6. 다음 작업(우선순위)
 
-1. Actions 첫 빌드 성공/실패 원인 확인 (실패 시 로그 기준으로 워크플로 보정)
-2. P1 실기 체크리스트를 수령일에 그대로 실행
-3. P2 착수: API 키 입력 화면 + 직접 Live 연결
+1. **폰에서 P2 실기 확인**: 설정 → Gemini 직접 연결 → 키 저장 → 연결 테스트(ms 기록) → 실시간 대화 시작
+   - 잘 되면: 테스트 결과의 `첫 음성` ms와 실제 체감 지연을 기록해 두세요(모델 변경 비교의 기준).
+2. P1 실기 체크리스트(안경 수령일)
+3. (개선 후보) 휴대전화 카메라로 Live 중 사진 질문: 시스템 카메라 인텐트 + FileProvider(이미 존재)로 가능하나,
+   카메라 앱으로 이동하는 동안 알림 권한이 없으면 세션이 멈추는 문제가 있어 별도 프리뷰/권한 설계가 필요합니다.
+4. P3 한국어 모드 프리셋 3종
