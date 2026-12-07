@@ -98,6 +98,8 @@ class GeminiLiveClient(
         } else {
             Log.d(TAG, "Local speech energy active=$speaking")
             listener.onUserSpeechActivity(speaking)
+            // AI 비서관 모드: the wearer hears a short beep the moment the secretary starts listening.
+            if (speaking) AssistantFeedback.micActive(appContext)
         }
     }
 
@@ -376,7 +378,11 @@ class GeminiLiveClient(
             limit = limit,
             enqueue = enqueue,
         )
-        if (accepted) visualAudioHold.onFrameQueued(System.currentTimeMillis())
+        if (accepted) {
+            visualAudioHold.onFrameQueued(System.currentTimeMillis())
+            // Every frame Gemini receives is also the newest one a memo or a shorts package can attach.
+            GeminiLiveFrameArchive.shared.offer(jpegBytes, System.currentTimeMillis())
+        }
         Log.i(TAG, "Live image queued=$accepted bytes=${jpegBytes.size} diagnostics=${session.visionDiagnostics.snapshot()}")
         // Debug builds only: keep each image sent, to compare with Gemini's answers during tests.
         if (com.fersaiyan.cyanbridge.BuildConfig.DEBUG && accepted) runCatching {
@@ -912,6 +918,7 @@ class GeminiLiveClient(
             systemPrompt = session.systemPrompt,
             storedSystemPrompt = { ProSubscriptionAiPrefs.getSystemPrompt(appContext) },
             tools = sessionTools,
+            secretaryInstruction = AssistantSecretary.sessionInstruction(appContext),
         )
         // Do not log the user-provided system instruction or session-resumption handle.
         Log.i(TAG, "Sending Live setup model=${config.model} serverProvided=${setup.serverProvided} resuming=${!session.sessionResumptionHandle.isNullOrBlank()}")
@@ -954,6 +961,7 @@ class GeminiLiveClient(
                 is GeminiLiveServerEvent.UsageMetadata -> handleUsageMetadata(event.usage)
                 is GeminiLiveServerEvent.Transcription -> {
                     if (!event.input) imageTurns.onModelResponse()
+                    if (AssistantSecretary.isEnabled(appContext)) AssistantTranscriptMemory.record(event.input, event.text)
                     listener.onTranscription(event.input, event.text)
                 }
                 GeminiLiveServerEvent.Interrupted -> onServerInterrupted()
@@ -967,6 +975,7 @@ class GeminiLiveClient(
                 }
                 is GeminiLiveServerEvent.ToolCall -> {
                     Log.i(TAG, "Live tool call name=${event.name}")
+                    AssistantFeedback.working(appContext)
                     listener.onToolCall(event.id, event.name, event.args)
                 }
                 is GeminiLiveServerEvent.ToolCallCancellation -> Log.i(TAG, "Live tool calls cancelled count=${event.ids.size}")
@@ -1005,6 +1014,8 @@ class GeminiLiveClient(
             drainPreSetupAudio()
         }
         setState(GeminiLiveState.LISTENING, "Gemini Live is listening")
+        // AI 비서관 모드: one low beep says "the secretary is standing by".
+        AssistantFeedback.standby(appContext)
         listener.onSetupComplete()
     }
 

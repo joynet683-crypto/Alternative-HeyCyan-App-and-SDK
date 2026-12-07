@@ -264,11 +264,16 @@ class SettingsDestination : NavScreen(), SettingsScreenActions {
     /** The personal-key card line: whether direct mode is on, the masked key and the Live model. */
     private fun geminiDirectStatus(): String {
         val masked = GeminiDirectPrefs.maskedKey(this)
+        val assistant = if (com.fersaiyan.cyanbridge.ai.live.AssistantSecretary.isEnabled(this)) {
+            " · AI 비서관 " + com.fersaiyan.cyanbridge.ai.live.AssistantSecretary.mode(this).label
+        } else {
+            ""
+        }
         return when {
-            masked.isBlank() -> "꺼짐 · 개인 키 없음 (릴레이 사용)"
+            masked.isBlank() -> "꺼짐 · 개인 키 없음 (릴레이 사용)$assistant"
             GeminiDirectPrefs.isActive(this) ->
-                "켜짐 · $masked · ${GeminiDirectPrefs.liveModel(this)}"
-            else -> "꺼짐 · 키 $masked 저장됨"
+                "켜짐 · $masked · ${GeminiDirectPrefs.liveModel(this)}$assistant"
+            else -> "꺼짐 · 키 $masked 저장됨$assistant"
         }
     }
 

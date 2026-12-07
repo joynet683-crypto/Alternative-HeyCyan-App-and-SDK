@@ -166,6 +166,39 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **빌드**: run `47938588538`(커밋 `25913c2f`, 워크플로 9분 03초) → `app-debug.apk` 172,232,039 bytes, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, SHA256 `d7035f74f470738d96ca0ce3fe6b9b525a899b1420c0c83bb0829e739697a823`
 - **남은 확인**: 실제 AQ. 키로 폰에서 **연결 테스트**가 성공하는지(키는 폰에만 저장되므로 CI에서는 형식·컴파일까지만 검증)
 
+### P2d. AI 비서관 모드 — 초경량 실시간 비서관 (Phase 1·2·3 기반, 완료 — 2026-12-08)
+
+사용자가 제시한 3단계 로드맵과 지정 시스템 프롬프트를 앱에 넣었습니다. **기본값은 꺼짐**이라 켜지 않으면 기존 Live 동작이 그대로입니다.
+켜는 곳: **설정 → Gemini 직접 연결 → 6. AI 비서관 모드**.
+
+- [x] **Phase 1 — 초단문·3모드·프레임 게이팅·상태 피드백**
+  - 시스템 프롬프트: 사용자가 준 한국어 비서관 프롬프트를 **원문 그대로** Live `setup.systemInstruction` 끝에 붙임(2문장·40~50자, "자세히"일 때만 4~5문장, "이거/여기/방금 것"은 최신 프레임 우선). 맨 끝에 `현재 모드: …` 한 줄을 붙여 저장된 모드가 일반 규칙보다 우선하게 함
+  - 3모드: **기본 / 점검 / 침묵 대기**. 설정 화면 칩으로 바꾸고, 음성으로는 `set_assistant_mode` 도구 호출로 즉시 전환("점검 모드", "조용히 해")
+  - 프레임 게이팅: 평소 **4초에 1장**, 로컬 VAD가 발화를 감지한 순간부터 **1FPS**. 글래스 라이브 영상 경로에서만 동작(정지 사진 경로는 셔터음 때문에 자동 연사하지 않음)
+  - 상태 피드백: 마이크 활성(짧은 고음 1회) / 비서관 대기(짧은 저음 1회) / 도구 실행(2음 확인음) + 진동 패턴. 침묵 대기 모드에서는 무음
+- [x] **Phase 2 — `save_memory_log` + 멀티모달 마크다운 보관**
+  - Live `setup.tools`에 함수 선언 추가(`summary`, `key_points`, `category`, `user_intent`)
+  - `toolCall` 수신 → 백그라운드에서 ① 최신 시야 JPEG ② 사용자 발화 요약 ③ AI 핵심 정리 ④ 시각·위치(권한 있으면) 를 묶어 `.md` + `.jpg`로 저장 → `toolResponse`로 "기록했습니다"를 말하게 함
+  - 저장 위치: **`Documents/W630_Memos/`** (MediaStore. 실패하면 앱 외부 저장소 `W630_Memos/`로 폴백). 옵시디언 보관함에 이 폴더를 추가하면 `![[파일.jpg]]` 임베드까지 그대로 보임
+- [x] **Phase 3 — `trigger_shorts_pipeline` 핸드오프 + 침묵 대기**
+  - 함수 선언(`title`, `highlight_summary`, `duration_sec`) → 최근 **60초** 게이팅 프레임(메모리 링 버퍼, 최대 60장)을 `Documents/W630_ShortsQueue/<시각>_<제목>/`에 `frames/`, `handoff.json`, `script.md`로 저장 → "영상 제작을 시작합니다"
+  - **정직한 한계**: 이 버퍼는 Gemini가 받은 JPEG 프레임이며 안경 자체 영상 순환 버퍼가 아님. W630 실기 수령 후 펌웨어 스트림 녹화로 교체 필요(아래 P6)
+- **구현 파일**
+  - `ai/live/AssistantSecretary.kt` — 3모드 enum, 지정 프롬프트 원문, 설정 읽기/쓰기, 세션 발화 꼬리 보관
+  - `ai/live/GeminiLiveTools.kt` — `save_memory_log`·`trigger_shorts_pipeline`·`set_assistant_mode` 선언
+  - `ai/live/GeminiLiveProtocol.kt` — `setup.systemInstruction`에 비서관 지시 추가(인자 `secretaryInstruction`)
+  - `ai/live/GeminiLiveClient.kt` — 비프음 시점(대기/발화/도구), 전사 꼬리 기록, 보낸 프레임을 링 버퍼에 보관
+  - `ai/live/GeminiLiveVisionController.kt` + `GeminiLiveFrameGate.kt` — 4초/1FPS 게이팅 루프
+  - `ai/live/GeminiLiveFrameArchive.kt` — 최근 60초·60장 JPEG 링 버퍼
+  - `ai/live/AssistantFeedback.kt` — ToneGenerator + VibrationEffect 상태음
+  - `ai/live/MemoryLogWriter.kt` / `ShortsHandoffWriter.kt` / `W630DocumentStore.kt` / `AssistantLocation.kt` — 마크다운·핸드오프 작성과 저장
+  - `ai/live/AssistantToolRunner.kt` — 두 Live 경로(화면·글래스 버튼 서비스)가 공유하는 도구 처리
+  - `ai/live/GeminiDirectDestination.kt` — 6번 섹션(모드·피드백·메모 개수/경로·저장 테스트 버튼)
+  - `shared/.../prefs/AssistantPrefs.kt` — `assistant_secretary` 설정 파일
+  - 테스트: `app/src/test/.../AssistantSecretaryTest.kt`(프롬프트·모드·게이팅·링버퍼·마크다운·슬러그)
+- **실기에서 확인할 것**: ① 안경 연결 시 4초/1FPS 게이팅이 실제로 토큰·발열을 줄이는지 ② 비프음이 안경 스피커/SCO에서 들리는지(폰 스피커만일 수 있음) ③ `save_memory_log`가 안경 촬영 프레임을 붙이는지 ④ 옵시디언에서 폴더가 바로 보이는지 ⑤ 쇼츠 패키지 프레임 수
+- **알려진 제약**: 시스템 프롬프트·게이팅은 **다음 Live 세션 시작부터** 적용(세션 중에는 `set_assistant_mode`가 앱 모드만 바꾸고 모델은 도구 응답으로 새 모드를 따름). 폰 단독 세션은 카메라 소스가 없어 메모가 텍스트만 저장됩니다.
+
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
 - [ ] 각 모드: 시스템 프롬프트 + 이미지 질문 프롬프트 + 답변 길이 상한(스피커용 2~3문장)
@@ -182,6 +215,11 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - [ ] 릴리스 서명 키 생성 → **로컬 `keystore.properties` 또는 GitHub Secrets** 로만 주입(저장소 커밋 금지)
 - [ ] 서명 키를 바꾸면 앱 데이터가 초기화된다는 점 유의(`app/build.gradle` debug 서명 주석 참고)
 - [ ] (선택) 태그 푸시 시 Release 에 APK 첨부하는 잡 추가
+
+### P6. 안경 실기 영상 순환 버퍼 (W630 수령 후)
+- [ ] W630 펌웨어의 실제 스트림 방식(H.264/JPEG, fps, 해상도)을 `GattServiceProbe`·Wi-Fi P2P 로그로 확인
+- [ ] 현재의 60초 JPEG 링 버퍼(`GeminiLiveFrameArchive`)를 하드웨어 영상 녹화 버퍼로 교체하고, `trigger_shorts_pipeline`이 mp4 클립까지 핸드오프하도록 확장
+- **수용 기준**: "방금 장면 영상으로 남겨" 후 `W630_ShortsQueue`에 재생 가능한 클립이 생김
 
 ## 4. APK 받아서 설치하는 방법
 

@@ -13,6 +13,23 @@ internal object GeminiLiveTools {
     const val PHONE_TASK = "phone_task"
     const val PHONE_TASK_ARG = "task"
 
+    /** AI 비서관 모드: Phase 2 memo, Phase 3 shorts handoff, and switching its three modes by voice. */
+    const val SAVE_MEMORY_LOG = "save_memory_log"
+    const val TRIGGER_SHORTS = "trigger_shorts_pipeline"
+    const val SET_ASSISTANT_MODE = "set_assistant_mode"
+
+    const val MEMO_SUMMARY = "summary"
+    const val MEMO_KEY_POINTS = "key_points"
+    const val MEMO_CATEGORY = "category"
+    const val MEMO_USER_INTENT = "user_intent"
+    const val SHORTS_TITLE = "title"
+    const val SHORTS_SUMMARY = "highlight_summary"
+    const val SHORTS_DURATION_SEC = "duration_sec"
+    const val ASSISTANT_MODE_ARG = "mode"
+
+    /** The tools AI 비서관 모드 adds to a session ([AssistantSecretary]). */
+    val ASSISTANT_TOOLS: List<String> = listOf(SAVE_MEMORY_LOG, TRIGGER_SHORTS, SET_ASSISTANT_MODE)
+
     /** Query parameter / body field carrying the requested tool names. */
     const val REQUEST_FIELD = "tools"
 
@@ -49,6 +66,83 @@ internal object GeminiLiveTools {
                             ),
                         )
                         .put("required", JSONArray().put(PHONE_TASK_ARG)),
+                ),
+        )
+        if (SAVE_MEMORY_LOG in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_MEMORY_LOG)
+                .put(
+                    "description",
+                    "Save a Markdown memo of what the user just showed or said, with the latest glasses frame and the time. " +
+                        "Call it when the user says 메모해 줘 / 기록해 둬 / 방금 내용 저장, or asks for a summary while showing " +
+                        "a book page, a document or an object. Never call it for ordinary questions.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(MEMO_SUMMARY, JSONObject().put("type", "STRING").put("description", "One or two Korean sentences: what this memo is about."))
+                                .put(
+                                    MEMO_KEY_POINTS,
+                                    JSONObject()
+                                        .put("type", "ARRAY")
+                                        .put("description", "The important points to keep, each a short Korean phrase.")
+                                        .put("items", JSONObject().put("type", "STRING")),
+                                )
+                                .put(MEMO_CATEGORY, JSONObject().put("type", "STRING").put("description", "A short Korean category such as 작업 점검, 독서, 쇼핑, 아이디어."))
+                                .put(MEMO_USER_INTENT, JSONObject().put("type", "STRING").put("description", "What the user wanted from this moment, in their words.")),
+                        )
+                        .put("required", JSONArray().put(MEMO_SUMMARY)),
+                ),
+        )
+        if (TRIGGER_SHORTS in names) functions.put(
+            JSONObject()
+                .put("name", TRIGGER_SHORTS)
+                .put(
+                    "description",
+                    "Queue the last 30~60 seconds of the glasses view for the two-stage shorts editor. Call it when the user " +
+                        "says 쇼츠 만들어 줘 / 방금 장면 영상으로 남겨 / 클립 저장, or clearly asks to keep an impressive moment as a clip.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(SHORTS_TITLE, JSONObject().put("type", "STRING").put("description", "A short Korean title for the clip."))
+                                .put(SHORTS_SUMMARY, JSONObject().put("type", "STRING").put("description", "What the highlight shows and why it is worth a clip."))
+                                .put(SHORTS_DURATION_SEC, JSONObject().put("type", "INTEGER").put("description", "Intended clip length in seconds, 10 to 60.")),
+                        )
+                        .put("required", JSONArray().put(SHORTS_TITLE)),
+                ),
+        )
+        if (SET_ASSISTANT_MODE in names) functions.put(
+            JSONObject()
+                .put("name", SET_ASSISTANT_MODE)
+                .put(
+                    "description",
+                    "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, or back to " +
+                        "기본 모드. Then say the one-sentence confirmation the prompt asks for.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                ASSISTANT_MODE_ARG,
+                                JSONObject()
+                                    .put("type", "STRING")
+                                    .put("description", "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기).")
+                                    .put("enum", JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")),
+                            ),
+                        )
+                        .put("required", JSONArray().put(ASSISTANT_MODE_ARG)),
                 ),
         )
         return if (functions.length() == 0) null else JSONArray().put(JSONObject().put("functionDeclarations", functions))

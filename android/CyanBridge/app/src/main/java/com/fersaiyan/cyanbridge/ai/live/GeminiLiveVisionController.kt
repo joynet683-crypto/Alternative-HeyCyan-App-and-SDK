@@ -62,6 +62,10 @@ class GeminiLiveVisionController(
     private var streamJob: Job? = null
     @Volatile private var streamFailed = false
 
+    /** AI 비서관 모드's VAD-linked frame gating (every 4 s idle, 1 FPS while the user speaks). */
+    private var assistantGateJob: Job? = null
+    private var lastGatedFrameMs = 0L
+
     /** Shared with the physical photo button so two captures never run on the glasses at once. */
     val captureLock = Mutex()
     @Volatile private var lastManualImageMs = 0L
@@ -116,6 +120,9 @@ class GeminiLiveVisionController(
         streamJob?.cancel()
         streamJob = null
         streamFailed = false
+        assistantGateJob?.cancel()
+        assistantGateJob = null
+        lastGatedFrameMs = 0L
         latestStreamFrame.getAndSet(null)?.bitmap?.recycle()
         lastSentSignature = null
         captureInProgress.set(false)
@@ -256,6 +263,64 @@ class GeminiLiveVisionController(
                 latestStreamFrame.getAndSet(null)?.bitmap?.recycle()
                 Log.w(TAG, "Live video unavailable; using photos on speech instead", error)
                 if (active) onStatus("Glasses vision: live video unavailable (${error.message}); photos on speech instead")
+            }
+        }
+        startAssistantGating()
+    }
+
+    /**
+     * AI 비서관 모드 (Phase 1): keeps the model's view current without a 1 FPS stream all the time.
+     * A frame goes every [GeminiLiveFrameGate.IDLE_INTERVAL_MS] while the wearer is quiet and every
+     * [GeminiLiveFrameGate.SPEECH_INTERVAL_MS] from the moment the speech detector hears them.
+     * Frames land in [GeminiLiveFrameArchive] through `client.sendVideoFrame`, so the newest one is
+     * what a memo carries and the last minute is what a shorts package copies.
+     */
+    private fun startAssistantGating() {
+        if (!AssistantSecretary.isEnabled(appContext) || !AssistantSecretary.frameGatingEnabled(appContext)) return
+        assistantGateJob?.cancel()
+        assistantGateJob = scope.launch {
+            while (active) {
+                delay(ASSISTANT_GATE_TICK_MS)
+                if (!active) break
+                maybeSendGatedFrame()
+            }
+        }
+        onStatus("AI 비서관: 프레임 게이팅 켜짐 (평소 4초 · 말할 때 1초)")
+    }
+
+    private fun maybeSendGatedFrame() {
+        if (streamJob == null || streamFailed) return
+        if (encodingInProgress.get()) return
+        if (!automaticImageAllowed()) return
+        val frame = latestStreamFrame.get() ?: return
+        val now = System.currentTimeMillis()
+        if (now - frame.timestampMs > STREAM_FRAME_MAX_AGE_MS) return
+        val lastSent = maxOf(lastGatedFrameMs, lastVideoFrameSentMs)
+        if (!GeminiLiveFrameGate.isDue(now, lastSent, userSpeaking)) return
+        // The stream replaces and recycles its bitmaps; encode a copy so a gated send cannot race it.
+        val snapshot = runCatching { frame.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return
+        val signature = snapshot.signature()
+        if (!sceneChanged(signature)) {
+            snapshot.recycle()
+            lastGatedFrameMs = now
+            return
+        }
+        if (!encodingInProgress.compareAndSet(false, true)) {
+            snapshot.recycle()
+            return
+        }
+        lastGatedFrameMs = now
+        frameJob = scope.launch {
+            try {
+                val jpeg = withContext(Dispatchers.Default) { snapshot.toGeminiLiveJpeg() }
+                if (active && jpeg.isNotEmpty() && client.sendVideoFrame(jpeg)) {
+                    lastSentSignature = signature
+                    lastVideoFrameSentMs = System.currentTimeMillis()
+                    Log.i(TAG, "AI 비서관 gated frame sent (${jpeg.size} bytes, speaking=$userSpeaking)")
+                }
+            } finally {
+                snapshot.recycle()
+                encodingInProgress.set(false)
             }
         }
     }
@@ -518,6 +583,8 @@ class GeminiLiveVisionController(
 
     private companion object {
         const val TUNEBUDS_MIC_BEFORE_VIDEO_MS = 12_000L
+        /** How often the AI 비서관 gate checks whether the next gated frame is due. */
+        const val ASSISTANT_GATE_TICK_MS = 250L
         const val END_PHOTO_DEBOUNCE_MS = 400L
         const val TAG = "GeminiLiveVision"
         const val MAX_FRAME_EDGE_PX = 768

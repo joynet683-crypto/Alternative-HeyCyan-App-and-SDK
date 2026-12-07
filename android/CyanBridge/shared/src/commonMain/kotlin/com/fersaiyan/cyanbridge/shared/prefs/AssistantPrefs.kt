@@ -52,6 +52,26 @@ object AssistantPrefs {
     }
 
     /**
+     * "AI 비서관 모드" (reader: ai/live/AssistantSecretary): the short-answer Korean secretary
+     * prompt, its three operating modes, the state beep/vibration feedback and the local memo and
+     * shorts folders. Off by default: without it the Live session keeps its previous behaviour.
+     */
+    object AssistantSecretary : PrefsFile("assistant_secretary") {
+        val enabled = boolean("enabled", false)
+        /** An AssistantMode id (ai/live/AssistantSecretary): DEFAULT, INSPECTION or PASSIVE. */
+        val mode = string("mode", "DEFAULT")
+        /** Short beeps and haptics for mic active / standby / tool work. */
+        val feedback = boolean("feedback_enabled", true)
+        /** VAD-linked frame gating: every 4 s while idle, 1 FPS while the user speaks. */
+        val frameGating = boolean("frame_gating_enabled", true)
+        /** Memos written by save_memory_log so far (counted here: MediaStore rows of other apps are not readable). */
+        val memoCount = int("memo_count", 0)
+        val lastMemoPath = string("last_memo_path", "")
+        val shortsCount = int("shorts_count", 0)
+        val lastShortsPath = string("last_shorts_path", "")
+    }
+
+    /**
      * Personal Gemini API key (Google AI Studio, `AQ.…` auth key or legacy `AIza…`): connects straight
      * to Google instead of the CyanBridge relay. The key itself lives in [GeminiDirectSecrets].
      */
@@ -110,6 +130,7 @@ object AssistantPrefs {
     val files: List<PrefsFile> = listOf(
         Provider, WakeWord, ImageQuestions, LegacyVisionProfile, Language, GeminiLive,
         GeminiDirect, GeminiDirectSecrets,
+        AssistantSecretary,
         RemoteOpenAi, RemoteOpenAiSecrets, QuestionRouting,
     )
 }

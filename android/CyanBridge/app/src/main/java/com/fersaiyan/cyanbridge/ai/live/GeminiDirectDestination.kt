@@ -65,6 +65,14 @@ class GeminiDirectDestination : NavScreen() {
         val testMessage: String = "",
         val testDetail: String = "",
         val lastTestLine: String = "",
+        val assistantEnabled: Boolean = false,
+        val assistantModeId: String = AssistantMode.DEFAULT.id,
+        val assistantFeedback: Boolean = true,
+        val memoCount: Int = 0,
+        val memoFolder: String = "",
+        val lastMemoPath: String = "",
+        val shortsCount: Int = 0,
+        val shortsFolder: String = "",
     )
 
     private var screen by mutableStateOf(ScreenState())
@@ -83,6 +91,7 @@ class GeminiDirectDestination : NavScreen() {
     private fun refresh() {
         val context = applicationContext
         val last = GeminiDirectPrefs.lastTest(context)
+        val documents = W630DocumentStore(context)
         screen = screen.copy(
             keySaved = GeminiDirectPrefs.hasKey(context),
             maskedKey = GeminiDirectPrefs.maskedKey(context),
@@ -99,7 +108,59 @@ class GeminiDirectDestination : NavScreen() {
                 }
                 "마지막 테스트: " + parts.joinToString(" · ")
             }.orEmpty(),
+            assistantEnabled = AssistantSecretary.isEnabled(context),
+            assistantModeId = AssistantSecretary.mode(context).id,
+            assistantFeedback = AssistantSecretary.feedbackEnabled(context),
+            memoCount = AssistantSecretary.memoCount(context),
+            memoFolder = documents.memoFolderLabel(),
+            lastMemoPath = AssistantSecretary.lastMemoPath(context),
+            shortsCount = AssistantSecretary.shortsCount(context),
+            shortsFolder = documents.shortsFolderLabel(),
         )
+    }
+
+    private fun setAssistantEnabled(enabled: Boolean) {
+        AssistantSecretary.setEnabled(applicationContext, enabled)
+        refresh()
+    }
+
+    private fun setAssistantMode(mode: AssistantMode) {
+        AssistantSecretary.setMode(applicationContext, mode)
+        refresh()
+    }
+
+    private fun assistantModeHelp(mode: AssistantMode): String = when (mode) {
+        AssistantMode.DEFAULT -> "묻는 말에만 2문장으로 답하고, 메모·영상 트리거를 기다립니다."
+        AssistantMode.INSPECTION -> "장비·절차를 관찰하다 순서 누락·이상 징후·위험만 먼저 짧게 알립니다."
+        AssistantMode.PASSIVE -> "부를 때까지 말하지 않고 조용히 기록만 남깁니다. 비프음도 무음입니다."
+    }
+
+    /** Writes one real memo, so the Documents path can be checked before the glasses arrive. */
+    private fun writeTestMemo() {
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    MemoryLogWriter(applicationContext).save(
+                        summary = "AI 비서관 메모 저장 테스트",
+                        keyPoints = listOf(
+                            "설정 화면에서 저장한 테스트 메모입니다.",
+                            "Obsidian 보관함에 W630_Memos 폴더를 추가하면 바로 읽힙니다.",
+                        ),
+                        category = "테스트",
+                        userIntent = "메모 저장 경로 확인",
+                        transcript = "",
+                        modelReply = "",
+                    )
+                }
+            }
+            outcome.onSuccess { saved ->
+                AssistantSecretary.recordMemoSaved(applicationContext, saved.markdownPath)
+                refresh()
+                Toast.makeText(this@GeminiDirectDestination, "저장: ${saved.markdownPath}", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                Toast.makeText(this@GeminiDirectDestination, "저장 실패: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun saveKey(raw: String) {
@@ -362,6 +423,82 @@ class GeminiDirectDestination : NavScreen() {
                         .fillMaxWidth()
                         .testTag("gemini_direct_start"),
                 ) { Text("실시간 대화 시작 (Gemini Live)") }
+            }
+
+            PluginSettingsSectionTitle("6. AI 비서관 모드")
+            PluginSettingsCard {
+                PluginSwitchRow(
+                    label = "AI 비서관 모드 (초단문 · 3모드 · 메모 · 쇼츠)",
+                    checked = screen.assistantEnabled,
+                    onCheckedChange = { setAssistantEnabled(it) },
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "지정하신 비서관 프롬프트를 실시간 대화에 넣습니다: 답변은 2문장(40~50자) 이내, " +
+                        "\"이거/여기\"는 최신 시야 기준, 마이크·대기·도구 실행 상태는 짧은 비프음과 진동으로 알립니다. " +
+                        "메모는 ${screen.memoFolder}, 쇼츠 대기열은 ${screen.shortsFolder}에 저장됩니다. " +
+                        "프롬프트와 프레임 게이팅은 다음 실시간 대화 시작부터 적용됩니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (screen.assistantEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    PluginFieldLabel("동작 모드 (음성으로도: \"점검 모드\", \"조용히 해\")")
+                    AssistantMode.values().forEach { mode ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PluginFilterChip(
+                                selected = screen.assistantModeId == mode.id,
+                                onClick = { setAssistantMode(mode) },
+                                label = mode.label,
+                            )
+                        }
+                        Text(
+                            assistantModeHelp(mode),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    PluginSwitchRow(
+                        label = "상태 비프음·진동 (마이크 켜짐 · 대기 · 도구 실행)",
+                        checked = screen.assistantFeedback,
+                        onCheckedChange = {
+                            AssistantSecretary.setFeedbackEnabled(applicationContext, it)
+                            refresh()
+                        },
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "저장된 메모: ${screen.memoCount}개 · ${screen.memoFolder}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (screen.lastMemoPath.isNotBlank()) {
+                        Text(
+                            "최근 메모: ${screen.lastMemoPath}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "쇼츠 대기열: ${screen.shortsCount}건 · ${screen.shortsFolder}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "옵시디언에서는 보관함에 W630_Memos 폴더를 추가하면 .md와 .jpg가 그대로 보입니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = ::writeTestMemo) { Text("메모 저장 테스트") }
+                    }
+                }
             }
 
             PluginSettingsCard {

@@ -68,6 +68,11 @@ internal object GeminiLiveProtocol {
         imagePrompt: String,
         systemPrompt: String,
         tools: List<String> = emptyList(),
+        /**
+         * AI 비서관 모드's Korean instruction ([AssistantPrompt]); appended last so its two-sentence
+         * brevity rule wins over the general "1-3 sentences". Empty for every other session.
+         */
+        secretaryInstruction: String = "",
         storedSystemPrompt: () -> String,
     ): Setup {
         // If the token was minted with an exact bidiGenerateContentSetup (Pro Live), echo it exactly
@@ -111,13 +116,14 @@ internal object GeminiLiveProtocol {
             val assistantPrompt = resolvedSystemPrompt.trim().take(4000).ifBlank {
                 "You are CyanBridge's assistant for smart glasses. Answer the user's request directly. Give the most useful answer first in one clear sentence, then stop when the request is fully answered. For simple spoken requests, usually use 1-3 short sentences; for complex requests, include the important explanation, steps, caveats, and safety information needed. Use the shortest complete answer. Avoid filler, long preambles, repetition, and unnecessary formatting unless the user asks for them. Use the latest glasses image as visual context when the user refers to what they see."
             }
-            val systemInstructionText = listOf(
-                assistantPrompt,
-                "You are Gemini Live in CyanBridge smart glasses.",
-                "You support 97 languages. Respond in the language the user is currently speaking, defaulting to ${language} only when unclear. Switch immediately when the user asks to speak another language.",
-                "Keep spoken answers concise, helpful, and safe for a hands-free conversation.",
-                "Default image question when the user gives no specific question and you have a fresh glasses image: $cleanPrompt"
-            ).joinToString(" ")
+            val systemInstructionText = buildList {
+                add(assistantPrompt)
+                add("You are Gemini Live in CyanBridge smart glasses.")
+                add("You support 97 languages. Respond in the language the user is currently speaking, defaulting to ${language} only when unclear. Switch immediately when the user asks to speak another language.")
+                add("Keep spoken answers concise, helpful, and safe for a hands-free conversation.")
+                add("Default image question when the user gives no specific question and you have a fresh glasses image: $cleanPrompt")
+                secretaryInstruction.takeIf { it.isNotBlank() }?.let { add(it) }
+            }.joinToString(" ")
             val systemInstruction = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstructionText)))
             val contextWindowCompression = JSONObject()
                 .put("triggerTokens", 25000)

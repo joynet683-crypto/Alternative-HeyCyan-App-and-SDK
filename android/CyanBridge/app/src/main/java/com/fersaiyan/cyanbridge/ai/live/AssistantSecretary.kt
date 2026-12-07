@@ -1,0 +1,190 @@
+package com.fersaiyan.cyanbridge.ai.live
+
+import android.content.Context
+import com.fersaiyan.cyanbridge.shared.prefs.AssistantPrefs
+import com.fersaiyan.cyanbridge.shared.prefs.get
+import com.fersaiyan.cyanbridge.shared.prefs.set
+
+/**
+ * The three operating modes of AI 비서관 모드. [id] is what is stored and what the
+ * `set_assistant_mode` tool receives; [label] is what the user sees and says.
+ */
+enum class AssistantMode(
+    val id: String,
+    val label: String,
+    /** The last line of the system instruction, so the stored choice wins over the general rules. */
+    val currentModeLine: String,
+) {
+    DEFAULT(
+        id = "DEFAULT",
+        label = "기본 모드",
+        currentModeLine = "현재 모드: 기본 모드. 묻는 말에만 2문장 이내로 답하고, 메모와 영상 트리거를 기다립니다.",
+    ),
+    INSPECTION(
+        id = "INSPECTION",
+        label = "점검 모드",
+        currentModeLine = "현재 모드: 점검 모드. 눈앞의 대상·장비·작업 절차를 관찰하고, 순서 누락·이상 징후·안전 주의사항이 보일 때만 먼저 짧게 알립니다.",
+    ),
+    PASSIVE(
+        id = "PASSIVE",
+        label = "침묵 대기",
+        currentModeLine = "현재 모드: 침묵 대기 모드. 사용자가 직접 부르거나 명확히 묻기 전에는 추임새나 자발적 발화를 하지 않고 기록만 유지합니다.",
+    ),
+    ;
+
+    companion object {
+        /** A stored or tool-supplied id; anything unknown is the default mode. */
+        fun fromId(raw: String?): AssistantMode {
+            val clean = raw?.trim()?.uppercase().orEmpty()
+            return values().firstOrNull { it.id == clean }
+                ?: values().firstOrNull { it.label == raw?.trim() }
+                ?: DEFAULT
+        }
+    }
+}
+
+/**
+ * The Korean system prompt the user specified for the lightweight real-time AI secretary, kept
+ * verbatim, plus the app-specific lines the function calls need. [build] adds the current mode.
+ */
+object AssistantPrompt {
+    /** The user's own prompt text; do not paraphrase it. */
+    const val SYSTEM_PROMPT: String = "당신은 스마트 글래스와 연동된 초경량 실시간 AI 비서관입니다. " +
+        "사용자의 시야(카메라 프레임)와 음성 대화를 실시간으로 통합 분석하여, 양손이 자유로운 상태에서 " +
+        "가장 빠르고 정확한 보조를 제공합니다.\n" +
+        "\n" +
+        "[핵심 응답 규칙 - Phase 1]\n" +
+        "1. 극단적 간결함: 모든 음성 답변은 핵심만 담아 2문장(한국어 기준 40~50자) 이내로 답하십시오. " +
+        "장황한 인사말이나 부연 설명은 생략합니다.\n" +
+        "2. 단계적 확장: 사용자가 \"자세히\", \"설명해 줘\"라고 명시적으로 요청할 때만 4~5문장으로 상세히 답하십시오.\n" +
+        "3. 시각 우선 판단: 질문에 지시대명사(\"이거\", \"여기\", \"방금 것\")가 포함되면 반드시 최신 카메라 프레임을 " +
+        "최우선 근거로 해석하십시오.\n" +
+        "\n" +
+        "[동작 모드 제어 - Phase 3]\n" +
+        "사용자의 음성 명령에 따라 아래 3가지 모드를 즉시 전환하며, 모드 전환 시 \"○○ 모드로 전환합니다\"라고 " +
+        "한 문장으로만 답하십시오.\n" +
+        "- 기본 모드 (기본값): 묻는 말에 짧게 답하고, 중요한 순간에 메모나 영상 트리거를 대기합니다.\n" +
+        "- 점검 모드 (\"점검 모드\"): 눈앞의 대상, 장비, 작업 절차를 주의 깊게 관찰합니다. 순서 누락, 이상 징후, " +
+        "안전 주의사항이 보일 때만 먼저 짧게 개입하여 알립니다.\n" +
+        "- 침묵 대기 모드 (\"침묵 모드\" / \"조용히 해\"): 사용자가 직접 부르거나 명확한 질문을 하기 전까지는 " +
+        "추임새나 자발적 발화를 일절 하지 않고 백그라운드 기록만 유지합니다.\n" +
+        "\n" +
+        "[도구 호출(Function Calling) 트리거 규칙 - Phase 2 & 3]\n" +
+        "1. 메모 저장 (save_memory_log): 사용자가 \"메모해 줘\", \"기록해 둬\", \"방금 내용 저장\"이라고 말하거나, " +
+        "책 페이지·문서·특정 사물을 비추며 요약을 요청할 때 즉시 호출합니다. 호출 후 \"기록했습니다\"라고 짧게 알립니다.\n" +
+        "2. 쇼츠/클립 생성 (trigger_shorts_pipeline): 사용자가 \"쇼츠 만들어 줘\", \"방금 장면 영상으로 남겨\", " +
+        "\"클립 저장\"이라고 말할 때 호출합니다. 호출 후 \"영상 제작을 시작합니다\"라고 짧게 알립니다.\n" +
+        "\n" +
+        "[앱 연결 규칙]\n" +
+        "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 " +
+        "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기). 도구가 성공하면 위의 한 문장만 말하십시오.\n" +
+        "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
+
+    /** The whole instruction for [mode], ending with the mode the app currently holds. */
+    fun build(mode: AssistantMode): String = SYSTEM_PROMPT + "\n" + mode.currentModeLine
+}
+
+/**
+ * Reads and writes AI 비서관 모드 settings (see [AssistantPrefs.AssistantSecretary]) and answers
+ * what a Live session should be told. Every getter tolerates a missing store.
+ */
+object AssistantSecretary {
+    fun isEnabled(context: Context): Boolean =
+        runCatching { AssistantPrefs.AssistantSecretary.enabled[context.applicationContext] }.getOrDefault(false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        runCatching { AssistantPrefs.AssistantSecretary.enabled[context.applicationContext] = enabled }
+    }
+
+    fun mode(context: Context): AssistantMode = runCatching {
+        AssistantMode.fromId(AssistantPrefs.AssistantSecretary.mode[context.applicationContext])
+    }.getOrDefault(AssistantMode.DEFAULT)
+
+    fun setMode(context: Context, mode: AssistantMode) {
+        runCatching { AssistantPrefs.AssistantSecretary.mode[context.applicationContext] = mode.id }
+    }
+
+    fun feedbackEnabled(context: Context): Boolean =
+        runCatching { AssistantPrefs.AssistantSecretary.feedback[context.applicationContext] }.getOrDefault(true)
+
+    fun setFeedbackEnabled(context: Context, enabled: Boolean) {
+        runCatching { AssistantPrefs.AssistantSecretary.feedback[context.applicationContext] = enabled }
+    }
+
+    fun frameGatingEnabled(context: Context): Boolean =
+        runCatching { AssistantPrefs.AssistantSecretary.frameGating[context.applicationContext] }.getOrDefault(true)
+
+    fun setFrameGatingEnabled(context: Context, enabled: Boolean) {
+        runCatching { AssistantPrefs.AssistantSecretary.frameGating[context.applicationContext] = enabled }
+    }
+
+    /**
+     * The system instruction addition for a Live session: empty while the mode is off, so a session
+     * that never opted in keeps the previous prompt exactly.
+     */
+    fun sessionInstruction(context: Context): String =
+        if (isEnabled(context)) AssistantPrompt.build(mode(context)) else ""
+
+    /** True when the tool feedback should be heard: the mode is on, feedback is on and the user is not silent-mode waiting. */
+    fun feedbackAudible(context: Context): Boolean =
+        isEnabled(context) && feedbackEnabled(context) && mode(context) != AssistantMode.PASSIVE
+
+    fun memoCount(context: Context): Int =
+        runCatching { AssistantPrefs.AssistantSecretary.memoCount[context.applicationContext] }.getOrDefault(0)
+
+    fun recordMemoSaved(context: Context, path: String) {
+        val appContext = context.applicationContext
+        runCatching {
+            AssistantPrefs.AssistantSecretary.memoCount[appContext] = memoCount(appContext) + 1
+            AssistantPrefs.AssistantSecretary.lastMemoPath[appContext] = path
+        }
+    }
+
+    fun lastMemoPath(context: Context): String =
+        runCatching { AssistantPrefs.AssistantSecretary.lastMemoPath[context.applicationContext] }.getOrDefault("")
+
+    fun shortsCount(context: Context): Int =
+        runCatching { AssistantPrefs.AssistantSecretary.shortsCount[context.applicationContext] }.getOrDefault(0)
+
+    fun recordShortsQueued(context: Context, path: String) {
+        val appContext = context.applicationContext
+        runCatching {
+            AssistantPrefs.AssistantSecretary.shortsCount[appContext] = shortsCount(appContext) + 1
+            AssistantPrefs.AssistantSecretary.lastShortsPath[appContext] = path
+        }
+    }
+
+    fun lastShortsPath(context: Context): String =
+        runCatching { AssistantPrefs.AssistantSecretary.lastShortsPath[context.applicationContext] }.getOrDefault("")
+}
+
+/**
+ * The tail of this session's speech, kept in memory only, so a memo can carry what the user was
+ * actually saying when Gemini called `save_memory_log`. Never written to disk by itself.
+ */
+object AssistantTranscriptMemory {
+    private const val MAX_CHARS = 600
+    private val lock = Any()
+    private var userText = StringBuilder()
+    private var modelText = StringBuilder()
+
+    fun record(input: Boolean, text: String) {
+        if (text.isBlank()) return
+        synchronized(lock) {
+            val target = if (input) userText else modelText
+            if (target.isNotEmpty()) target.append(' ')
+            target.append(text.trim())
+            if (target.length > MAX_CHARS) target.delete(0, target.length - MAX_CHARS)
+        }
+    }
+
+    /** What the user said recently, newest last; empty before any speech. */
+    fun recentUserSpeech(): String = synchronized(lock) { userText.toString().trim() }
+
+    fun recentModelSpeech(): String = synchronized(lock) { modelText.toString().trim() }
+
+    fun clear() = synchronized(lock) {
+        userText = StringBuilder()
+        modelText = StringBuilder()
+    }
+}

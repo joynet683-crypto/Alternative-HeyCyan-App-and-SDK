@@ -134,6 +134,7 @@ private class AndroidGeminiLiveSession(
     private val scope: CoroutineScope = MainScope()
     private lateinit var viewModel: GeminiLiveViewModel
     private val client = GeminiLiveClient(this.context, this, tokenProvider = tokenProvider)
+    private val assistantTools = AssistantToolRunner(this.context)
     private val visionController = GeminiLiveVisionController(this.context, client) { message ->
         onMain { viewModel.onVisionStatus(message) }
     }
@@ -205,6 +206,7 @@ private class AndroidGeminiLiveSession(
 
     override fun close() {
         visionController.close()
+        assistantTools.close()
         client.close()
         scope.cancel()
     }
@@ -218,14 +220,20 @@ private class AndroidGeminiLiveSession(
     }
 
     /** The screen session honours end_session like the glasses-button service; phone tasks stay there. */
-    override fun liveTools(): List<String> = listOf(GeminiLiveTools.END_SESSION)
+    override fun liveTools(): List<String> = buildList {
+        add(GeminiLiveTools.END_SESSION)
+        if (AssistantSecretary.isEnabled(context)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
+    }
 
     override fun onToolCall(id: String, name: String, args: JSONObject) = onMain {
+        val sessionClient = client
+        // AI 비서관: memo / shorts / mode switching are answered by the shared runner.
+        if (assistantTools.handle(name, args) { body -> sessionClient.sendToolResponse(id, name, body) }) return@onMain
         if (name != GeminiLiveTools.END_SESSION) {
-            client.sendToolResponse(id, name, JSONObject().put("result", "error").put("message", "Unknown tool"))
+            sessionClient.sendToolResponse(id, name, JSONObject().put("result", "error").put("message", "Unknown tool"))
             return@onMain
         }
-        client.sendToolResponse(id, name, JSONObject().put("result", "ending"))
+        sessionClient.sendToolResponse(id, name, JSONObject().put("result", "ending"))
         // Gemini says its goodbye after the tool response; stop when that turn completes.
         endRequested = true
         endTimeoutJob?.cancel()

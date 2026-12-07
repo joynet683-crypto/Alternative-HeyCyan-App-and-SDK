@@ -47,6 +47,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
     private lateinit var wakeLock: PowerManager.WakeLock
     private var client: GeminiLiveClient? = null
     private var visionController: GeminiLiveVisionController? = null
+    private var assistantTools: AssistantToolRunner? = null
     private var idleStopJob: Job? = null // Existing absolute maximum duration
     private var responseIdleJob: Job? = null // POST_RESPONSE_IDLE_MS after Gemini completes its response
     private var stopping = false
@@ -95,6 +96,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
             )
         }
         client = GeminiLiveClient(this, this, tokenProvider = GeminiLiveTokenRouter.providerFor(this))
+        assistantTools = AssistantToolRunner(this)
         announcementTts = TtsSpeaker(applicationContext, TAG)
         visionController = GeminiLiveVisionController(this, client!!) { message ->
             visionStatus = message
@@ -199,6 +201,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
         tickerJob?.cancel()
         unregisterHardwareButton()
         visionController?.close()
+        assistantTools?.close()
+        assistantTools = null
         client?.close()
         announcementTts?.shutdown()
         announcementTts = null
@@ -456,11 +460,16 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
         if (com.fersaiyan.cyanbridge.localagent.LocalAgentController.unavailableReason(this@GeminiLiveForegroundService) == null) {
             add(GeminiLiveTools.PHONE_TASK)
         }
+        // AI 비서관: memos, shorts handoff and mode switching by voice.
+        if (AssistantSecretary.isEnabled(this@GeminiLiveForegroundService)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
 
     override fun onToolCall(id: String, name: String, args: JSONObject) {
         serviceScope.launch(Dispatchers.Main) {
             val sessionClient = client ?: return@launch
+            if (assistantTools?.handle(name, args) { body -> sessionClient.sendToolResponse(id, name, body) } == true) {
+                return@launch
+            }
             when (name) {
                 GeminiLiveTools.END_SESSION -> {
                     sessionClient.sendToolResponse(id, name, JSONObject().put("result", "ending"))
