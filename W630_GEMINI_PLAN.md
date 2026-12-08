@@ -318,12 +318,15 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P2g 🎬 숏츠 MP4+AI 자막 · 파일 열기 · 폰 카메라 하드웨어 미리보기, run 47980807502 / 커밋 `eafe496a`)
-- APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
-- 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
-- SHA256: `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204`
-- 빌드 시간: 워크플로 8분 18초 (03:41:42Z → 03:50:00Z, success), 민감 권한 0건 확인
-- 로컬 보관: `downloads/w630/app-debug-p7.apk`(= `app-debug.apk`)
+**현재 최신 빌드 결과** (2026-12-08, P8 🧭 길안내+GPS 실시간 음성 안내 · 🍳 오늘의 추천 레시피 · 폰 카메라 회전 수정, run 47995079766 / 커밋 `bb87ff00`)
+- APK: `app-debug.apk`, **172,873,003 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+- 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini (versionCode 42)
+- SHA256: `d3d4f09cd9880c08e27af56e5e6a17bbcb4c132756d2e4a6547982cfb42206ec`
+- 빌드 시간: 워크플로 8분 34초 (05:32:39Z → 05:41:13Z, success), 민감 권한 0건 확인
+- 병합 권한: 위치(ACCESS_FINE/COARSE_LOCATION) 포함, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
+- 로컬 보관: `downloads/w630/app-debug-p8.apk`(= `app-debug.apk`)
+- 바로 아래 항목은 직전(P2g) 빌드 기록입니다.
+- APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, SHA256 `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204` (P2g, run 47980807502 / 커밋 `eafe496a`)
 - 이전 P2g 1차 빌드(컴파일 확인용): run 47979188730 / 커밋 `8f09da5f`, success
 - 바로 아래 항목은 직전(P2f) 빌드 기록입니다.
 - APK: `app-debug.apk`, **172,609,835 bytes (165 MB)**, SHA256 `b5287253d8024bd9766ce9613e12c034fb2c2a69492213df53c0295cd1a855b7` (P2f, run 47975309787 / 커밋 `8b37b136`, Gradle 9분 7초)
@@ -368,4 +371,6 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 3. (완료, P2e) 휴대전화 카메라 Live — Camera2 프리뷰 카드 + 모드 게이트 연동까지 구현. 실기에서 회전·발열 확인 필요.
 3-1. (완료, P2f) 🌐 마주보기 실시간 통역 — "영어 통역 시작" 음성 명령·2분할 180° 화면·폰 마이크 우선·조용한 통역. 실기에서 건너편 발화 인식과 180° 가독성 확인 필요.
 3-2. (완료, P2g) 🎬 숏츠 MP4 + AI 자막 · 저장 폴더 파일 열기 · 폰 카메라 하드웨어 미리보기. 실기에서 ① 세로 MP4 재생/자막 ② 타일에서 앱 내 재생·읽기 ③ 미리보기 방향·속도 확인 필요.
+3-3. (완료, P8) 🧭 길안내(GPS·나침반·지도 딥링크·주기 위치 턴) · 🍳 쇼핑 재료 추천 + 오늘의 추천 레시피 자동 안내 · 폰 카메라 90° 회전 수정. 실기에서 ① 세로 화면 미리보기 방향 ② "○○ 길 안내해 줘" 후 지도 앱 열림·GPS 권한 ③ 위치 칩(`📍 사남면 · 북동쪽`) ④ 첫 Live 시작 시 오늘의 레시피 제안 확인 필요.
+   - 주의: GPS 턴은 화면이 켜져 있는 동안(또는 Live 포그라운드 서비스 실행 중)만 흐릅니다. 백그라운드 장시간 추적은 `foregroundServiceType="location"` 선언이 필요해 아직 넣지 않았습니다.
 4. P3 한국어 모드 프리셋 3종
