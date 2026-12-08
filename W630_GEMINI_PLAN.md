@@ -318,13 +318,14 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P9 🌐 통역 녹음·기록·요약 — 통역 음성 WAV · 전체 대화 MD · Gemini 요약, run 48002406410 / 커밋 `1040da93`)
-- APK: `app-debug.apk`, **172,954,923 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+**현재 최신 빌드 결과** (2026-12-08, P9 🌐 통역 녹음·기록·요약 — 통역 음성 WAV · 전체 대화 MD · Gemini 요약(5분 자동 저장·종료 시 요약), run 48003940115 / 커밋 `b755bdce`)
+- APK: `app-debug.apk`, **172,971,307 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini (versionCode 42)
-- SHA256: `5ddc39d302a999a2a17adc6402e53c9b1da355870ea03d1b005dd15f9f9411c4`
-- 빌드 시간: 워크플로 8분 48초 (06:27:40Z → 06:36:28Z, success), 민감 권한 0건 확인
+- SHA256: `c8ff49d3c1384be1f8cde0c3f977faf29e4eaf7b03030f5cfddfee31756ee270`
+- 빌드 시간: 워크플로 11분 34초 (06:38:51Z → 06:50:25Z, success), 민감 권한 0건 확인
 - 병합 권한: 이전(P8)과 동일 — 녹음(RECORD_AUDIO)·카메라·위치·블루투스만, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
 - 로컬 보관: `downloads/w630/app-debug-p9.apk`(= `app-debug.apk`)
+- 같은 P9 첫 빌드(자동 저장 전, run 48002406410 / 커밋 `1040da93`): 172,954,923 bytes, SHA256 `5ddc39d302a999a2a17adc6402e53c9b1da355870ea03d1b005dd15f9f9411c4`, 8분 50초
 - 바로 아래 항목은 직전(P8) 빌드 기록입니다.
 - APK: `app-debug.apk`, **172,873,003 bytes (165 MB)**, SHA256 `d3d4f09cd9880c08e27af56e5e6a17bbcb4c132756d2e4a6547982cfb42206ec` (P8, run 47995079766 / 커밋 `bb87ff00`)
 - APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, SHA256 `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204` (P2g, run 47980807502 / 커밋 `eafe496a`)
