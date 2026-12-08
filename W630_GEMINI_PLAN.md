@@ -196,8 +196,10 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
   - `ai/live/GeminiDirectDestination.kt` — 6번 섹션(모드·피드백·메모 개수/경로·저장 테스트 버튼)
   - `shared/.../prefs/AssistantPrefs.kt` — `assistant_secretary` 설정 파일
   - 테스트: `app/src/test/.../AssistantSecretaryTest.kt`(프롬프트·모드·게이팅·링버퍼·마크다운·슬러그)
+- **빌드**: run `47952300870`(커밋 `c8c977b6`, 워크플로 8분 35초, success) → `app-debug.apk` **172,363,111 bytes (165 MB)**, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, SHA256 `ddcb9ef485c47577cb339732ce7148ddeea1b5893ba2fd9ad9dca02946b49d91`
 - **실기에서 확인할 것**: ① 안경 연결 시 4초/1FPS 게이팅이 실제로 토큰·발열을 줄이는지 ② 비프음이 안경 스피커/SCO에서 들리는지(폰 스피커만일 수 있음) ③ `save_memory_log`가 안경 촬영 프레임을 붙이는지 ④ 옵시디언에서 폴더가 바로 보이는지 ⑤ 쇼츠 패키지 프레임 수
 - **알려진 제약**: 시스템 프롬프트·게이팅은 **다음 Live 세션 시작부터** 적용(세션 중에는 `set_assistant_mode`가 앱 모드만 바꾸고 모델은 도구 응답으로 새 모드를 따름). 폰 단독 세션은 카메라 소스가 없어 메모가 텍스트만 저장됩니다.
+- **비용 안전장치**: 개인 키(direct) 세션의 게이팅 프레임은 사진 질문용 20장 예산을 쓰지 않고, 대신 설정에서 게이팅을 끌 수 있습니다. 릴레이(무료·Economy) 세션은 기존 이미지 한도 안에서만 게이팅됩니다.
 
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
@@ -223,7 +225,12 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-07, P0-1 권한 제거·패키지 변경·한글화, run 47774847971)
+**현재 최신 빌드 결과** (2026-12-08, P2d AI 비서관 모드, run 47952300870 / 커밋 `c8c977b6`)
+- APK: `app-debug.apk`, **172,363,111 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+- 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
+- SHA256: `ddcb9ef485c47577cb339732ce7148ddeea1b5893ba2fd9ad9dca02946b49d91`
+- 빌드 시간: 8분 35초, 민감 권한 0건 확인
+- 바로 아래 항목은 직전(P2c) 빌드 기록입니다.
 - APK: `app-debug.apk`, **172,232,039 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
 - SHA256: `6ac5689585734883786c1ef69627ada6e478dd6dc80c2172903893595fe4fb35`
