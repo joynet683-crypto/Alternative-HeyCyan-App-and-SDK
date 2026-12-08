@@ -91,8 +91,7 @@ class W630DocumentStore(context: Context) {
     fun write(folder: W630Folder, displayName: String, mimeType: String, bytes: ByteArray): String =
         write(folder.folder, displayName, mimeType, bytes, folder.baseDir)
 
-    /**
-     * Writes [bytes] as [displayName] inside [folder] (which may hold a sub-folder). Returns the
+    /** Writes [bytes] as [displayName] inside [folder] (which may hold a sub-folder). Returns the
      * path shown to the user; throws only when neither location accepted the file.
      */
     fun write(
@@ -104,6 +103,98 @@ class W630DocumentStore(context: Context) {
     ): String {
         writeToMediaStore(folder, displayName, mimeType, bytes, baseDir)?.let { return it }
         return writeToAppFolder(folder, displayName, bytes)
+    }
+
+    /**
+     * Writes [bytes] over a file of the same name instead of adding a second copy: MediaStore would
+     * otherwise store "… (1).md". Used by the interpreter record, which is first written with the raw
+     * transcript and then again once Gemini's summary is ready (and again on 📝 요약 저장).
+     */
+    fun replace(folder: W630Folder, displayName: String, mimeType: String, bytes: ByteArray): String {
+        val existing = findRow(folder, displayName)
+        if (existing != null) {
+            val written = runCatching {
+                appContext.contentResolver.openOutputStream(existing, "wt")?.use { it.write(bytes) } != null
+            }.getOrDefault(false)
+            if (written) return "${folder.baseDir}/${folder.folder}/$displayName"
+        }
+        return write(folder, displayName, mimeType, bytes)
+    }
+
+    /**
+     * Copies [source] (any size) into [folder] as [displayName], replacing a file of that name. An
+     * interpreter recording can be tens of megabytes, so it is streamed instead of held in memory.
+     */
+    fun publishFile(folder: W630Folder, displayName: String, mimeType: String, source: File): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val published = runCatching {
+                val resolver = appContext.contentResolver
+                val existing = findRow(folder, displayName)
+                if (existing != null) {
+                    resolver.openOutputStream(existing, "wt")?.use { out ->
+                        source.inputStream().use { input -> input.copyTo(out) }
+                    } != null
+                } else {
+                    val pending = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${folder.baseDir}/${folder.folder}")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(collectionFor(folder.baseDir, mimeType), pending)
+                    when {
+                        uri == null -> false
+                        else -> {
+                            val out = resolver.openOutputStream(uri)
+                            if (out == null) {
+                                resolver.delete(uri, null, null)
+                                false
+                            } else {
+                                source.inputStream().use { input -> out.use { sink -> input.copyTo(sink) } }
+                                resolver.update(
+                                    uri,
+                                    ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                                    null,
+                                    null,
+                                )
+                                true
+                            }
+                        }
+                    }
+                }
+            }.getOrDefault(false)
+            if (published) return "${folder.baseDir}/${folder.folder}/$displayName"
+        }
+        val dir = appFolder(folder.folder)
+        if (!dir.exists() && !dir.mkdirs()) error("Cannot create ${dir.absolutePath}")
+        val target = File(dir, displayName)
+        source.copyTo(target, overwrite = true)
+        Log.i(TAG, "Copied ${source.length()} bytes to ${target.absolutePath}")
+        return target.absolutePath
+    }
+
+    /** The MediaStore row of [displayName] in [folder], if it is already there. */
+    private fun findRow(folder: W630Folder, displayName: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+        folder.baseDirs.forEach { baseDir ->
+            runCatching {
+                appContext.contentResolver.query(
+                    files,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    selection,
+                    arrayOf("$baseDir/${folder.folder}/", displayName),
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) return ContentUris.withAppendedId(files, cursor.getLong(0))
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "MediaStore lookup failed for $displayName: ${error.javaClass.simpleName}")
+            }
+        }
+        return null
     }
 
     private fun writeToMediaStore(
@@ -300,6 +391,11 @@ class W630DocumentStore(context: Context) {
         name.endsWith(".jpg", ignoreCase = true) || name.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
         name.endsWith(".png", ignoreCase = true) -> "image/png"
         name.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+        name.endsWith(".wav", ignoreCase = true) -> "audio/wav"
+        name.endsWith(".m4a", ignoreCase = true) -> "audio/mp4"
+        name.endsWith(".mp3", ignoreCase = true) -> "audio/mpeg"
+        name.endsWith(".aac", ignoreCase = true) -> "audio/aac"
+        name.endsWith(".ogg", ignoreCase = true) || name.endsWith(".opus", ignoreCase = true) -> "audio/ogg"
         name.endsWith(".srt", ignoreCase = true) -> "application/x-subrip"
         name.endsWith(".txt", ignoreCase = true) -> "text/plain"
         else -> "application/octet-stream"

@@ -72,6 +72,12 @@ data class InterpreterUiState(
     /** The turn being spoken now, Korean side and partner side. */
     val liveKorean: String = "",
     val liveForeign: String = "",
+    /** True while 🎙 녹음·기록 중: the microphone audio and every turn are being saved. */
+    val recording: Boolean = false,
+    /** When the saved session started, for the ● 녹음·기록 중 clock. */
+    val recordingStartedAtMs: Long = 0L,
+    /** One line about the last save ("통역 기록 저장: …"), shown under the controls. */
+    val notice: String = "",
 )
 
 /**
@@ -89,6 +95,8 @@ class InterpreterTurns(private val maxTurns: Int = DEFAULT_MAX_TURNS) {
         val turns: List<InterpreterTurn>,
         val korean: String,
         val foreign: String,
+        /** Who is speaking in the exchange in progress, when it can be told. */
+        val speaker: InterpreterSpeaker? = null,
     )
 
     private val input = StringBuilder()
@@ -107,23 +115,34 @@ class InterpreterTurns(private val maxTurns: Int = DEFAULT_MAX_TURNS) {
      * One of Gemini's turn completions. Live ends the user's turn first and the model's turn after it,
      * so an input-only turn is kept and archived together with the translation that follows; a remark
      * Gemini made without hearing anything (its own confirmation) is dropped.
+     *
+     * Returns the exchange this call completed, or null while the translation is still coming — the
+     * recorder saves every returned turn, including the ones the screen has already scrolled past.
      */
     @Synchronized
-    fun complete() {
+    fun complete(): InterpreterTurn? {
         val snapshot = current()
         val heard = input.isNotEmpty()
         val spoken = output.isNotEmpty()
-        when {
-            snapshot.korean.isBlank() && snapshot.foreign.isBlank() -> clearLive()
+        return when {
+            snapshot.korean.isBlank() && snapshot.foreign.isBlank() -> {
+                clearLive()
+                null
+            }
             // The user (or the partner) finished speaking; Gemini's translation is still coming.
-            heard && !spoken -> return
+            heard && !spoken -> null
             // Gemini spoke without an exchange (e.g. "통역을 시작합니다"): not a translation pair.
-            !heard && spoken -> clearLive()
+            !heard && spoken -> {
+                clearLive()
+                null
+            }
             else -> {
                 val speaker = snapshot.speaker ?: InterpreterSpeaker.ME
-                history.addLast(InterpreterTurn(snapshot.korean, snapshot.foreign, speaker))
+                val turn = InterpreterTurn(snapshot.korean, snapshot.foreign, speaker)
+                history.addLast(turn)
                 while (history.size > maxTurns) history.removeFirst()
                 clearLive()
+                turn
             }
         }
     }
@@ -142,6 +161,7 @@ class InterpreterTurns(private val maxTurns: Int = DEFAULT_MAX_TURNS) {
             turns = history.toList(),
             korean = current.korean,
             foreign = current.foreign,
+            speaker = current.speaker,
         )
     }
 
@@ -302,18 +322,44 @@ object InterpreterMode {
     fun activate(context: Context) = activate(context, language(context))
 
     fun activate(context: Context, language: InterpreterLanguage) {
+        // 언어 칩을 바꾸면 이 함수가 다시 불립니다: 그때는 녹음을 끊지 않고 언어만 갱신합니다.
+        val wasActive = active
         setLanguage(context, language)
         active = true
         quietOutput = quiet(context)
         phoneMicFirstOutput = phoneMicFirst(context)
         turns.reset()
-        publish(active = true)
+        if (wasActive) {
+            InterpreterRecording.updateLanguage(language)
+        } else {
+            // 🎙 통역이 시작되면 그 순간부터 음성과 대화를 저장한다(끝나면 .wav·.md 로 남는다).
+            InterpreterRecording.start(context, language)
+        }
+        publish(
+            active = true,
+            recording = true,
+            recordingStartedAtMs = if (wasActive) _state.value.recordingStartedAtMs else System.currentTimeMillis(),
+        )
     }
 
     fun deactivate(context: Context) {
+        // 화면이 지운 마지막 교환까지 기록에 남기도록 스냅샷을 먼저 떠 둔다.
+        val snapshot = turns.snapshot()
         active = false
         turns.reset()
-        publish(active = false)
+        publish(active = false, recording = false, recordingStartedAtMs = 0L, notice = "")
+        InterpreterRecording.finish(context, snapshot.korean, snapshot.foreign, snapshot.speaker)
+    }
+
+    /** 📝 요약 저장: 세션을 끝내지 않고 지금까지의 기록·음성·요약을 Documents/W630_Memos 에 남긴다. */
+    fun saveSummary(context: Context) {
+        if (!active) return
+        InterpreterRecording.saveNow(context)
+    }
+
+    /** 저장 결과 한 줄(녹음·기록·요약). 통역 화면 아래에 그대로 보인다. */
+    fun notice(text: String) {
+        _state.value = _state.value.copy(notice = text)
     }
 
     fun setLanguage(context: Context, language: InterpreterLanguage) {
@@ -350,7 +396,8 @@ object InterpreterMode {
     /** Gemini finished speaking its translation. */
     fun onTurnComplete() {
         if (!active) return
-        turns.complete()
+        val completed = turns.complete()
+        if (completed != null) InterpreterRecording.onTurn(completed)
         publishTranscript()
     }
 
@@ -390,6 +437,9 @@ object InterpreterMode {
         partnerRotated: Boolean = _state.value.partnerRotated,
         phoneMicFirst: Boolean = _state.value.phoneMicFirst,
         quiet: Boolean = _state.value.quiet,
+        recording: Boolean = _state.value.recording,
+        recordingStartedAtMs: Long = _state.value.recordingStartedAtMs,
+        notice: String = _state.value.notice,
     ) {
         _state.value = _state.value.copy(
             active = active,
@@ -397,6 +447,9 @@ object InterpreterMode {
             partnerRotated = partnerRotated,
             phoneMicFirst = phoneMicFirst,
             quiet = quiet,
+            recording = recording,
+            recordingStartedAtMs = recordingStartedAtMs,
+            notice = notice,
         )
     }
 }

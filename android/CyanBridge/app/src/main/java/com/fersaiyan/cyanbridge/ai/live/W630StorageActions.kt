@@ -10,7 +10,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 /** What the in-app viewer should do with a stored file. */
-enum class W630FileKind { TEXT, IMAGE, VIDEO, OTHER }
+enum class W630FileKind { TEXT, IMAGE, VIDEO, AUDIO, OTHER }
 
 /**
  * Opening what the W630 app stored: a folder in Android's own file manager (DocumentsUI, which on
@@ -95,7 +95,7 @@ object W630StorageActions {
         return runCatching { context.startActivity(chooser) }.isSuccess
     }
 
-    /** Which built-in viewer fits [name]: the reader, the image viewer or the video player. */
+    /** Which built-in viewer fits [name]: the reader, the image viewer, the video or audio player. */
     fun kindOf(name: String): W630FileKind {
         val lower = name.lowercase()
         return when {
@@ -103,6 +103,8 @@ object W630StorageActions {
                 lower.endsWith(".webp") || lower.endsWith(".heic") -> W630FileKind.IMAGE
             lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".3gp") ||
                 lower.endsWith(".webm") || lower.endsWith(".mov") -> W630FileKind.VIDEO
+            lower.endsWith(".wav") || lower.endsWith(".m4a") || lower.endsWith(".mp3") ||
+                lower.endsWith(".aac") || lower.endsWith(".ogg") || lower.endsWith(".opus") -> W630FileKind.AUDIO
             lower.endsWith(".md") || lower.endsWith(".srt") || lower.endsWith(".json") ||
                 lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".csv") ||
                 lower.endsWith(".vtt") -> W630FileKind.TEXT
@@ -116,6 +118,7 @@ object W630StorageActions {
         mime == "application/x-subrip" || mime == "application/json" -> listOf(mime, "text/plain", "*/*")
         mime.startsWith("text/") -> listOf(mime, "text/plain", "*/*")
         mime.startsWith("video/") -> listOf(mime, "video/*", "*/*")
+        mime.startsWith("audio/") -> listOf(mime, "audio/*", "*/*")
         mime.startsWith("image/") -> listOf(mime, "image/*", "*/*")
         else -> listOf(mime.ifBlank { "*/*" }, "*/*")
     }

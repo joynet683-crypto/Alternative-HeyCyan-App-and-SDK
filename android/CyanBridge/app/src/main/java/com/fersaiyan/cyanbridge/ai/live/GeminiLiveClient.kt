@@ -273,6 +273,8 @@ class GeminiLiveClient(
             bytes[index * 2] = (sample.toInt() and 0xff).toByte()
             bytes[index * 2 + 1] = ((sample.toInt() ushr 8) and 0xff).toByte()
         }
+        // 🌐 통역 녹음은 16 kHz 로 맞춘 프레임을 받는다(모든 입력 경로가 같은 형식).
+        InterpreterRecording.onMicPcm(bytes)
         sendPcm(bytes)
     }
 
@@ -280,14 +282,21 @@ class GeminiLiveClient(
     fun offerMentraPcm(pcm: ByteArray) {
         if (audio.mentraMicActive && session.active.get() && acceptingPcm() &&
             audio.captureEnabled.get() && pcm.isNotEmpty() && pcm.size % 2 == 0
-        ) sendPcm(pcm)
+        ) {
+            InterpreterRecording.onMicPcm(pcm)
+            sendPcm(pcm)
+        }
     }
 
     /** EyeVue's decoded BLE Opus microphone (16 kHz mono PCM16LE), with Gemini's own voice gated out. */
     private fun offerGlassesMicPcm(pcm: ByteArray) {
         if (audio.glassesMicActive && session.active.get() && acceptingPcm() &&
             audio.captureEnabled.get() && pcm.isNotEmpty() && pcm.size % 2 == 0
-        ) sendPcm(audio.echoGate.filter(pcm))
+        ) {
+            // 녹음은 에코 게이트를 건너뛰기 전의 마이크 소리를 담는다(양쪽 발화가 모두 남도록).
+            InterpreterRecording.onMicPcm(pcm)
+            sendPcm(audio.echoGate.filter(pcm))
+        }
     }
 
     /** True while Live listens through EyeVue's BLE microphone (per-turn photos share that link). */

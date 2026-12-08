@@ -342,6 +342,8 @@ internal class GeminiLiveAudioIo(
                 val count = newRecorder.read(buffer, 0, buffer.size, blocking = true)
                 if (count > 0) {
                     val packet = if (count == buffer.size) buffer else buffer.copyOf(count)
+                    // 🌐 통역 녹음: Gemini 로 가는 같은 프레임을 그대로 받아 적는다(마이크를 다시 열지 않음).
+                    InterpreterRecording.onMicPcm(packet)
                     onPcm(packet)
                 }
             }

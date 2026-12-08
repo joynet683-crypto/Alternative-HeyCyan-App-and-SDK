@@ -133,11 +133,19 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("🔇 조용한 통역", "통역 음성을 내보내지 않고 큰 글자만 보여줍니다(도서관·조용한 식당)")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("통역 종료", "통역을 마치고 2문장짜리 AI 비서관 답변으로 돌아갑니다")
+                    HelpRow("● 녹음·기록 중", "통역이 시작되면 마이크 소리와 대화 전체를 자동으로 저장합니다(가운데 막대에 경과 시간이 보입니다)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("📝 요약 저장", "통역을 끝내지 않고 지금까지의 녹음·기록·요약을 바로 저장합니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("통역 종료", "통역을 마치고 2문장짜리 AI 비서관 답변으로 돌아갑니다. 이때 녹음은 .wav, 기록과 요약은 .md 로 저장됩니다")
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "통역 중에는 '2문장(40~50자) 이내' 규칙을 잠시 끄고, 빠짐없이 충실하게 양방향으로 옮깁니다. " +
-                            "상대방이 말하면 아래에 한국어가, 내가 말하면 위에 상대 언어가 나타납니다.",
+                            "상대방이 말하면 아래에 한국어가, 내가 말하면 위에 상대 언어가 나타납니다.\n" +
+                            "저장 위치는 Documents/W630_Memos 입니다: 음성 통역_<날짜_시각>.wav(16 kHz 모노, 약 2 MB/분)와 " +
+                            "통역기록 <날짜_시각>_통역기록.md(핵심 요약·주요 결정·약속·전체 대화 원문과 번역). " +
+                            "요약은 개인 Gemini API 키로 만들고, 키가 없거나 오프라인이면 원문과 녹음만 남깁니다. " +
+                            "설정 화면의 메모 타일에서 녹음을 눌러 앱 안에서 바로 들을 수 있습니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

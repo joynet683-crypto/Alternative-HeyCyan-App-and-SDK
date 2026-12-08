@@ -1,5 +1,7 @@
 package com.fersaiyan.cyanbridge.ai.live
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,6 +37,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +71,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -125,6 +131,7 @@ class GeminiDirectDestination : NavScreen() {
     private var textSheet by mutableStateOf<TextSheet?>(null)
     private var imageSheet by mutableStateOf<ImageSheet?>(null)
     private var videoSheet by mutableStateOf<W630File?>(null)
+    private var audioSheet by mutableStateOf<W630File?>(null)
     private var videoViewRef: VideoView? = null
 
     private var shortsBusy by mutableStateOf(false)
@@ -392,6 +399,7 @@ class GeminiDirectDestination : NavScreen() {
                 }
             }
             W630FileKind.VIDEO -> videoSheet = file
+            W630FileKind.AUDIO -> audioSheet = file
             W630FileKind.OTHER -> openExternal(file)
         }
     }
@@ -827,6 +835,7 @@ class GeminiDirectDestination : NavScreen() {
         textSheet?.let { sheet -> TextReaderDialog(sheet) }
         imageSheet?.let { sheet -> ImageViewerDialog(sheet) }
         videoSheet?.let { file -> VideoPlayerDialog(file) }
+        audioSheet?.let { file -> AudioPlayerDialog(file) }
     }
 
     /** A memo, subtitle, script or JSON, read inside the app: no Markdown viewer app needed. */
@@ -942,6 +951,112 @@ class GeminiDirectDestination : NavScreen() {
                 TextButton(onClick = { closeVideo() }) { Text("닫기") }
             },
         )
+    }
+
+    /**
+     * Plays a stored WAV (🌐 통역 녹음) right here with MediaPlayer: a phone with no music app that
+     * understands audio/wav still plays the recording, and `외부 앱으로` stays one tap away.
+     */
+    @Composable
+    private fun AudioPlayerDialog(file: W630File) {
+        val context = LocalContext.current
+        val uri = remember(file.pathLabel) { W630DocumentStore(applicationContext).openUri(file) }
+        var player by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
+        var playing by remember(uri) { mutableStateOf(false) }
+        var positionMs by remember(uri) { mutableStateOf(0) }
+        var durationMs by remember(uri) { mutableStateOf(0) }
+        var problem by remember(uri) { mutableStateOf("") }
+
+        DisposableEffect(uri) {
+            val created = if (uri == null) {
+                problem = "저장된 위치를 찾지 못했습니다"
+                null
+            } else {
+                runCatching {
+                    MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build(),
+                        )
+                        setDataSource(context, uri)
+                        prepare()
+                    }
+                }.getOrElse { error ->
+                    problem = "녹음을 열 수 없습니다 (${error.javaClass.simpleName})"
+                    null
+                }
+            }
+            player = created
+            durationMs = created?.let { runCatching { it.duration }.getOrDefault(0) } ?: 0
+            onDispose {
+                player?.let { active ->
+                    runCatching { active.stop() }
+                    runCatching { active.release() }
+                }
+                player = null
+                playing = false
+            }
+        }
+
+        LaunchedEffect(playing, player) {
+            while (playing) {
+                positionMs = player?.let { runCatching { it.currentPosition }.getOrDefault(0) } ?: 0
+                delay(500)
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { audioSheet = null },
+            title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column {
+                    Text(
+                        "🎙 통역 녹음 · ${formatSize(file.sizeBytes)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (problem.isNotBlank()) problem else "${clockOf(positionMs)} / ${clockOf(durationMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (problem.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "이 휴대전화의 다른 앱으로 열어 보세요.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (problem.isBlank()) {
+                        TextButton(onClick = {
+                            val active = player ?: return@TextButton
+                            if (playing) {
+                                runCatching { active.pause() }
+                                playing = false
+                            } else {
+                                runCatching { active.start() }
+                                playing = true
+                            }
+                        }) { Text(if (playing) "⏸ 일시정지" else "▶ 재생") }
+                    }
+                    TextButton(onClick = { openExternal(file) }) { Text("외부 앱으로") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { audioSheet = null }) { Text("닫기") }
+            },
+        )
+    }
+
+    /** `00:12 / 17:27` for the recording player. */
+    private fun clockOf(ms: Int): String {
+        val total = (ms / 1_000).coerceAtLeast(0)
+        return String.format(Locale.getDefault(), "%02d:%02d", (total / 60) % 60, total % 60)
     }
 
     /** One folder of the 2×2 grid: name, item count, path, and a tap that opens it. */
@@ -1063,6 +1178,7 @@ class GeminiDirectDestination : NavScreen() {
     private fun kindLabel(file: W630File): String = when (W630StorageActions.kindOf(file.name)) {
         W630FileKind.VIDEO -> "영상 · 앱에서 재생"
         W630FileKind.IMAGE -> "사진 · 앱에서 보기"
+        W630FileKind.AUDIO -> "음성 · 앱에서 듣기"
         W630FileKind.TEXT -> "글 · 앱에서 읽기"
         W630FileKind.OTHER -> "파일"
     }

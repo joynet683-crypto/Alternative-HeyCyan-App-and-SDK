@@ -209,6 +209,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                     onToggleRotation = { InterpreterMode.togglePartnerRotation(this@GeminiLiveDestination) },
                     onTogglePhoneMic = { liveSession?.toggleInterpreterPhoneMic() },
                     onToggleQuiet = { liveSession?.toggleInterpreterQuiet() },
+                    onSaveSummary = { liveSession?.saveInterpreterSummary() },
                     onExit = { liveSession?.exitInterpreter() },
                 )
             }
@@ -532,6 +533,11 @@ private class AndroidGeminiLiveSession(
     fun exitInterpreter() {
         InterpreterMode.deactivate(context)
         sendInterpreterExitInstruction()
+    }
+
+    /** 📝 요약 저장: 통역을 끝내지 않고 지금까지의 녹음·기록·요약을 W630_Memos 에 남긴다. */
+    fun saveInterpreterSummary() {
+        InterpreterMode.saveSummary(context)
     }
 
     /** 조용한 통역: Gemini still translates, but nothing plays through the speaker. */

@@ -21,6 +21,11 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * The full-screen 🌐 마주보기 실시간 통역 view drawn over the Live screen.
@@ -38,7 +45,9 @@ import androidx.compose.ui.unit.sp
  * Top half is the partner's side, rotated 180° by default so the phone can lie flat on a table with
  * the person across reading it upright; the 🔄 chip in the middle bar flips it back for sitting
  * side by side. Bottom half is the user's own side in Korean, upright. The control bar keeps the
- * language chips, the phone-microphone priority, 조용한 통역 (text only) and the exit button.
+ * language chips, the phone-microphone priority, 조용한 통역 (text only), 📝 요약 저장 and the exit
+ * button. While the mode is on, the middle bar carries `● 녹음·기록 중` with the session clock: the
+ * microphone audio and every turn are being saved to `Documents/W630_Memos`.
  *
  * Draws nothing while the mode is off, so the ordinary Live screen is untouched.
  */
@@ -49,6 +58,7 @@ fun InterpreterOverlay(
     onToggleRotation: () -> Unit,
     onTogglePhoneMic: () -> Unit,
     onToggleQuiet: () -> Unit,
+    onSaveSummary: () -> Unit,
     onExit: () -> Unit,
 ) {
     if (!state.active) return
@@ -103,6 +113,9 @@ fun InterpreterOverlay(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (state.recording) {
+                RecordingBadge(startedAtMs = state.recordingStartedAtMs)
+            }
             TextButton(onClick = onToggleRotation) {
                 Text(
                     if (state.partnerRotated) "🔄 180° 회전됨" else "🔄 180° 회전",
@@ -193,6 +206,9 @@ fun InterpreterOverlay(
                     ),
                 )
                 Spacer(Modifier.width(4.dp))
+                TextButton(onClick = onSaveSummary) {
+                    Text("📝 요약 저장", fontSize = 13.sp, color = InterpreterColors.Accent, fontWeight = FontWeight.Bold)
+                }
                 Button(
                     onClick = onExit,
                     colors = ButtonDefaults.buttonColors(containerColor = InterpreterColors.Exit),
@@ -200,8 +216,44 @@ fun InterpreterOverlay(
                     Text("통역 종료", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            if (state.notice.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    state.notice,
+                    fontSize = 11.sp,
+                    color = InterpreterColors.Label,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
+}
+
+/** `● 녹음·기록 중 · 03:12`: 마이크 음성과 대화 기록이 저장되고 있다는 표시. */
+@Composable
+private fun RecordingBadge(startedAtMs: Long) {
+    var now by remember(startedAtMs) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAtMs) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val elapsedSec = ((now - startedAtMs).coerceAtLeast(0)) / 1_000
+    val clock = String.format(
+        Locale.US,
+        "%02d:%02d",
+        (elapsedSec / 60) % 60,
+        elapsedSec % 60,
+    )
+    Text(
+        "● 녹음·기록 중 · $clock",
+        fontSize = 11.sp,
+        color = InterpreterColors.Recording,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+    )
 }
 
 /** One half of the split screen: the label and the last exchanges, the current one largest. */
@@ -264,6 +316,7 @@ private object InterpreterColors {
     val OlderText = Color(0xFF9FB0C0)
     val Label = Color(0xFF6E8195)
     val Accent = Color(0xFF35D0E0)
+    val Recording = Color(0xFFFF6B6B)
     val ChipOn = Color(0xFF1F4F5C)
     val ChipOff = Color(0xFF1A2029)
     val Exit = Color(0xFF7A2530)

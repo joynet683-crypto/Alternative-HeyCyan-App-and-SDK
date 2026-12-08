@@ -46,6 +46,8 @@ object DirectGeminiClient {
         prompt: String,
         modelOverride: String? = null,
         onDelta: ((String) -> Unit)? = null,
+        /** Replaces the stored assistant prompt, e.g. for the interpreter's structured summary. */
+        systemInstruction: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val key = requireKey(context)
@@ -54,7 +56,13 @@ object DirectGeminiClient {
                 context = context,
                 apiKey = key,
                 model = resolveModel(context, modelOverride),
-                body = requestBody(context, parts, history = emptyList(), maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS),
+                body = requestBody(
+                    context = context,
+                    parts = parts,
+                    history = emptyList(),
+                    maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS,
+                    systemInstruction = systemInstruction,
+                ),
                 onDelta = onDelta,
             )
         }
