@@ -60,6 +60,10 @@ object AssistantPrefs {
         val enabled = boolean("enabled", false)
         /** An AssistantMode id (ai/live/AssistantSecretary): DEFAULT, INSPECTION or PASSIVE. */
         val mode = string("mode", "DEFAULT")
+        /** 📌 Favorite modes, comma separated in the order the user pinned them (#2098). */
+        val pinnedModes = string("pinned_modes", "DEFAULT,STUDY_TUTOR")
+        /** 🔋 무발화 자동 절전: minutes of no speech and no Gemini audio before Live closes (0 = off). */
+        val idleSleepMinutes = int("idle_sleep_minutes", 3)
         /** Short beeps and haptics for mic active / standby / tool work. */
         val feedback = boolean("feedback_enabled", true)
         /** VAD-linked frame gating: every 4 s while idle, 1 FPS while the user speaks. */

@@ -105,6 +105,8 @@ class GeminiDirectDestination : NavScreen() {
         val assistantEnabled: Boolean = false,
         val assistantModeId: String = AssistantMode.DEFAULT.id,
         val assistantFeedback: Boolean = true,
+        val pinnedModes: List<String> = emptyList(),
+        val idleSleepMinutes: Int = LiveIdleSleep.DEFAULT_MINUTES,
         val phoneCameraLive: Boolean = true,
         val autoRecipe: Boolean = true,
         val lastMemoPath: String = "",
@@ -118,6 +120,8 @@ class GeminiDirectDestination : NavScreen() {
     private var viewerFolder by mutableStateOf<W630Folder?>(null)
     private var viewerFiles by mutableStateOf<List<W630File>>(emptyList())
     private var viewerLoading by mutableStateOf(false)
+    /** 📝 메모 보기의 종류 필터 (#2098): 전체 / 일반 / 🎙️ / 🔍 / 📚. */
+    private var memoFilter by mutableStateOf(W630MemoFilter.ALL)
 
     /** In-app viewers: a memo/subtitle/script reader, an image viewer and a video player. */
     private data class TextSheet(
@@ -170,6 +174,8 @@ class GeminiDirectDestination : NavScreen() {
             assistantEnabled = AssistantSecretary.isEnabled(context),
             assistantModeId = AssistantSecretary.mode(context).id,
             assistantFeedback = AssistantSecretary.feedbackEnabled(context),
+            pinnedModes = AssistantSecretary.pinnedModes(context).map { it.id },
+            idleSleepMinutes = AssistantSecretary.idleSleepMinutes(context),
             phoneCameraLive = PhoneCameraLive.isEnabled(context),
             autoRecipe = RecipeGuide.autoEnabled(context),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
@@ -349,6 +355,8 @@ class GeminiDirectDestination : NavScreen() {
         viewerFolder = folder
         viewerLoading = true
         viewerFiles = emptyList()
+        // Every folder opens on 전체; a filter chosen in the memo list never hides another folder's files.
+        memoFilter = W630MemoFilter.ALL
         lifecycleScope.launch {
             val files = withContext(Dispatchers.IO) { W630DocumentStore(applicationContext).files(folder) }
             viewerFiles = files
@@ -603,19 +611,50 @@ class GeminiDirectDestination : NavScreen() {
                 )
                 if (screen.assistantEnabled) {
                     Spacer(Modifier.height(10.dp))
-                    // 7 modes: three chips per row, so a phone width never squeezes the labels.
-                    AssistantMode.values().toList().chunked(3).forEach { rowModes ->
+                    // 📌 고정한 모드가 앞에 오고, 나머지는 원래 순서대로: 세 칩씩 한 줄.
+                    val orderedModes = AssistantSecretary.orderedModes(
+                        screen.pinnedModes.mapNotNull { id -> AssistantMode.values().firstOrNull { it.id == id } },
+                    )
+                    orderedModes.chunked(3).forEach { rowModes ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowModes.forEach { mode ->
                                 PluginFilterChip(
                                     selected = screen.assistantModeId == mode.id,
                                     onClick = { setAssistantMode(mode) },
-                                    label = shortModeLabel(mode),
+                                    label = if (mode.id in screen.pinnedModes) {
+                                        AssistantSecretary.PIN_MARK + shortModeLabel(mode)
+                                    } else {
+                                        shortModeLabel(mode)
+                                    },
                                 )
                             }
                         }
                         Spacer(Modifier.height(6.dp))
                     }
+                    // 📌 고정 고르기: 최대 4개까지 맨 앞에 세운다.
+                    PluginFieldLabel("📌 즐겨찾기 모드 고정 (최대 ${AssistantSecretary.MAX_PINNED_MODES}개)")
+                    Spacer(Modifier.height(4.dp))
+                    AssistantMode.values().toList().chunked(4).forEach { rowModes ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowModes.forEach { mode ->
+                                val pinned = mode.id in screen.pinnedModes
+                                PluginFilterChip(
+                                    selected = pinned,
+                                    onClick = {
+                                        AssistantSecretary.setPinned(applicationContext, mode, !pinned)
+                                        refresh()
+                                    },
+                                    label = if (pinned) "📌 ${mode.shortLabel}" else mode.shortLabel,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    Text(
+                        "고정한 모드는 이 화면과 Live 화면의 📖 모드 목록 맨 앞에 📌 표시로 나옵니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     val mode = AssistantMode.fromId(screen.assistantModeId)
                     val modeLine = buildString {
                         append(assistantModeHelp(mode))
@@ -662,6 +701,32 @@ class GeminiDirectDestination : NavScreen() {
                         "안경이 연결되어 있어 안경 카메라를 씁니다."
                     } else {
                         "안경이 연결되지 않았을 때 휴대전화 카메라로 봅니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                // 🔋 무발화 자동 절전 (#2098): no speech and no Gemini audio → the session closes itself.
+                PluginFieldLabel(LiveIdleSleep.settingLabel(screen.idleSleepMinutes))
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiveIdleSleep.CHOICES.forEach { minutes ->
+                        PluginFilterChip(
+                            selected = screen.idleSleepMinutes == minutes,
+                            onClick = {
+                                AssistantSecretary.setIdleSleepMinutes(applicationContext, minutes)
+                                refresh()
+                            },
+                            label = LiveIdleSleep.label(minutes),
+                        )
+                    }
+                }
+                Text(
+                    if (screen.idleSleepMinutes == 0) {
+                        "끔: 말이 없어도 Live가 스스로 끝나지 않습니다. 배터리와 API 사용량이 계속 줄어듭니다."
+                    } else {
+                        "${LiveIdleSleep.label(screen.idleSleepMinutes)} 동안 사용자 말소리와 Gemini 음성이 모두 없으면 " +
+                            "\"${LiveIdleSleep.NOTICE}\"라고 알리고 Live를 종료합니다."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -831,6 +896,8 @@ class GeminiDirectDestination : NavScreen() {
                 folder = folder,
                 files = viewerFiles,
                 loading = viewerLoading,
+                filter = memoFilter,
+                onFilterChange = { memoFilter = it },
                 onClose = { viewerFolder = null },
                 onOpenFile = { openFile(folder, it) },
                 onShareFile = { shareFile(it) },
@@ -1128,28 +1195,52 @@ class GeminiDirectDestination : NavScreen() {
         onOpenFile: (W630File) -> Unit,
         onShareFile: (W630File) -> Unit,
         onOpenSystemFolder: () -> Unit,
+        filter: W630MemoFilter = W630MemoFilter.ALL,
+        onFilterChange: (W630MemoFilter) -> Unit = {},
     ) {
+        // 📝 메모만 종류가 섮여 있다: 음성 북마크·분실물·풀이노트를 한 번에 골라 본다.
+        val showFilters = folder == W630Folder.MEMOS
+        val shown = if (showFilters) W630MemoFilter.apply(files, filter) else files
         AlertDialog(
             onDismissRequest = onClose,
             title = { Text("${folder.title} · ${folder.pathLabels.firstOrNull() ?: folder.pathLabel}") },
             text = {
                 Column {
+                    if (showFilters) {
+                        W630MemoFilter.CHIPS.chunked(3).forEach { rowChips ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                rowChips.forEach { chip ->
+                                    PluginFilterChip(
+                                        selected = filter == chip,
+                                        onClick = { onFilterChange(chip) },
+                                        label = chip.label,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
                     if (loading) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                             Text("불러오는 중…", style = MaterialTheme.typography.bodySmall)
                         }
-                    } else if (files.isEmpty()) {
+                    } else if (shown.isEmpty()) {
                         Text(
-                            "아직 저장된 파일이 없습니다.\nLive 대화에서 \"메모해 줘\", Live 화면의 \"사진 저장\", " +
-                                "또는 설정의 \"🎬 숏츠 만들기\"로 만들면 이 폴더에 쌓입니다.",
+                            if (showFilters && filter != W630MemoFilter.ALL) {
+                                "${filter.label}에 해당하는 파일이 없습니다. 「전체」로 바꾸면 이 폴더의 모든 파일을 봅니다."
+                            } else {
+                                "아직 저장된 파일이 없습니다.\nLive 대화에서 \"메모해 줘\", Live 화면의 \"사진 저장\", " +
+                                    "또는 설정의 \"🎬 숏츠 만들기\"로 만들면 이 폴더에 쌓입니다."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                            items(files, key = { it.pathLabel }) { file ->
+                            items(shown, key = { it.pathLabel }) { file ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

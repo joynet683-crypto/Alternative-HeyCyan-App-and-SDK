@@ -109,14 +109,14 @@ private data class AcquisitionOption(
 )
 
 private val acquisitionOptions = listOf(
-    AcquisitionOption("local_ai", "Local AI", "Run models on-device or offline"),
-    AcquisitionOption("model_choice", "Model choice", "Pick the provider and model"),
-    AcquisitionOption("privacy_control", "Privacy control", "Control how my data is handled"),
-    AcquisitionOption("open_source", "Open source", "Inspect and customize the app"),
-    AcquisitionOption("accessibility", "Accessibility", "Visual assistance and access tools"),
-    AcquisitionOption("glasses_compatibility", "Better glasses support", "Improve device compatibility"),
-    AcquisitionOption("curiosity", "Explore", "Experiment with new ideas"),
-    AcquisitionOption("other", "Something else", "A different reason"),
+    AcquisitionOption("local_ai", "온디바이스 AI", "모델을 기기에서, 오프라인으로 돌리려고"),
+    AcquisitionOption("model_choice", "모델 선택", "제공자와 모델을 직접 고르려고"),
+    AcquisitionOption("privacy_control", "개인정보 제어", "내 데이터가 어떻게 다뤄지는지 직접 관리하려고"),
+    AcquisitionOption("open_source", "오픈소스", "코드를 살펴보고 고치려고"),
+    AcquisitionOption("accessibility", "접근성", "시각·접근 보조 도구가 필요해서"),
+    AcquisitionOption("glasses_compatibility", "안경 호환성", "쓰는 안경과 잘 맞게 하려고"),
+    AcquisitionOption("curiosity", "둘러보기", "새로운 시도를 해 보려고"),
+    AcquisitionOption("other", "그 밖의 이유", "다른 이유"),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -172,20 +172,20 @@ private fun AcquisitionReasonScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "QUICK SETUP / OPTIONAL",
+                                "빠른 설정 · 선택 사항",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                "What brought you to CyanBridge?",
+                                "시안브리지를 왜 설치하셨나요?",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                     }
                     Text(
-                        "Choose the main reason you installed the app. Your answer helps prioritize what CyanBridge improves next.",
+                        "앱을 설치한 가장 큰 이유를 하나 골라 주세요. 이 답은 시안브리지가 다음에 무엇을 개선할지 정하는 데 쓰입니다.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -219,12 +219,12 @@ private fun AcquisitionReasonScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column {
                                 Text(
-                                    "Anything else that mattered?",
+                                    "그 밖에 중요했던 점이 있나요?",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "Optional, choose up to two.",
+                                    "선택 사항 · 두 개까지 고를 수 있습니다.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -258,8 +258,8 @@ private fun AcquisitionReasonScreen(
                                 value = otherText,
                                 onValueChange = { otherText = it.take(500) },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Optional context") },
-                                placeholder = { Text("Tell us what you hoped CyanBridge would solve") },
+                                label = { Text("추가로 적고 싶은 내용") },
+                                placeholder = { Text("시안브리지로 해결하고 싶었던 일을 알려 주세요") },
                                 minLines = 1,
                                 maxLines = 3,
                                 shape = RoundedCornerShape(16.dp),
@@ -280,12 +280,13 @@ private fun AcquisitionReasonScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "Share anonymous app analytics",
+                                    "익명 앱 사용 통계 공유",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    "Shares a random install ID, app version, channel, and one daily activity signal. Never photos, audio, prompts, transcripts, contacts, or files.",
+                                    "무작위 설치 ID, 앱 버전, 채널, 하루 한 번의 활동 신호만 보냅니다. " +
+                                        "사진·음성·프롬프트·대화 기록·연락처·파일은 보내지 않습니다.",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -303,7 +304,7 @@ private fun AcquisitionReasonScreen(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = { onSkip(shareAnalytics) }, shapes = ButtonDefaults.shapes()) {
-                        Text("Skip")
+                        Text("건너뛰기")
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -311,7 +312,7 @@ private fun AcquisitionReasonScreen(
                         enabled = primary != null,
                         shapes = ButtonDefaults.shapes(),
                     ) {
-                        Text("Continue")
+                        Text("계속")
                     }
                 }
             }

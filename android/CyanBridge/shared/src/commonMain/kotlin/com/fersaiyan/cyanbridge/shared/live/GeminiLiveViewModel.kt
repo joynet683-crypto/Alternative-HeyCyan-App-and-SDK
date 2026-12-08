@@ -72,6 +72,9 @@ data class GeminiLiveScreenState(
 
 data object RequestMicrophone : ScreenEffect
 
+/** 🔋 무발화 자동 절전: the session closed itself after silence, so the screen can say why. */
+data object LiveIdleSleepNotice : ScreenEffect
+
 /** The visible Gemini Live session: status lines, timers, start and stop. */
 class GeminiLiveViewModel(
     private val session: GeminiLiveSession,
@@ -94,6 +97,9 @@ class GeminiLiveViewModel(
     private var imageCaptureInProgress = false
     private var tickerJob: Job? = null
     private var idleStopJob: Job? = null
+
+    /** The screen's 🔋 무발화 자동 절전 choice; null until a screen sets one. */
+    private var idleSleepMs: Long? = null
 
     private fun setStatus(text: String) = _state.update { it.copy(status = text) }
 
@@ -197,6 +203,8 @@ class GeminiLiveViewModel(
                 startedAtMs = platformCurrentTimeMillis()
                 startTicker()
             }
+            // 🔋 무발화 자동 절전: a session nobody speaks to still streams the microphone.
+            if (idleSleepMs != null) armIdleSleep(requireConfigured = true)
         }
         if (state == GeminiLiveState.STOPPED || state == GeminiLiveState.ERROR) {
             cancelResponseIdle()
@@ -228,18 +236,41 @@ class GeminiLiveViewModel(
     }
 
     /** User speech, model output and input transcription all keep the session open. */
-    fun onActivity() = cancelResponseIdle()
+    fun onActivity() = armIdleSleep()
 
-    fun onModelTurnComplete() {
+    /**
+     * A finished answer keeps the session open for a follow-up, then closes it ([armIdleSleep]).
+     * The W630 screen also arms the same clock when listening starts, with the user's 🔋 무발화 자동
+     * 절전 choice, so a session nobody talks to cannot stream a microphone for hours.
+     */
+    fun onModelTurnComplete() = armIdleSleep()
+
+    /**
+     * 🔋 무발화 자동 절전 (#2098): how long the session may stay silent before it closes itself —
+     * 0 (끔), 3 or 5 minutes. Until a screen sets this, a finished answer keeps the session open for
+     * [POST_RESPONSE_IDLE_MS] as before, and nothing arms the clock at session start.
+     */
+    fun setIdleSleepMs(ms: Long) {
+        idleSleepMs = ms.coerceAtLeast(0L)
+        if (listening) armIdleSleep()
+    }
+
+    /**
+     * (Re)starts the silence clock. [requireConfigured] is true when the timer would otherwise fall
+     * back to the one-minute answer pause (at session start the screen's setting must say so itself).
+     */
+    private fun armIdleSleep(requireConfigured: Boolean = false) {
         cancelResponseIdle()
-        if (listening) {
-            idleStopJob = viewModelScope.launch {
-                delay(POST_RESPONSE_IDLE_MS)
-                if (listening) {
-                    PlatformLogger.i(TAG, "Closing after ${POST_RESPONSE_IDLE_MS / 1_000L} seconds following completed model turn")
-                    session.stopVision()
-                    session.stop()
-                }
+        if (!listening) return
+        val ms = idleSleepMs ?: run { if (requireConfigured) return else POST_RESPONSE_IDLE_MS }
+        if (ms <= 0L) return
+        idleStopJob = viewModelScope.launch {
+            delay(ms)
+            if (listening) {
+                PlatformLogger.i(TAG, "Idle for ${ms / 1_000L} seconds; closing the Live session")
+                effects.send(LiveIdleSleepNotice)
+                session.stopVision()
+                session.stop()
             }
         }
     }

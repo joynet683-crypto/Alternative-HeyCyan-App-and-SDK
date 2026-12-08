@@ -293,25 +293,28 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         } else ""
 
         val contentText = buildString {
-            append(detail)
+            append(W630KoreanUi.line(detail))
             if (elapsed.isNotEmpty()) append(" • $elapsed")
             // visionStatus is short, keep notification readable but include it
             if (visionStatus.isNotBlank() && !visionStatus.contains("waiting", ignoreCase = true)) {
-                append(" • $visionStatus")
+                append(" • ${W630KoreanUi.line(visionStatus)}")
             }
         }
+        val micLine = W630KoreanUi.indicators(
+            if (isListening) "Microphone: on   $visionStatus" else "Microphone: off   Glasses vision: off",
+        )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Gemini Live • CyanBridge")
+            .setContentTitle("Gemini Live · 시안브리지")
             .setContentText(contentText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(contentText + if (isListening) "\nMicrophone: on  $visionStatus" else "\nMicrophone: off"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$contentText\n$micLine"))
             .setContentIntent(openIntent)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(NotificationCompat.Action.Builder(0, "Stop", stopIntent).build())
+            .addAction(NotificationCompat.Action.Builder(0, "중지", stopIntent).build())
             .build()
 
         return runCatching {

@@ -74,17 +74,20 @@ object StudySolutionDocument {
         appendLine()
         appendLine("# 📚 $date $cleanSubject 풀이 노트")
         appendLine()
-        appendLine("_2.5초 시선 고정으로 감지한 문제를 하나씩 이어 붙입니다._")
+        appendLine("_2.5초 시선 고정으로 감지한 문제를 중위권 눈높이로 하나씩 이어 붙입니다._")
         appendLine()
     }
 
     /**
-     * One solved problem: the heading the brief asks for (`## [HH:mm:ss] <problem_summary>`), the
-     * answer, the summary, the numbered steps, the takeaways, and the snapshot embed.
+     * One solved problem the way #2098 asks for it: the heading (`## [HH:mm:ss] <problem_summary>`), the
+     * answer, and then 출제 의도 · 생각의 중심 · 놓치면 안 되는 사항 · 쉬운 단계별 해설 · 핵심 정리.
      */
     fun section(
         subject: String,
         problemSummary: String,
+        questionIntent: String,
+        thinkingFocus: String,
+        mustNotMiss: String,
         solutionSteps: String,
         keyTakeaways: String,
         answer: String,
@@ -104,12 +107,17 @@ object StudySolutionDocument {
         appendLine("### 문제 요약")
         appendLine(summary)
         appendLine()
-        appendLine("### 풀이 단계")
+        appendSection(HEADING_INTENT, questionIntent)
+        appendSection(HEADING_FOCUS, thinkingFocus)
+        appendLine("### $HEADING_MISS")
+        appendLine(formatOrPlaceholder(mustNotMiss) { formatList(it) })
+        appendLine()
+        appendLine("### $HEADING_STEPS")
         appendLine(formatSteps(solutionSteps))
         appendLine()
         val takeaways = formatList(keyTakeaways)
         if (takeaways.isNotEmpty()) {
-            appendLine("### 핵심 정리")
+            appendLine("### $HEADING_TAKEAWAYS")
             appendLine(takeaways)
             appendLine()
         }
@@ -121,6 +129,18 @@ object StudySolutionDocument {
         appendLine()
     }
 
+    /** A prose section, or a place marker when the model left it empty. */
+    private fun StringBuilder.appendSection(heading: String, body: String) {
+        appendLine("### $heading")
+        appendLine(formatOrPlaceholder(body) { it.trim() })
+        appendLine()
+    }
+
+    private fun formatOrPlaceholder(raw: String, format: (String) -> String): String {
+        val text = raw.trim()
+        return if (text.isEmpty()) "_(${MISSING_SECTION})_" else format(text)
+    }
+
     /**
      * The whole file after one more problem: the header when the day's note does not exist yet,
      * otherwise the existing text with the new section after it (no second file, no "… (1).md").
@@ -129,6 +149,9 @@ object StudySolutionDocument {
         existing: String?,
         subject: String,
         problemSummary: String,
+        questionIntent: String,
+        thinkingFocus: String,
+        mustNotMiss: String,
         solutionSteps: String,
         keyTakeaways: String,
         answer: String,
@@ -140,6 +163,9 @@ object StudySolutionDocument {
         val section = section(
             subject = subject,
             problemSummary = problemSummary,
+            questionIntent = questionIntent,
+            thinkingFocus = thinkingFocus,
+            mustNotMiss = mustNotMiss,
             solutionSteps = solutionSteps,
             keyTakeaways = keyTakeaways,
             answer = answer,
@@ -177,6 +203,16 @@ object StudySolutionDocument {
 
     private val NUMBERED = Regex("^(\\d+[.)]|[①-⑩])\\s*.*")
     private const val MAX_HEADING_CHARS = 60
+
+    /** The five section headings #2098 asks for, verbatim. */
+    const val HEADING_INTENT = "🎯 출제 의도 및 의미"
+    const val HEADING_FOCUS = "🧭 생각의 중심"
+    const val HEADING_MISS = "⚠️ 놓치면 안 되는 사항"
+    const val HEADING_STEPS = "📝 쉬운 단계별 해설"
+    const val HEADING_TAKEAWAYS = "💡 핵심 정리"
+
+    /** What an empty section says instead of nothing, so the note's shape stays the same. */
+    private const val MISSING_SECTION = "모델이 이 항목을 적지 않았습니다. \"다시 설명해 줘\"라고 하면 이어서 설명합니다."
 }
 
 /**
@@ -194,6 +230,9 @@ class StudySolutionSaver(private val context: Context) {
     suspend fun save(
         subject: String,
         problemSummary: String,
+        questionIntent: String,
+        thinkingFocus: String,
+        mustNotMiss: String,
         solutionSteps: String,
         keyTakeaways: String,
         answer: String,
@@ -212,6 +251,9 @@ class StudySolutionSaver(private val context: Context) {
             existing = existing,
             subject = cleanSubject,
             problemSummary = problemSummary,
+            questionIntent = questionIntent,
+            thinkingFocus = thinkingFocus,
+            mustNotMiss = mustNotMiss,
             solutionSteps = solutionSteps,
             keyTakeaways = keyTakeaways,
             answer = answer,

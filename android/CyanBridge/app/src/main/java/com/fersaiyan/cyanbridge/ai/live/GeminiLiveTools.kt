@@ -29,10 +29,13 @@ internal object GeminiLiveTools {
     const val SAVE_VOICE_BOOKMARK = "save_voice_bookmark"
     const val BOOKMARK_NOTE_ARG = "note"
 
-    /** 📚 수학·영어 문제 풀이 (#2004): the full solution of the problem the wearer looked at. */
+    /** 📚 수학·영어 문제 풀이 (#2004 → #2098 중위권 학습자 개편): the full solution of the problem the wearer looked at. */
     const val SAVE_STUDY_SOLUTION = "save_study_solution"
     const val STUDY_SUBJECT_ARG = "subject"
     const val STUDY_PROBLEM_SUMMARY_ARG = "problem_summary"
+    const val STUDY_QUESTION_INTENT_ARG = "question_intent"
+    const val STUDY_THINKING_FOCUS_ARG = "thinking_focus"
+    const val STUDY_MUST_NOT_MISS_ARG = "must_not_miss"
     const val STUDY_SOLUTION_STEPS_ARG = "solution_steps"
     const val STUDY_KEY_TAKEAWAYS_ARG = "key_takeaways"
     const val STUDY_ANSWER_ARG = "answer"
@@ -237,8 +240,11 @@ internal object GeminiLiveTools {
                 .put("name", SAVE_STUDY_SOLUTION)
                 .put(
                     "description",
-                    "Save the full solution of the math or English problem the wearer just looked at: the app already " +
-                        "stored the problem's camera snapshot and appends this solution under a new timestamp heading in " +
+                    "Save the full solution of the math or English problem the wearer just looked at, written for a " +
+                        "middle-tier learner: what the question is really testing (question_intent), where to anchor the " +
+                        "thinking (thinking_focus), what must not be missed (must_not_miss), and an easy step-by-step " +
+                        "walkthrough that skips no intermediate logic. The app stored the problem's camera snapshot and " +
+                        "appends this solution under a new timestamp heading in " +
                         "Documents/W630_Memos/StudyNotes/<subject>/<YYYY-MM-DD>.md. Call it as soon as you have read and " +
                         "solved the problem, after a [GAZE_FIXED_STUDY] signal or when the user asks to solve what is in " +
                         "view. Never call it when no problem is readable. Then say \"풀이를 과목별 날짜 노트에 저장했습니다.\"",
@@ -266,10 +272,36 @@ internal object GeminiLiveTools {
                                     ),
                                 )
                                 .put(
+                                    STUDY_QUESTION_INTENT_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "🎯 출제 의도 및 의미: what this problem is actually asking and why it tests this " +
+                                            "concept, in the learner's own words (one or two Korean sentences).",
+                                    ),
+                                )
+                                .put(
+                                    STUDY_THINKING_FOCUS_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "🧭 생각의 중심: what to focus on first — which condition to turn into an equation or " +
+                                            "which sentence/connector to find — so the learner anchors instead of guessing " +
+                                            "(one or two Korean sentences).",
+                                    ),
+                                )
+                                .put(
+                                    STUDY_MUST_NOT_MISS_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "⚠️ 놓치면 안 되는 사항: common traps and hidden conditions (단서·단위·부호·시제·수일치·" +
+                                            "역접 연결어 등) plus the checkpoints to verify before answering, one per line.",
+                                    ),
+                                )
+                                .put(
                                     STUDY_SOLUTION_STEPS_ARG,
                                     JSONObject().put("type", "STRING").put(
                                         "description",
-                                        "The numbered step-by-step solution in Korean. 수학: 1. 적용 개념/공식 → 2. 조건 대입 및 식 변형 " +
+                                        "📝 쉬운 단계별 해설: the numbered step-by-step solution in Korean, written for a middle-tier " +
+                                            "learner with no intermediate logic skipped. 수학: 1. 적용 개념/공식 → 2. 조건 대입 및 식 변형 " +
                                             "→ 3. 계산 과정 → 4. 정답 및 검산 포인트. 영어: 1. 핵심 문장 구문 분석 → 2. 정답 단서 및 해석 " +
                                             "→ 3. 선택지 검토 및 오답 소거 이유. Use line breaks between steps.",
                                     ),
@@ -278,8 +310,8 @@ internal object GeminiLiveTools {
                                     STUDY_KEY_TAKEAWAYS_ARG,
                                     JSONObject().put("type", "STRING").put(
                                         "description",
-                                        "Korean takeaways, one per line: 자주 틀리는 함정, 핵심 공식·구문, 유사 유형 체크포인트 " +
-                                            "(수학) or 핵심 어휘·숙어, 구문 포인트, 오답 함정 (영어).",
+                                        "💡 핵심 정리 (optional but helpful): Korean takeaways, one per line — 핵심 공식·구문, " +
+                                            "유사 유형 체크포인트, 자주 틀리는 함정.",
                                     ),
                                 )
                                 .put(
@@ -295,8 +327,10 @@ internal object GeminiLiveTools {
                             JSONArray()
                                 .put(STUDY_SUBJECT_ARG)
                                 .put(STUDY_PROBLEM_SUMMARY_ARG)
-                                .put(STUDY_SOLUTION_STEPS_ARG)
-                                .put(STUDY_KEY_TAKEAWAYS_ARG),
+                                .put(STUDY_QUESTION_INTENT_ARG)
+                                .put(STUDY_THINKING_FOCUS_ARG)
+                                .put(STUDY_MUST_NOT_MISS_ARG)
+                                .put(STUDY_SOLUTION_STEPS_ARG),
                         ),
                 ),
         )

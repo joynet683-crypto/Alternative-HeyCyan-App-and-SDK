@@ -49,10 +49,15 @@ import com.fersaiyan.cyanbridge.ai.vision.ImageQuestionPromptResolver
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.shared.billing.hasPaidPlan
 import com.fersaiyan.cyanbridge.shared.live.GeminiLiveSession
+import com.fersaiyan.cyanbridge.shared.live.GeminiLiveState
 import com.fersaiyan.cyanbridge.shared.live.GeminiLiveViewModel
+import com.fersaiyan.cyanbridge.shared.live.LiveIdleSleepNotice
 import com.fersaiyan.cyanbridge.shared.live.LiveImageRequest
 import com.fersaiyan.cyanbridge.shared.live.RequestMicrophone
-import com.fersaiyan.cyanbridge.ui.collectScreenEffects
+import com.fersaiyan.cyanbridge.shared.viewmodel.CloseScreen
+import com.fersaiyan.cyanbridge.shared.viewmodel.ScreenDialog
+import com.fersaiyan.cyanbridge.shared.viewmodel.ShowMessage
+import com.fersaiyan.cyanbridge.ui.showScreenDialog
 import com.fersaiyan.cyanbridge.ui.localization.AppLanguagePreferences
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -213,6 +218,13 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         GazeFixStatusChip()
                     }
                 }
+                // ⏱🖼 API·배터리 텔레메트리 (#2098): 이번 세션의 경과 시간과 보낸 사진 장수.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 8.dp, end = 10.dp),
+                    contentAlignment = Alignment.TopEnd,
+                ) { LiveTelemetryBadge() }
                 val interpreterState by InterpreterMode.state.collectAsState()
                 InterpreterOverlay(
                     state = interpreterState,
@@ -264,10 +276,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
-                state.status?.let { status.text = it }
-                state.elapsed?.let { elapsed.text = it }
-                state.network?.let { network.text = it }
-                indicators.text = state.indicators
+                // The shared ViewModel writes these lines in English (the iOS app reads the same
+                // strings), so the W630 screen shows them in Korean (#2098).
+                state.status?.let { status.text = W630KoreanUi.line(it) }
+                state.elapsed?.let { elapsed.text = W630KoreanUi.elapsed(it) }
+                state.network?.let { network.text = W630KoreanUi.line(it) }
+                indicators.text = W630KoreanUi.indicators(state.indicators)
                 sessionActive = state.active
                 startButton.visibility = if (state.active) View.GONE else View.VISIBLE
                 stopButton.visibility = if (state.active) View.VISIBLE else View.GONE
@@ -283,8 +297,29 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 }
             }
         }
-        collectScreenEffects(viewModel.effectFlow) { effect ->
-            if (effect == RequestMicrophone) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        // The shared effects (dialog, toasts) are English too; show them in Korean.
+        lifecycleScope.launch {
+            viewModel.effectFlow.collect { effect ->
+                when (effect) {
+                    is ShowMessage -> {
+                        val message = W630KoreanUi.message(effect.message)
+                        Toast.makeText(
+                            this@GeminiLiveDestination,
+                            message.text,
+                            if (message.long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    is ScreenDialog -> activity.showScreenDialog(W630KoreanUi.dialog(effect))
+                    is CloseScreen -> finish()
+                    LiveIdleSleepNotice -> {
+                        // 🔋 무발화 자동 절전: the session closed itself after silence.
+                        statusView.text = "🔋 ${LiveIdleSleep.NOTICE}"
+                        Toast.makeText(this@GeminiLiveDestination, "🔋 ${LiveIdleSleep.NOTICE}", Toast.LENGTH_LONG).show()
+                    }
+                    RequestMicrophone -> microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                    else -> {}
+                }
+            }
         }
         // Opened from the quick 🌐 launch on the Direct Gemini screen: start in interpreter mode.
         if (intent.getBooleanExtra(EXTRA_INTERPRETER, false)) {
@@ -296,6 +331,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 ),
             )
         }
+        viewModel.setIdleSleepMs(AssistantSecretary.idleSleepMinutes(this) * 60_000L)
         viewModel.onCreate(autoStart = intent.getBooleanExtra(EXTRA_AUTO_START, false))
     }
 
@@ -322,12 +358,15 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
      * settings screen. A running session is told the new mode's rules at once.
      */
     private fun chooseAssistantMode() {
-        val modes = AssistantMode.values()
+        // 📌 고정한 모드가 목록 맨 앞에 오고, 나머지는 원래 순서대로 (#2098).
+        val modes = AssistantSecretary.orderedModes(this)
         val current = AssistantSecretary.mode(this)
+        val pinned = AssistantSecretary.pinnedModes(this)
         val labels = Array<CharSequence>(modes.size) { index ->
             val mode = modes[index]
             val mark = if (mode == current) "✓ " else "\u3000"
-            "$mark${mode.label} — ${mode.help}"
+            val pin = if (mode in pinned) AssistantSecretary.PIN_MARK else ""
+            "$mark$pin${mode.label} — ${mode.help}"
         }
         AlertDialog.Builder(this)
             .setTitle("대화 모드")
@@ -687,6 +726,7 @@ private class AndroidGeminiLiveSession(
 
     override fun stop() {
         setupDone = false
+        LiveSessionTelemetry.stop()
         // The split screen belongs to the session: when it ends the ordinary Live screen returns.
         if (InterpreterMode.isActive()) InterpreterMode.deactivate(context)
         // 🧭 길안내's GPS turns belong to the session too; nothing keeps tracking after it.
@@ -731,7 +771,15 @@ private class AndroidGeminiLiveSession(
         scope.cancel()
     }
 
-    override fun onStateChanged(state: GeminiLiveState, detail: String) = onMain { viewModel.onStateChanged(state, detail) }
+    override fun onStateChanged(state: GeminiLiveState, detail: String) = onMain {
+        // ⏱🖼 텔레메트리: the pill is alive from the first listening event to the stop.
+        when (state) {
+            GeminiLiveState.LISTENING -> LiveSessionTelemetry.start()
+            GeminiLiveState.STOPPED, GeminiLiveState.ERROR -> LiveSessionTelemetry.stop()
+            else -> Unit
+        }
+        viewModel.onStateChanged(state, detail)
+    }
     override fun onInterrupted() = onMain { viewModel.onInterrupted() }
     override fun onNetworkChanged(available: Boolean) = onMain { viewModel.onNetworkChanged(available) }
     override fun onModelOutputStarted() = onMain { viewModel.onActivity() }
@@ -877,6 +925,36 @@ private fun GazeFixStatusChip() {
             color = Color(0xFF7CFFB2),
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/**
+ * ⏱🖼 API·배터리 텔레메트리 칩 (#2098): `⏱ 01:23 · 🖼 12장` — how long this session has run and how
+ * many camera frames it has sent. Hidden while no session is listening, so the screen is unchanged
+ * outside a session.
+ */
+@Composable
+private fun LiveTelemetryBadge() {
+    val snapshot by LiveSessionTelemetry.state.collectAsState()
+    if (!snapshot.active) return
+    var nowMs by remember(snapshot.startedAtMs) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(snapshot.startedAtMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    Surface(
+        color = Color(0xB3000000),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.padding(horizontal = 12.dp),
+    ) {
+        Text(
+            text = LiveSessionTelemetry.badge(snapshot.elapsedSeconds(nowMs), snapshot.framesSent),
+            color = Color(0xFF9FE8FF),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }

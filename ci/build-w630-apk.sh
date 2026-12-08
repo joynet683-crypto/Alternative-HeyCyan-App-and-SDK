@@ -12,6 +12,12 @@ ABI="${1:-${ABI:-arm64-v8a}}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# 이 빌드의 서명 인증서(SHA-256). ci/w630-debug.p12 의 공개 디버그 키로 서명하며, 러너마다 새 키를
+# 만들던 예전 방식(P2~P11 은 모두 다른 인증서)과 달리 서명이 바뀌지 않아 이전 빌드 위에 그대로
+# 덮어 설치됩니다(#2098). 값이 다르면 이 스크립트가 빌드를 실패시켜 서명이 몰래 바뀌는 일을 막습니다.
+W630_DEBUG_CERT_SHA256="acd8de4a2666eb672bc1258dbaa08cb90f041277904704fe0589ebb1023a6295"
+W630_DEBUG_KEY="ci/w630-debug.p12"
+
 echo "== 1) JDK 선택 =="
 # 러너에는 여러 JDK가 깔려 있습니다. AGP 9.x 는 JDK 17+ 를 요구하고, 상류 CI 도 Android Studio
 # JBR(21)로 빌드하므로, 있으면 21을 먼저 쓰고 없으면 지금 JAVA_HOME 을 그대로 씁니다.
@@ -78,6 +84,11 @@ test -d "$SUB/android/app/src/main/java/com/myvu" || {
 echo "MYVU: $(git -C "$SUB" log -1 --format='%h %s' 2>/dev/null || echo '?')"
 
 echo "== 4) 디버그 APK 빌드 (ABI=$ABI) =="
+if [ -f "$W630_DEBUG_KEY" ]; then
+  echo "서명: $W630_DEBUG_KEY (고정 디버그 키 — 모든 CI 빌드가 같은 인증서)"
+else
+  echo "경고: $W630_DEBUG_KEY 가 없습니다 — AGP가 러너마다 새 디버그 키를 만들어 서명이 바뀝니다." >&2
+fi
 cd android/CyanBridge
 ARGS=(--no-daemon --stacktrace --max-workers=4 :app:assembleDebug)
 if [ "$ABI" != "all" ]; then
@@ -147,6 +158,31 @@ else
   echo "aapt2 없음 — 권한 점검을 건너뜁니다."
 fi
 
+# == 5-2) 서명 인증서 점검 ==============================================================
+# 같은 패키지의 APK를 덮어 설치하려면 서명이 같아야 합니다. 러너가 매번 새 디버그 키를 만들면
+# 폰이 업데이트를 거부하고(INSTALL_FAILED_UPDATE_INCOMPATIBLE) 데이터를 잃습니다.
+APKSIGNER=""
+for cand in "$ANDROID_HOME"/build-tools/*/apksigner; do
+  if [ -x "$cand" ]; then APKSIGNER="$cand"; fi
+done
+if [ -n "$APKSIGNER" ]; then
+  echo ""
+  echo "== 5-2) 서명 인증서 (${APKSIGNER##*/}) =="
+  SIGNER_OUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)"
+  printf '%s\n' "$SIGNER_OUT" | grep -E "Signer #1 certificate (DN|SHA-256 digest)" || true
+  ACTUAL_CERT="$(printf '%s\n' "$SIGNER_OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+  if [ -n "$ACTUAL_CERT" ] && [ "$ACTUAL_CERT" != "$W630_DEBUG_CERT_SHA256" ]; then
+    echo "❌ 서명 인증서가 고정 키와 다릅니다: $ACTUAL_CERT (기대: $W630_DEBUG_CERT_SHA256)" >&2
+    echo "   ci/w630-debug.p12 와 app/build.gradle 의 w630debug signingConfig 를 확인하세요." >&2
+    exit 1
+  fi
+  if [ -n "$ACTUAL_CERT" ]; then
+    echo "✅ 고정 디버그 인증서로 서명됨 (SHA-256 $ACTUAL_CERT)"
+  fi
+else
+  echo "apksigner 없음 — 서명 점검을 건너뜁니다."
+fi
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### ✅ 디버그 APK 빌드 완료"
@@ -158,6 +194,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| ABI | $ABI |"
     echo "| 패키지 ID | \`com.joynet.w630gemini\` |"
     echo "| 민감 권한 점검 | 제거 대상 0건(없으면 빌드 실패) |"
+    echo "| 서명 인증서 | 고정 디버그 키 \`$W630_DEBUG_CERT_SHA256\` |"
+    echo "| versionCode | 45 |"
     echo "| SHA256 | \`$SHA\` |"
     echo ""
     echo "워크플로 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 에서 내려받아"

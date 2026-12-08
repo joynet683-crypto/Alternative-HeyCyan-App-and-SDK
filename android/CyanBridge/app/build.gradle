@@ -76,6 +76,15 @@ configurations.configureEach {
 
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 
+// W630 개인 빌드 (#2098): a fixed, non-secret DEBUG key, committed as ci/w630-debug.p12.
+// GitHub's ubuntu runner starts with no ~/.android/debug.keystore, so AGP generated a brand-new key on
+// every run: P2 … P11 all carried a different certificate, and the phone refused to update over the
+// previous build (INSTALL_FAILED_UPDATE_INCOMPATIBLE) — the only way in was an uninstall, which wipes
+// the saved API key and the app's prefs. Signing every CI debug build with this one key keeps the
+// signature stable, so `adb install -r` / "설치" updates in place and keeps data.
+// This key is public and debug-only: it must never sign a release or a Play upload.
+def w630DebugKeyFile = file("${rootDir}/../../ci/w630-debug.p12")
+
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
@@ -130,7 +139,7 @@ android {
         // Meta DAT declares minSdk 29.
         minSdk = 29
         targetSdk = 36
-        versionCode = 44
+        versionCode = 45
         versionName = "2.6.0"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
@@ -222,6 +231,16 @@ android {
                 keyPassword = keystoreProperties["keyPassword"]
             }
         }
+        // ci/w630-debug.p12 — the same certificate on every CI run (see w630DebugKeyFile above).
+        w630debug {
+            if (w630DebugKeyFile.exists()) {
+                storeFile = w630DebugKeyFile
+                storeType = "PKCS12"
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
@@ -231,7 +250,10 @@ android {
             // change forces an uninstall, which wipes local_agent_memory, the recordings/DCIM files
             // and the Keystore-wrapped Memory Vault key (encrypted screen OCR becomes unreadable).
             // Use scripts/install_debug_keep_data.sh to install; opt out with -PcyanbridgeDefaultDebugKey.
-            if (keystorePropertiesFile.exists() && !project.hasProperty("cyanbridgeDefaultDebugKey")) {
+            if (w630DebugKeyFile.exists()) {
+                // The W630 build's own fixed debug key wins: same signature on every CI run (#2098).
+                signingConfig = signingConfigs.w630debug
+            } else if (keystorePropertiesFile.exists() && !project.hasProperty("cyanbridgeDefaultDebugKey")) {
                 signingConfig = signingConfigs.release
             }
         }

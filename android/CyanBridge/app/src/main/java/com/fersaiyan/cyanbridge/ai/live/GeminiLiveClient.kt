@@ -398,6 +398,8 @@ class GeminiLiveClient(
         }
         val sent = sendRealtimeBlob(GeminiLiveProtocol.REALTIME_VIDEO_FIELD, GeminiLiveProtocol.IMAGE_MIME_TYPE, jpegBytes)
         if (sent) {
+            // ⏱🖼 Live 텔레메트리: the direct path skips queueImage, so its frame is counted here.
+            LiveSessionTelemetry.frameSent()
             visualAudioHold.onFrameQueued(System.currentTimeMillis())
             GeminiLiveFrameArchive.shared.offer(jpegBytes, System.currentTimeMillis())
         }
@@ -446,6 +448,8 @@ class GeminiLiveClient(
             enqueue = enqueue,
         )
         if (accepted) {
+            // ⏱🖼 Live 텔레메트리: `🖼 N장` counts every frame this session actually sent.
+            LiveSessionTelemetry.frameSent()
             visualAudioHold.onFrameQueued(System.currentTimeMillis())
             // Every frame Gemini receives is also the newest one a memo or a shorts package can attach.
             GeminiLiveFrameArchive.shared.offer(jpegBytes, System.currentTimeMillis())

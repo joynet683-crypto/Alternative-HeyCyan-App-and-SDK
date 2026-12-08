@@ -220,6 +220,9 @@ class AssistantToolRunner(
      */
     private suspend fun saveStudySolution(args: JSONObject): JSONObject {
         val summary = args.optString(GeminiLiveTools.STUDY_PROBLEM_SUMMARY_ARG).trim()
+        val intent = args.optString(GeminiLiveTools.STUDY_QUESTION_INTENT_ARG).trim()
+        val focus = args.optString(GeminiLiveTools.STUDY_THINKING_FOCUS_ARG).trim()
+        val mustNotMiss = args.optString(GeminiLiveTools.STUDY_MUST_NOT_MISS_ARG).trim()
         val steps = args.optString(GeminiLiveTools.STUDY_SOLUTION_STEPS_ARG).trim()
         val takeaways = args.optString(GeminiLiveTools.STUDY_KEY_TAKEAWAYS_ARG).trim()
         val answer = args.optString(GeminiLiveTools.STUDY_ANSWER_ARG).trim()
@@ -234,6 +237,9 @@ class AssistantToolRunner(
             val saved = StudySolutionSaver(appContext).save(
                 subject = args.optString(GeminiLiveTools.STUDY_SUBJECT_ARG),
                 problemSummary = summary,
+                questionIntent = intent,
+                thinkingFocus = focus,
+                mustNotMiss = mustNotMiss,
                 solutionSteps = steps,
                 keyTakeaways = takeaways,
                 answer = answer,
@@ -246,6 +252,9 @@ class AssistantToolRunner(
                 .put("subject", saved.subject)
                 .put("date", saved.date)
                 .put("image_attached", saved.imageName != null)
+                // The three learner-facing sections the model may have left out are filled in the note
+                // with a marker, so Gemini is told when it still owes the user an explanation.
+                .put("missing_sections", missingStudySections(intent, focus, mustNotMiss))
                 .put("message", "풀이를 과목별 날짜 노트에 저장했습니다. 사용자에게 같은 말을 한 문장만 하십시오.")
         }.getOrElse { error ->
             Log.w(TAG, "save_study_solution failed: ${error.javaClass.simpleName}")
@@ -255,6 +264,14 @@ class AssistantToolRunner(
                 .put("message", "풀이를 저장하지 못했습니다. 저장 폴더 권한을 확인하라고 한 문장으로 알리고 대화를 계속하십시오.")
         }
     }
+
+    /** Which of the three middle-tier sections arrived empty, so the reply can note it. */
+    private fun missingStudySections(intent: String, focus: String, mustNotMiss: String): String =
+        listOf(
+            "question_intent" to intent,
+            "thinking_focus" to focus,
+            "must_not_miss" to mustNotMiss,
+        ).filter { it.second.isBlank() }.joinToString(",") { it.first }
 
     /** Applies the mode at once; the spoken confirmation is Gemini's own one-line reply. */    private fun switchMode(args: JSONObject): JSONObject {
         val mode = AssistantMode.fromId(args.optString(GeminiLiveTools.ASSISTANT_MODE_ARG))

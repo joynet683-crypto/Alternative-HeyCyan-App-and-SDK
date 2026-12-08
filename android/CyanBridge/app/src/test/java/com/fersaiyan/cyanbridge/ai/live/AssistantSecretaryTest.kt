@@ -1,5 +1,7 @@
 package com.fersaiyan.cyanbridge.ai.live
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,7 +90,13 @@ class AssistantSecretaryTest {
 
         assertTrue(prompt.startsWith("당신은 스마트 글래스 카메라와 연동된 '2.5초 시선 고정 기반 수학·영어 문제 풀이 비서관'입니다."))
         assertTrue(prompt.contains("[GAZE_FIXED_STUDY]"))
-        assertTrue(prompt.contains("2~3문장(약 60~80자 이내)"))
+        // #2098: 중위권 학습자 눈높이 — 출제 의도·생각의 중심·놓치면 안 되는 사항·쉬운 단계별 해설.
+        assertTrue(prompt.contains("중위권 학습자"))
+        assertTrue(prompt.contains("빠른 정답이 목표가 아닙니다"))
+        assertTrue(prompt.contains("`question_intent`"))
+        assertTrue(prompt.contains("`thinking_focus`"))
+        assertTrue(prompt.contains("`must_not_miss`"))
+        assertTrue(prompt.contains("3~4문장(약 80~110자)"))
         assertTrue(prompt.contains("풀이를 과목별 날짜 노트에 저장했습니다."))
         assertTrue(prompt.contains("`subject: \"수학\"`"))
         assertTrue(prompt.contains("`subject: \"영어\"`"))
@@ -111,13 +119,63 @@ class AssistantSecretaryTest {
         val parameters = function.getJSONObject("parameters")
         val required = parameters.getJSONArray("required")
         val requiredNames = (0 until required.length()).map { required.getString(it) }
-        assertEquals(listOf("subject", "problem_summary", "solution_steps", "key_takeaways"), requiredNames)
+        assertEquals(
+            listOf("subject", "problem_summary", "question_intent", "thinking_focus", "must_not_miss", "solution_steps"),
+            requiredNames,
+        )
         val properties = parameters.getJSONObject("properties")
         val subjects = properties.getJSONObject("subject").getJSONArray("enum")
         assertEquals("수학", subjects.getString(0))
         assertEquals("영어", subjects.getString(1))
         assertEquals("STRING", properties.getJSONObject("answer").getString("type"))
+        assertEquals("STRING", properties.getJSONObject("key_takeaways").getString("type"))
+        assertTrue(properties.getJSONObject("question_intent").getString("description").contains("🎯"))
+        assertTrue(properties.getJSONObject("thinking_focus").getString("description").contains("🧭"))
+        assertTrue(properties.getJSONObject("must_not_miss").getString("description").contains("⚠️"))
+        assertTrue(properties.getJSONObject("solution_steps").getString("description").contains("📝"))
         assertTrue(GeminiLiveTools.ASSISTANT_TOOLS.contains(GeminiLiveTools.SAVE_STUDY_SOLUTION))
+    }
+
+    @Test
+    fun `pinned modes move to the front and stay inside the pin limit`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val defaultPinned = AssistantSecretary.pinnedModes(context)
+        assertEquals(listOf(AssistantMode.DEFAULT, AssistantMode.STUDY_TUTOR), defaultPinned)
+        assertEquals(AssistantMode.STUDY_TUTOR, AssistantSecretary.orderedModes(context).first())
+
+        AssistantSecretary.setPinned(context, AssistantMode.WHISPER_FACT_CHECK, true)
+        assertEquals(
+            listOf(AssistantMode.DEFAULT, AssistantMode.STUDY_TUTOR, AssistantMode.WHISPER_FACT_CHECK),
+            AssistantSecretary.pinnedModes(context),
+        )
+        assertEquals("📌 🎧 귓속말", AssistantSecretary.chipLabel(context, AssistantMode.WHISPER_FACT_CHECK))
+        assertEquals("점검", AssistantSecretary.chipLabel(context, AssistantMode.INSPECTION))
+
+        // A fifth pin is refused instead of silently dropping an older favorite.
+        AssistantSecretary.setPinned(context, AssistantMode.CHOSEO, true)
+        AssistantSecretary.setPinned(context, AssistantMode.SILENT_COMPANION, true)
+        AssistantSecretary.setPinned(context, AssistantMode.PASSIVE, true)
+        assertEquals(AssistantSecretary.MAX_PINNED_MODES, AssistantSecretary.pinnedModes(context).size)
+        assertFalse(AssistantSecretary.isPinned(context, AssistantMode.PASSIVE))
+
+        // Unpinning restores the mode's own place in the list.
+        AssistantSecretary.setPinned(context, AssistantMode.WHISPER_FACT_CHECK, false)
+        assertFalse(AssistantSecretary.isPinned(context, AssistantMode.WHISPER_FACT_CHECK))
+        assertEquals(AssistantMode.values().size, AssistantSecretary.orderedModes(context).size)
+    }
+
+    @Test
+    fun `idle sleep setting keeps only the offered choices`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals(LiveIdleSleep.DEFAULT_MINUTES, AssistantSecretary.idleSleepMinutes(context))
+
+        AssistantSecretary.setIdleSleepMinutes(context, 5)
+        assertEquals(5, AssistantSecretary.idleSleepMinutes(context))
+        AssistantSecretary.setIdleSleepMinutes(context, 0)
+        assertEquals(0, AssistantSecretary.idleSleepMinutes(context))
+        // Anything the build never offered falls back to the default instead of sticking.
+        AssistantSecretary.setIdleSleepMinutes(context, 7)
+        assertEquals(LiveIdleSleep.DEFAULT_MINUTES, AssistantSecretary.idleSleepMinutes(context))
     }
 
     @Test

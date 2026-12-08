@@ -69,7 +69,7 @@ enum class AssistantMode(
         id = "STUDY_TUTOR",
         label = "📚 수학·영어 풀이",
         shortLabel = "📚 풀이",
-        help = "수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성으로 요약하고 과목별 날짜 노트에 저장합니다.",
+        help = "수학·영어 문제를 2.5초 이상 응시하면 중위권 눈높이로 풀이를 안내하고 과목별 날짜 노트에 저장합니다.",
         currentModeLine = "현재 모드: 📚 수학·영어 문제 풀이. [GAZE_FIXED_STUDY] 신호나 2.5초 이상 시선 고정 전에는 먼저 풀이하지 않고, 풀이가 끝나면 반드시 save_study_solution으로 저장합니다.",
     ),
     ;
@@ -221,6 +221,72 @@ object AssistantSecretary {
 
     fun setMode(context: Context, mode: AssistantMode) {
         runCatching { AssistantPrefs.AssistantSecretary.mode[context.applicationContext] = mode.id }
+    }
+
+    // ── 📌 즐겨찾기 모드 고정 (#2098) ────────────────────────────────────────────
+
+    /** How many modes the user may keep at the top of every mode list. */
+    const val MAX_PINNED_MODES: Int = 4
+
+    /** Default 📌 뒤에 붙는 표시. */
+    const val PIN_MARK: String = "📌 "
+
+    /**
+     * The modes the user pinned, in the order they pinned them. An unknown or blank stored id is
+     * skipped, so a value written by an older build never hides a mode.
+     */
+    fun pinnedModes(context: Context): List<AssistantMode> = runCatching {
+        AssistantPrefs.AssistantSecretary.pinnedModes[context.applicationContext]
+            .split(',')
+            .mapNotNull { raw -> AssistantMode.values().firstOrNull { it.id == raw.trim().uppercase() } }
+            .distinct()
+            .take(MAX_PINNED_MODES)
+    }.getOrDefault(emptyList())
+
+    fun isPinned(context: Context, mode: AssistantMode): Boolean = pinnedModes(context).contains(mode)
+
+    /**
+     * Pins or unpins [mode]. Returns the list after the change; adding beyond [MAX_PINNED_MODES]
+     * leaves the list as it was (no silent unpinning of the user's oldest favorite).
+     */
+    fun setPinned(context: Context, mode: AssistantMode, pinned: Boolean): List<AssistantMode> {
+        val current = pinnedModes(context)
+        val next = when {
+            pinned && mode in current -> current
+            pinned && current.size >= MAX_PINNED_MODES -> current
+            pinned -> current + mode
+            else -> current - mode
+        }
+        runCatching {
+            AssistantPrefs.AssistantSecretary.pinnedModes[context.applicationContext] =
+                next.joinToString(",") { it.id }
+        }
+        return next
+    }
+
+    /** 📌 modes first (in pinned order), then the rest in their own order. */
+    fun orderedModes(context: Context): List<AssistantMode> = orderedModes(pinnedModes(context))
+
+    /** The same ordering for callers that already hold the pinned list (settings screen state). */
+    fun orderedModes(pinned: List<AssistantMode>): List<AssistantMode> =
+        pinned.distinct() + AssistantMode.values().filter { it !in pinned }
+
+    /** The chip text: `📌 📚 풀이` for a pinned mode, the plain short label otherwise. */
+    fun chipLabel(context: Context, mode: AssistantMode): String =
+        if (isPinned(context, mode)) PIN_MARK + mode.shortLabel else mode.shortLabel
+
+    // ── 🔋 무발화 자동 절전 (#2098) ────────────────────────────────────────────
+
+    /** The idle minutes the user chose: 0 (끔), 3 or 5. Anything else becomes the 3-minute default. */
+    fun idleSleepMinutes(context: Context): Int = runCatching {
+        AssistantPrefs.AssistantSecretary.idleSleepMinutes[context.applicationContext]
+    }.getOrDefault(LiveIdleSleep.DEFAULT_MINUTES).let(LiveIdleSleep.sanitize)
+
+    fun setIdleSleepMinutes(context: Context, minutes: Int) {
+        runCatching {
+            AssistantPrefs.AssistantSecretary.idleSleepMinutes[context.applicationContext] =
+                LiveIdleSleep.sanitize(minutes)
+        }
     }
 
     fun feedbackEnabled(context: Context): Boolean =
