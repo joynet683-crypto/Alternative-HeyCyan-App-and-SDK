@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fersaiyan.cyanbridge.R
 
@@ -125,17 +126,39 @@ internal fun PluginSwitchRow(
     }
 }
 
-/** Filter chip whose selected container uses the primary color. */
+/**
+ * Filter chip whose selected container uses the primary color.
+ *
+ * The selected label is [MaterialTheme.colorScheme.onPrimary] (white in the light theme) instead of
+ * the stock on-secondary-container tone: on the W630 accent that darker tone nearly matched the teal
+ * fill and the chosen chip read as dim text (P14 screenshot). The label stays on one line and
+ * ellipsizes rather than wrapping, so a chip never breaks into a squeezed two-line column inside a
+ * narrow row; callers that give chips an even width ([modifier]) therefore keep a straight row.
+ */
 @Composable
 internal fun PluginFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     label: String,
+    modifier: Modifier = Modifier,
 ) {
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label) },
+        modifier = modifier,
+        label = {
+            Text(
+                text = label,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primary,
         ),

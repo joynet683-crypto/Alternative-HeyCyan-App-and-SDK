@@ -16,6 +16,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -211,7 +216,96 @@ class GeminiDirectDestination : NavScreen() {
 
     private fun shortModeLabel(mode: AssistantMode): String = mode.shortLabel
 
-    private fun assistantModeHelp(mode: AssistantMode): String = mode.help
+    /**
+     * A wrapping chip row: chips keep their natural width, at most three share a line, and a fourth
+     * chip starts the next line instead of being pushed over the screen edge. Used by every chip
+     * group on this screen (modes, pinned modes, idle sleep, memo filters) so none of them can clip.
+     */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun ChipWrap(content: @Composable FlowRowScope.() -> Unit) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 3,
+            content = content,
+        )
+    }
+
+    /** `📌 즐겨찾기 고정 편집 (2/4개) ▾` — the one row that opens and closes the pin picker. */
+    @Composable
+    private fun PinEditorHeader(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .testTag("w630_pin_editor_toggle")
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "📌 즐겨찾기 고정 편집 (${count}/${AssistantSecretary.MAX_PINNED_MODES}개)",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (expanded) "▴ 접기" else "▾ 펼치기",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+
+    /**
+     * The selected mode on one tidy panel: what it does, the frame cadence it runs at, and at most one
+     * extra line the [AssistantMode.help] sentence does not already say — no sentence twice.
+     */
+    @Composable
+    private fun ModeSummaryBox(mode: AssistantMode) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    "✓ 지금 모드 · ${mode.label}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(mode.help, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "프레임 자동 ${AssistantSecretary.frameGateDescription(applicationContext)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                modeExtraLine(mode)?.let { extra ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        extra,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Only what [AssistantMode.help] does not already state, so the panel never repeats itself. */
+    private fun modeExtraLine(mode: AssistantMode): String? = when (mode) {
+        AssistantMode.WHISPER_FACT_CHECK ->
+            "Live 화면의 🎧 버튼을 누르면 방금 들린 용어를 바로 묻습니다."
+        AssistantMode.STUDY_TUTOR ->
+            "풀이는 Documents/W630_Memos/StudyNotes/<과목>/<날짜>.md 에 저장됩니다."
+        AssistantMode.ART_DOCENT ->
+            "\"도슨트 기록\"이라고 하면 art_docent 메모로 남깁니다."
+        else -> null
+    }
 
     /** Writes one real memo, so the Documents path can be checked before the glasses arrive. */
     private fun writeTestMemo() {
@@ -453,6 +547,8 @@ class GeminiDirectDestination : NavScreen() {
         var keyExpanded by remember { mutableStateOf(false) }
         var confirmingDelete by remember { mutableStateOf(false) }
         var showAdvanced by remember { mutableStateOf(false) }
+        // 📌 즐겨찾기 고정 편집은 기본 접힘: 화면을 열 때마다 16개 칩이 펼쳐져 있지 않게 한다.
+        var pinEditorOpen by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
 
         PluginSettingsScaffold(
@@ -595,7 +691,8 @@ class GeminiDirectDestination : NavScreen() {
                         PluginFilterChip(
                             selected = screen.enabled,
                             onClick = { setEnabled(!screen.enabled) },
-                            label = if (screen.enabled) "직접 연결 켜짐" else "릴레이 사용",
+                            // 짧은 라벨: '키 변경·삭제' 버튼과 같은 줄에 두어도 좀은 화면에서 넘치지 않는다.
+                            label = if (screen.enabled) "직접 연결" else "릴레이 사용",
                         )
                     }
                 }
@@ -611,32 +708,35 @@ class GeminiDirectDestination : NavScreen() {
                 )
                 if (screen.assistantEnabled) {
                     Spacer(Modifier.height(10.dp))
-                    // 📌 고정한 모드가 앞에 오고, 나머지는 원래 순서대로: 세 칩씩 한 줄.
-                    val orderedModes = AssistantSecretary.orderedModes(
-                        screen.pinnedModes.mapNotNull { id -> AssistantMode.values().firstOrNull { it.id == id } },
-                    )
-                    orderedModes.chunked(3).forEach { rowModes ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowModes.forEach { mode ->
-                                PluginFilterChip(
-                                    selected = screen.assistantModeId == mode.id,
-                                    onClick = { setAssistantMode(mode) },
-                                    label = if (mode.id in screen.pinnedModes) {
-                                        AssistantSecretary.PIN_MARK + shortModeLabel(mode)
-                                    } else {
-                                        shortModeLabel(mode)
-                                    },
-                                )
-                            }
+                    // 📌 고정한 모드가 앞에 오고, 나머지는 원래 순서대로. 칩은 글자 폭만큼만 차지하고
+                    // 한 줄에 최대 3개까지만 놓여, 화면이 좁아도 잘리거나 세로로 꺾이지 않는다.
+                    val pinnedModes = screen.pinnedModes
+                        .mapNotNull { id -> AssistantMode.values().firstOrNull { it.id == id } }
+                    val orderedModes = AssistantSecretary.orderedModes(pinnedModes)
+                    ChipWrap {
+                        orderedModes.forEach { mode ->
+                            PluginFilterChip(
+                                selected = screen.assistantModeId == mode.id,
+                                onClick = { setAssistantMode(mode) },
+                                label = if (mode.id in screen.pinnedModes) {
+                                    AssistantSecretary.PIN_MARK + shortModeLabel(mode)
+                                } else {
+                                    shortModeLabel(mode)
+                                },
+                            )
                         }
-                        Spacer(Modifier.height(6.dp))
                     }
-                    // 📌 고정 고르기: 최대 4개까지 맨 앞에 세운다.
-                    PluginFieldLabel("📌 즐겨찾기 모드 고정 (최대 ${AssistantSecretary.MAX_PINNED_MODES}개)")
-                    Spacer(Modifier.height(4.dp))
-                    AssistantMode.values().toList().chunked(4).forEach { rowModes ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowModes.forEach { mode ->
+                    Spacer(Modifier.height(10.dp))
+                    // 📌 고정 고르기는 평소 접어 두고, 필요할 때만 펼친다(예전에는 16개 칩이 늘 펼쳐졌다).
+                    PinEditorHeader(
+                        count = pinnedModes.size,
+                        expanded = pinEditorOpen,
+                        onToggle = { pinEditorOpen = !pinEditorOpen },
+                    )
+                    if (pinEditorOpen) {
+                        Spacer(Modifier.height(6.dp))
+                        ChipWrap {
+                            AssistantMode.values().forEach { mode ->
                                 val pinned = mode.id in screen.pinnedModes
                                 PluginFilterChip(
                                     selected = pinned,
@@ -644,43 +744,20 @@ class GeminiDirectDestination : NavScreen() {
                                         AssistantSecretary.setPinned(applicationContext, mode, !pinned)
                                         refresh()
                                     },
-                                    label = if (pinned) "📌 ${mode.shortLabel}" else mode.shortLabel,
+                                    label = mode.shortLabel,
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "고른 모드는 이 화면과 Live 화면의 📖 모드 목록 맨 앞에 📌 표시로 나옵니다. " +
+                                "최대 ${AssistantSecretary.MAX_PINNED_MODES}개까지 고를 수 있습니다.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        "고정한 모드는 이 화면과 Live 화면의 📖 모드 목록 맨 앞에 📌 표시로 나옵니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val mode = AssistantMode.fromId(screen.assistantModeId)
-                    val modeLine = buildString {
-                        append(assistantModeHelp(mode))
-                        append(" 프레임 자동 ")
-                        append(AssistantSecretary.frameGateDescription(applicationContext))
-                        append('.')
-                        if (mode == AssistantMode.SILENT_COMPANION) {
-                            append(" 3초 이상 같은 대상을 바라보면 🌿 시선 고정 감지로 한 번만 해설합니다.")
-                        }
-                        if (mode == AssistantMode.WHISPER_FACT_CHECK) {
-                            append(" Live 화면의 🎧 용어/팩트를 누르면 방금 들린 용어를 바로 묻습니다.")
-                        }
-                        if (mode == AssistantMode.STUDY_TUTOR) {
-                            append(" 수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성으로 요약하고 " +
-                                "Documents/W630_Memos/StudyNotes/<과목>/<날짜>.md 에 저장합니다.")
-                        }
-                        if (mode == AssistantMode.ART_DOCENT) {
-                            append(" 그림·전시물을 3초 이상 바라보면 작품 해설을 20~30초(3~4문장)로 들려주고, " +
-                                "\"도슨트 기록\"이라고 하면 art_docent 메모로 저장합니다.")
-                        }
-                    }
-                    Text(
-                        modeLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(10.dp))
+                    ModeSummaryBox(AssistantMode.fromId(screen.assistantModeId))
                     Spacer(Modifier.height(8.dp))
                     PluginSwitchRow(
                         label = "상태 비프음·진동",
@@ -713,7 +790,7 @@ class GeminiDirectDestination : NavScreen() {
                 // 🔋 무발화 자동 절전 (#2098): no speech and no Gemini audio → the session closes itself.
                 PluginFieldLabel(LiveIdleSleep.settingLabel(screen.idleSleepMinutes))
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChipWrap {
                     LiveIdleSleep.CHOICES.forEach { minutes ->
                         PluginFilterChip(
                             selected = screen.idleSleepMinutes == minutes,
@@ -1211,17 +1288,14 @@ class GeminiDirectDestination : NavScreen() {
             text = {
                 Column {
                     if (showFilters) {
-                        W630MemoFilter.CHIPS.chunked(3).forEach { rowChips ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                rowChips.forEach { chip ->
-                                    PluginFilterChip(
-                                        selected = filter == chip,
-                                        onClick = { onFilterChange(chip) },
-                                        label = chip.label,
-                                    )
-                                }
+                        ChipWrap {
+                            W630MemoFilter.CHIPS.forEach { chip ->
+                                PluginFilterChip(
+                                    selected = filter == chip,
+                                    onClick = { onFilterChange(chip) },
+                                    label = chip.label,
+                                )
                             }
-                            Spacer(Modifier.height(4.dp))
                         }
                         Spacer(Modifier.height(4.dp))
                     }
