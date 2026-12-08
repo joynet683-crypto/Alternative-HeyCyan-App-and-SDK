@@ -68,6 +68,7 @@ class GeminiDirectDestination : NavScreen() {
         val assistantEnabled: Boolean = false,
         val assistantModeId: String = AssistantMode.DEFAULT.id,
         val assistantFeedback: Boolean = true,
+        val assistantGating: Boolean = true,
         val memoCount: Int = 0,
         val memoFolder: String = "",
         val lastMemoPath: String = "",
@@ -111,6 +112,7 @@ class GeminiDirectDestination : NavScreen() {
             assistantEnabled = AssistantSecretary.isEnabled(context),
             assistantModeId = AssistantSecretary.mode(context).id,
             assistantFeedback = AssistantSecretary.feedbackEnabled(context),
+            assistantGating = AssistantSecretary.frameGatingEnabled(context),
             memoCount = AssistantSecretary.memoCount(context),
             memoFolder = documents.memoFolderLabel(),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
@@ -470,6 +472,19 @@ class GeminiDirectDestination : NavScreen() {
                             AssistantSecretary.setFeedbackEnabled(applicationContext, it)
                             refresh()
                         },
+                    )
+                    PluginSwitchRow(
+                        label = "프레임 게이팅 (평소 4초 · 말할 때 1초)",
+                        checked = screen.assistantGating,
+                        onCheckedChange = {
+                            AssistantSecretary.setFrameGatingEnabled(applicationContext, it)
+                            refresh()
+                        },
+                    )
+                    Text(
+                        "게이팅은 안경 라이브 영상이 켜져 있을 때만 동작합니다. 끄면 예전처럼 말할 때만 프레임을 보냅니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(

@@ -291,7 +291,7 @@ class GeminiLiveVisionController(
     private fun maybeSendGatedFrame() {
         if (streamJob == null || streamFailed) return
         if (encodingInProgress.get()) return
-        if (!automaticImageAllowed()) return
+        if (!client.contextFrameAllowed()) return
         val frame = latestStreamFrame.get() ?: return
         val now = System.currentTimeMillis()
         if (now - frame.timestampMs > STREAM_FRAME_MAX_AGE_MS) return
@@ -313,7 +313,7 @@ class GeminiLiveVisionController(
         frameJob = scope.launch {
             try {
                 val jpeg = withContext(Dispatchers.Default) { snapshot.toGeminiLiveJpeg() }
-                if (active && jpeg.isNotEmpty() && client.sendVideoFrame(jpeg)) {
+                if (active && jpeg.isNotEmpty() && client.sendContextFrame(jpeg)) {
                     lastSentSignature = signature
                     lastVideoFrameSentMs = System.currentTimeMillis()
                     Log.i(TAG, "AI 비서관 gated frame sent (${jpeg.size} bytes, speaking=$userSpeaking)")

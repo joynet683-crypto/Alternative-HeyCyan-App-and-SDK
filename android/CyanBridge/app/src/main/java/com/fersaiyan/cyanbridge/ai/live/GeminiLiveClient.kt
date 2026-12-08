@@ -343,6 +343,37 @@ class GeminiLiveClient(
     }
 
     /**
+     * True while the AI 비서관 gate may send a context frame. A direct personal-key session has no
+     * per-session photo budget, so gating is not stopped after twenty frames; a metered session keeps
+     * the usual limit, so a relay session still cannot run away with images.
+     */
+    fun contextFrameAllowed(): Boolean {
+        if (!session.active.get() || !session.setupComplete.get()) return false
+        if (directPersonalKey()) return true
+        return remainingVisualInputs() > 0
+    }
+
+    /**
+     * A frame the AI 비서관 gate sends as context (every 4 s, 1 FPS while the user speaks). It does
+     * not count against the photo budget on a direct session: those twenty images belong to the
+     * user's own photo questions. The frame still lands in [GeminiLiveFrameArchive].
+     */
+    fun sendContextFrame(jpegBytes: ByteArray): Boolean {
+        if (!contextFrameAllowed()) return false
+        val sent = sendRealtimeBlob(GeminiLiveProtocol.REALTIME_VIDEO_FIELD, GeminiLiveProtocol.IMAGE_MIME_TYPE, jpegBytes)
+        if (sent) {
+            visualAudioHold.onFrameQueued(System.currentTimeMillis())
+            GeminiLiveFrameArchive.shared.offer(jpegBytes, System.currentTimeMillis())
+        }
+        return sent
+    }
+
+    private fun directPersonalKey(): Boolean {
+        val config = session.tokenConfig ?: return false
+        return !config.viaProxy && config.reservationId == "direct"
+    }
+
+    /**
      * Per-turn stills go in as labelled, in-order context (field test 2026-12-01: answers followed the
      * new photo every turn, against realtime video frames that were sometimes answered from an older
      * frame). Debug builds: `debug.cyanbridge.live_photo_label` = 0 sends them as video frames again.
