@@ -109,7 +109,7 @@ class PhoneCameraSource(
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
     private var sensorOrientation = 90
-    private var captureSize: Size = Size(TARGET_WIDTH, TARGET_HEIGHT)
+    @Volatile private var captureSize: Size = Size(TARGET_WIDTH, TARGET_HEIGHT)
     private var lastFrameAtMs = 0L
 
     /** The hardware preview: the camera draws into this view's surface directly. */
@@ -286,7 +286,8 @@ class PhoneCameraSource(
                 override fun onConfigured(configured: CameraCaptureSession) {
                     session = configured
                     runCatching { configured.setRepeatingRequest(request, null, handler) }
-                    applyPreviewTransform()
+                    // setTransform touches the View, so it belongs on the UI thread.
+                    previewView?.post { applyPreviewTransform() }
                     onStatus(
                         if (targets.size > 1) {
                             "폰 카메라 Live: ${PhoneCameraLive.lensLabel(isFront)} 카메라 · ${captureSize.width}×${captureSize.height}"

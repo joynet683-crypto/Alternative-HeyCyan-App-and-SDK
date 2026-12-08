@@ -51,6 +51,7 @@ object ShortsVideoRenderer {
     private const val INPUT_TIMEOUT_US = 10_000L
     private const val MAX_SOURCE_FRAMES = 12
     private const val MAX_SUBTITLE_LINES = 2
+    private const val MAX_REJECTED_FRAMES = 3
 
     data class Rendered(
         val file: File,
@@ -135,6 +136,7 @@ object ShortsVideoRenderer {
         codec.start()
         try {
             var frameIndex = 0
+            var rejected = 0
             while (frameIndex < totalFrames) {
                 val atMs = frameIndex * 1000L / FPS
                 val sourceIndex = (atMs / holdMs).toInt().coerceIn(0, sources.size - 1)
@@ -145,7 +147,13 @@ object ShortsVideoRenderer {
                     lastKey = key
                 }
                 composed.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
-                feedFrame(codec, colorFormat, pixels, frameIndex * 1_000_000L / FPS)
+                if (feedFrame(codec, colorFormat, pixels, frameIndex * 1_000_000L / FPS)) {
+                    rejected = 0
+                } else {
+                    // An encoder that stops taking input would otherwise stall the whole clip.
+                    rejected++
+                    if (rejected >= MAX_REJECTED_FRAMES) error("The video encoder stopped accepting frames")
+                }
                 drainOutput()
                 frameIndex++
                 if (frameIndex % FPS == 0) onProgress?.invoke(frameIndex, totalFrames)
@@ -329,9 +337,9 @@ object ShortsVideoRenderer {
         }
     }
 
-    private fun feedFrame(codec: MediaCodec, colorFormat: Int, pixels: IntArray, presentationUs: Long) {
+    private fun feedFrame(codec: MediaCodec, colorFormat: Int, pixels: IntArray, presentationUs: Long): Boolean {
         var attempts = 0
-        while (attempts < 240) {
+        while (attempts < 60) {
             attempts++
             val index = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
             if (index < 0) continue
@@ -340,12 +348,12 @@ object ShortsVideoRenderer {
             if (image != null) {
                 runCatching { fillImage(image, pixels) }
                 codec.queueInputBuffer(index, 0, yuvSize(), presentationUs, 0)
-                return
+                return true
             }
             val buffer = codec.getInputBuffer(index)
             if (buffer == null) {
                 codec.queueInputBuffer(index, 0, 0, presentationUs, 0)
-                return
+                return true
             }
             val bytes = if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) {
                 yuv420Planar(pixels)
@@ -361,9 +369,10 @@ object ShortsVideoRenderer {
                 buffer.capacity()
             }
             codec.queueInputBuffer(index, 0, accepted, presentationUs, 0)
-            return
+            return true
         }
         Log.w(TAG, "Encoder did not accept a frame at ${presentationUs}us")
+        return false
     }
 
     private fun queueEndOfStream(codec: MediaCodec, presentationUs: Long) {
