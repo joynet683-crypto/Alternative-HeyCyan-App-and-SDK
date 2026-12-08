@@ -190,7 +190,7 @@
             android:text="🍳 오늘의 레시피" />
     </LinearLayout>
 
-    <!-- 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말) / 🎧 용어·팩트: 🎧 는 귓속말 모드에서만 보입니다. -->
+    <!-- 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이) / 🎧 용어·팩트: 🎧 는 귓속말 모드에서만, 📚 는 풀이 모드에서만 보입니다. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -215,6 +215,16 @@
             android:text="🎧 용어/팩트"
             android:visibility="gone" />
     </LinearLayout>
+
+    <!-- 📚 문제 풀이: 수학·영어 풀이 모드에서만 보이는 한 탭 버튼(2.5초 시선 고정과 같은 요청을 보냅니다). -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/gemini_live_study"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="📚 문제 풀이 · 2.5초 시선 고정"
+        android:visibility="gone" />
 
     <TextView
         android:layout_width="match_parent"

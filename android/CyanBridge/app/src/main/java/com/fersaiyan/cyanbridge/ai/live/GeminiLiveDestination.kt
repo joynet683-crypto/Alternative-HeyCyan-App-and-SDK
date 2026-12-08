@@ -136,6 +136,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var statusView: TextView
     private lateinit var modeButton: MaterialButton
     private lateinit var whisperButton: MaterialButton
+    private lateinit var studyButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
@@ -253,11 +254,13 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         findViewById<MaterialButton>(R.id.gemini_live_nav).setOnClickListener { askDestinationAndNavigate() }
         // 🍳 오늘의 레시피: 대화 중이면 바로 묻고, 아니면 Live를 시작하면서 첫 질문으로 보낸다.
         findViewById<MaterialButton>(R.id.gemini_live_recipe).setOnClickListener { askTodayRecipe() }
-        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말)와 🎧 용어/팩트 빠른 질문.
+        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이)와 🎧 용어/팩트·📚 문제 풀이 빠른 질문.
         modeButton = findViewById(R.id.gemini_live_mode)
         whisperButton = findViewById(R.id.gemini_live_whisper)
+        studyButton = findViewById(R.id.gemini_live_study)
         modeButton.setOnClickListener { chooseAssistantMode() }
         whisperButton.setOnClickListener { askWhisperTerm() }
+        studyButton.setOnClickListener { askStudySolution() }
         updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
@@ -341,12 +344,41 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             .show()
     }
 
-    /** Shows the mode on the button and reveals 🎧 only in the fact-check/whisper mode. */
+    /** Shows the mode on the button, and reveals 🎧 in the whisper mode and 📚 in the study mode. */
     private fun updateModeButtons() {
         if (!::modeButton.isInitialized) return
         val mode = AssistantSecretary.mode(this)
         modeButton.text = "📖 모드 · ${mode.shortLabel}"
         whisperButton.visibility = if (mode == AssistantMode.WHISPER_FACT_CHECK) View.VISIBLE else View.GONE
+        if (::studyButton.isInitialized) {
+            studyButton.visibility = if (mode == AssistantMode.STUDY_TUTOR) View.VISIBLE else View.GONE
+        }
+    }
+
+    /**
+     * 📚 문제 풀이: one tap sends the same `[GAZE_FIXED_STUDY]` request the 2.5 s gaze check sends, so a
+     * problem can also be solved on demand (or when the page is held only briefly).
+     */
+    private fun askStudySolution() {
+        val prompt = GazeFixText.REQUEST_STUDY
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            GazeFixStatus.triggered(status = GazeFixText.STATUS_STUDY)
+            statusView.text = GazeFixText.STATUS_STUDY
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = "📚 Live를 시작하고 문제를 풉니다"
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     /** 🎧 용어/팩트: one tap asks for the most recent unfamiliar term or claim, one whispered line. */
@@ -819,12 +851,14 @@ private class AndroidGeminiLiveSession(
 }
 
 /**
- * 🌿 시선 고정 감지 · 해설 요청 — the subtle chip shown for a few seconds when the client-side
- * detector sends `[GAZE_FIXED]` in 🌿 말없는 동행자 mode.
+ * 🌿 시선 고정 감지 · 해설 요청 / 📚 시선 고정 · 문제 풀이 요청 — the subtle chip shown for a few
+ * seconds when the client-side detector sends `[GAZE_FIXED]` (🌿 말없는 동행자) or
+ * `[GAZE_FIXED_STUDY]` (📚 수학·영어 문제 풀이).
  */
 @Composable
 private fun GazeFixStatusChip() {
     val triggeredAt by GazeFixStatus.lastTriggeredAtMs.collectAsState()
+    val statusText by GazeFixStatus.lastStatus.collectAsState()
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(triggeredAt) {
         if (triggeredAt <= 0L) return@LaunchedEffect
@@ -839,7 +873,7 @@ private fun GazeFixStatusChip() {
         modifier = Modifier.padding(horizontal = 12.dp),
     ) {
         Text(
-            text = GazeFixText.STATUS,
+            text = statusText,
             color = Color(0xFF7CFFB2),
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

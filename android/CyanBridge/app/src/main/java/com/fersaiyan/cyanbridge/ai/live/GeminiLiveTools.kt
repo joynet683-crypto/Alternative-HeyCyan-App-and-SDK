@@ -29,6 +29,14 @@ internal object GeminiLiveTools {
     const val SAVE_VOICE_BOOKMARK = "save_voice_bookmark"
     const val BOOKMARK_NOTE_ARG = "note"
 
+    /** 📚 수학·영어 문제 풀이 (#2004): the full solution of the problem the wearer looked at. */
+    const val SAVE_STUDY_SOLUTION = "save_study_solution"
+    const val STUDY_SUBJECT_ARG = "subject"
+    const val STUDY_PROBLEM_SUMMARY_ARG = "problem_summary"
+    const val STUDY_SOLUTION_STEPS_ARG = "solution_steps"
+    const val STUDY_KEY_TAKEAWAYS_ARG = "key_takeaways"
+    const val STUDY_ANSWER_ARG = "answer"
+
     /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
     const val START_INTERPRETER = "start_interpreter_mode"
     const val STOP_INTERPRETER = "stop_interpreter_mode"
@@ -60,6 +68,7 @@ internal object GeminiLiveTools {
         SAVE_ITEM_LOCATION,
         FIND_ITEM_LOCATION,
         SAVE_VOICE_BOOKMARK,
+        SAVE_STUDY_SOLUTION,
     )
 
     /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
@@ -223,6 +232,74 @@ internal object GeminiLiveTools {
                         ),
                 ),
         )
+        if (SAVE_STUDY_SOLUTION in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_STUDY_SOLUTION)
+                .put(
+                    "description",
+                    "Save the full solution of the math or English problem the wearer just looked at: the app already " +
+                        "stored the problem's camera snapshot and appends this solution under a new timestamp heading in " +
+                        "Documents/W630_Memos/StudyNotes/<subject>/<YYYY-MM-DD>.md. Call it as soon as you have read and " +
+                        "solved the problem, after a [GAZE_FIXED_STUDY] signal or when the user asks to solve what is in " +
+                        "view. Never call it when no problem is readable. Then say \"풀이를 과목별 날짜 노트에 저장했습니다.\"",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    STUDY_SUBJECT_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "The subject of the problem: 수학 (math) or 영어 (English).")
+                                        .put("enum", JSONArray().put("수학").put("영어")),
+                                )
+                                .put(
+                                    STUDY_PROBLEM_SUMMARY_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "One or two Korean sentences: the given conditions and what is asked (수학), or the " +
+                                            "question type and the gist of the passage (영어).",
+                                    ),
+                                )
+                                .put(
+                                    STUDY_SOLUTION_STEPS_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "The numbered step-by-step solution in Korean. 수학: 1. 적용 개념/공식 → 2. 조건 대입 및 식 변형 " +
+                                            "→ 3. 계산 과정 → 4. 정답 및 검산 포인트. 영어: 1. 핵심 문장 구문 분석 → 2. 정답 단서 및 해석 " +
+                                            "→ 3. 선택지 검토 및 오답 소거 이유. Use line breaks between steps.",
+                                    ),
+                                )
+                                .put(
+                                    STUDY_KEY_TAKEAWAYS_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "Korean takeaways, one per line: 자주 틀리는 함정, 핵심 공식·구문, 유사 유형 체크포인트 " +
+                                            "(수학) or 핵심 어휘·숙어, 구문 포인트, 오답 함정 (영어).",
+                                    ),
+                                )
+                                .put(
+                                    STUDY_ANSWER_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "The concise final answer in Korean (정답, 보기 번호, or the completed translation). Optional.",
+                                    ),
+                                ),
+                        )
+                        .put(
+                            "required",
+                            JSONArray()
+                                .put(STUDY_SUBJECT_ARG)
+                                .put(STUDY_PROBLEM_SUMMARY_ARG)
+                                .put(STUDY_SOLUTION_STEPS_ARG)
+                                .put(STUDY_KEY_TAKEAWAYS_ARG),
+                        ),
+                ),
+        )
         if (TRIGGER_SHORTS in names) functions.put(
             JSONObject()
                 .put("name", TRIGGER_SHORTS)
@@ -309,8 +386,9 @@ internal object GeminiLiveTools {
                 .put(
                     "description",
                     "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, " +
-                        "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, or back to " +
-                        "기본 모드. Then say the one-sentence confirmation the prompt asks for.",
+                        "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, " +
+                        "문제 풀이 / 수학·영어 풀이 모드, or back to 기본 모드. Then say the one-sentence " +
+                        "confirmation the prompt asks for.",
                 )
                 .put(
                     "parameters",
@@ -325,12 +403,14 @@ internal object GeminiLiveTools {
                                     .put(
                                         "description",
                                         "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기), CHOSEO (📖 초서 & 사색 짝꿍), " +
-                                            "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말).",
+                                            "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말), " +
+                                            "STUDY_TUTOR (📚 수학·영어 풀이).",
                                     )
                                     .put(
                                         "enum",
                                         JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")
-                                            .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK"),
+                                            .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK")
+                                            .put("STUDY_TUTOR"),
                                     ),
                             ),
                         )

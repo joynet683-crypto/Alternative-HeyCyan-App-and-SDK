@@ -9,8 +9,9 @@ import com.fersaiyan.cyanbridge.shared.prefs.set
  * The operating modes of AI 비서관 모드. [id] is what is stored and what the `set_assistant_mode`
  * tool receives; [label] is the full name the user sees, [shortLabel] the chip/button name.
  *
- * 세 가지 기본 모드(기본·점검·침묵)에 더해, 2026-12-08 요청(#1858·#1894)으로 네 가지 특화 모드가
- * 붙었습니다: 📖 초서 & 사색 짝꿍, 🌿 말없는 동행자(시선 고정 해설), 🎧 팩트체크·용어 귓속말.
+ * 세 가지 기본 모드(기본·점검·침묵)에 더해, 2026-12-08 요청(#1858·#1894·#2004)으로 다섯 가지 특화 모드가
+ * 붙었습니다: 📖 초서 & 사색 짝꿍, 🌿 말없는 동행자(시선 고정 해설), 🎧 팩트체크·용어 귓속말,
+ * 🧷 분실물 위치(도구로 동작)와 📚 수학·영어 문제 풀이(2.5초 시선 고정).
  */
 enum class AssistantMode(
     val id: String,
@@ -64,6 +65,13 @@ enum class AssistantMode(
         help = "회의·강의에서 낯선 용어와 확인이 필요한 주장만 25~40자 한 줄로 속삭입니다.",
         currentModeLine = "현재 모드: 🎧 팩트체크·용어 귓속말. 평범한 대화에는 완전히 침묵하고, 낯선 용어·숫자·주장에만 한 줄로 속삭입니다.",
     ),
+    STUDY_TUTOR(
+        id = "STUDY_TUTOR",
+        label = "📚 수학·영어 풀이",
+        shortLabel = "📚 풀이",
+        help = "수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성으로 요약하고 과목별 날짜 노트에 저장합니다.",
+        currentModeLine = "현재 모드: 📚 수학·영어 문제 풀이. [GAZE_FIXED_STUDY] 신호나 2.5초 이상 시선 고정 전에는 먼저 풀이하지 않고, 풀이가 끝나면 반드시 save_study_solution으로 저장합니다.",
+    ),
     ;
 
     companion object {
@@ -85,6 +93,15 @@ enum class AssistantMode(
             "WHISPER_MODE" to WHISPER_FACT_CHECK,
             "귓속말" to WHISPER_FACT_CHECK,
             "팩트체크" to WHISPER_FACT_CHECK,
+            "STUDY" to STUDY_TUTOR,
+            "TUTOR" to STUDY_TUTOR,
+            "STUDY_MODE" to STUDY_TUTOR,
+            "STUDY_TUTOR_MODE" to STUDY_TUTOR,
+            "MATH" to STUDY_TUTOR,
+            "문제 풀이" to STUDY_TUTOR,
+            "문제 풀이 모드" to STUDY_TUTOR,
+            "수학" to STUDY_TUTOR,
+            "영어" to STUDY_TUTOR,
         )
 
         /** A stored or tool-supplied id; anything unknown is the default mode. */
@@ -136,7 +153,8 @@ object AssistantPrompt {
         "[앱 연결 규칙]\n" +
         "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 " +
         "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, " +
-        "SILENT_COMPANION=🌿 말없는 동행자, WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말). 도구가 성공하면 " +
+        "SILENT_COMPANION=🌿 말없는 동행자, WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, " +
+        "STUDY_TUTOR=📚 수학·영어 풀이). 도구가 성공하면 " +
         "위의 한 문장만 말하십시오.\n" +
         "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
@@ -148,7 +166,7 @@ object AssistantPrompt {
         "[앱 연결 규칙]\n" +
             "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 (mode: DEFAULT=기본, INSPECTION=점검, " +
             "PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, SILENT_COMPANION=🌿 말없는 동행자, " +
-            "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말). 도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
+            "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, STUDY_TUTOR=📚 수학·영어 풀이). 도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
             "말하십시오.\n" +
             "- 사용자가 \"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 자리에서 즉시 " +
             "save_voice_bookmark를 호출하고, \"방금 30초 기록과 스냅샷을 북마크에 저장했습니다.\"라고 한 문장만 " +
@@ -158,11 +176,13 @@ object AssistantPrompt {
     /** The whole instruction for [mode], ending with the mode the app currently holds. */
     fun build(mode: AssistantMode): String = buildString {
         when (mode) {
-            // 📖 초서 & 사색 짝꿍 / 🌿 말없는 동행자 / 🎧 팩트체크·용어 귓속말: the user's own prompt
-            // text for the mode replaces the secretary prompt instead of being appended to it.
+            // 📖 초서 & 사색 짝꿍 / 🌿 말없는 동행자 / 🎧 팩트체크·용어 귓속말 / 📚 수학·영어 풀이:
+            // the user's own prompt text for the mode replaces the secretary prompt instead of being
+            // appended to it.
             AssistantMode.CHOSEO -> append(SpecializedModePrompts.CHOSEO)
             AssistantMode.SILENT_COMPANION -> append(SpecializedModePrompts.SILENT_COMPANION)
             AssistantMode.WHISPER_FACT_CHECK -> append(SpecializedModePrompts.WHISPER_FACT_CHECK)
+            AssistantMode.STUDY_TUTOR -> append(SpecializedModePrompts.STUDY_TUTOR)
             else -> {
                 append(SYSTEM_PROMPT)
                 append('\n')

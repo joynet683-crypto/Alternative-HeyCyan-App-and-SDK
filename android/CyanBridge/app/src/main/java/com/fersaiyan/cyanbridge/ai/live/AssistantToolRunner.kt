@@ -17,6 +17,7 @@ import org.json.JSONObject
  * - `save_memory_log` → [MemoryLogWriter] (`Documents/W630_Memos`)
  * - `trigger_shorts_pipeline` → [ShortsPipeline] (`Movies/W630_Shorts` MP4 + `Documents/W630_Shorts` `.srt`/`.md`)
  * - `save_item_location` / `find_item_location` → [ItemLocationStore] (`Documents/W630_Memos/ItemLocations`)
+ * - `save_study_solution` → [StudySolutionSaver] (`Documents/W630_Memos/StudyNotes/<수학|영어>/<날짜>.md`)
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once, and [onModeSwitched]
  *   carries the new mode's rules into the running session)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
@@ -63,6 +64,10 @@ class AssistantToolRunner(
             }
             GeminiLiveTools.SAVE_VOICE_BOOKMARK -> {
                 scope.launch { respond(saveVoiceBookmark(args)) }
+                return true
+            }
+            GeminiLiveTools.SAVE_STUDY_SOLUTION -> {
+                scope.launch { respond(saveStudySolution(args)) }
                 return true
             }
             GeminiLiveTools.SET_ASSISTANT_MODE -> {
@@ -209,8 +214,49 @@ class AssistantToolRunner(
         }
     }
 
-    /** Applies the mode at once; the spoken confirmation is Gemini's own one-line reply. */
-    private fun switchMode(args: JSONObject): JSONObject {
+    /**
+     * 📚 수학·영어 문제 풀이: the problem's solution goes into the subject's day note, and the tool
+     * response carries the real path so Gemini can say the note was saved.
+     */
+    private suspend fun saveStudySolution(args: JSONObject): JSONObject {
+        val summary = args.optString(GeminiLiveTools.STUDY_PROBLEM_SUMMARY_ARG).trim()
+        val steps = args.optString(GeminiLiveTools.STUDY_SOLUTION_STEPS_ARG).trim()
+        val takeaways = args.optString(GeminiLiveTools.STUDY_KEY_TAKEAWAYS_ARG).trim()
+        val answer = args.optString(GeminiLiveTools.STUDY_ANSWER_ARG).trim()
+        if (summary.isBlank() || steps.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "문제 요약과 풀이 단계가 비어 있습니다. 저장하지 말고 \"화면이 흐리거나 문제가 보이지 않습니다. " +
+                    "조금 더 가까이 비춰주세요.\"라고 짧게 안내하십시오.")
+        }
+        AssistantFeedback.working(appContext)
+        return runCatching {
+            val saved = StudySolutionSaver(appContext).save(
+                subject = args.optString(GeminiLiveTools.STUDY_SUBJECT_ARG),
+                problemSummary = summary,
+                solutionSteps = steps,
+                keyTakeaways = takeaways,
+                answer = answer,
+            )
+            AssistantFeedback.memoStored(appContext)
+            JSONObject()
+                .put("ok", true)
+                .put("result", "saved")
+                .put("path", saved.markdownPath)
+                .put("subject", saved.subject)
+                .put("date", saved.date)
+                .put("image_attached", saved.imageName != null)
+                .put("message", "풀이를 과목별 날짜 노트에 저장했습니다. 사용자에게 같은 말을 한 문장만 하십시오.")
+        }.getOrElse { error ->
+            Log.w(TAG, "save_study_solution failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("ok", false)
+                .put("result", "error")
+                .put("message", "풀이를 저장하지 못했습니다. 저장 폴더 권한을 확인하라고 한 문장으로 알리고 대화를 계속하십시오.")
+        }
+    }
+
+    /** Applies the mode at once; the spoken confirmation is Gemini's own one-line reply. */    private fun switchMode(args: JSONObject): JSONObject {
         val mode = AssistantMode.fromId(args.optString(GeminiLiveTools.ASSISTANT_MODE_ARG))
         AssistantSecretary.setMode(appContext, mode)
         AssistantSecretary.setEnabled(appContext, true)

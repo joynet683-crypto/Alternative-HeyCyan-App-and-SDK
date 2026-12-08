@@ -36,6 +36,12 @@ object GeminiLiveFrameGate {
     /** 🎧 팩트체크·용어 귓속말: a meeting/lecture slide or face changes slowly; 5 s is enough. */
     const val WHISPER_IDLE_INTERVAL_MS = 5_000L
 
+    /**
+     * 📚 수학·영어 문제 풀이: the page is held still while the 2.5 s gaze check runs, so 2 s keeps a
+     * sharp, current frame of the problem in the session at all times.
+     */
+    const val STUDY_IDLE_INTERVAL_MS = 2_000L
+
     /** The automatic cadence for [mode]. */
     fun intervals(mode: AssistantMode): Intervals = when (mode) {
         AssistantMode.DEFAULT -> Intervals(DEFAULT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
@@ -44,6 +50,7 @@ object GeminiLiveFrameGate {
         AssistantMode.CHOSEO -> Intervals(CHOSEO_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.SILENT_COMPANION -> Intervals(COMPANION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.WHISPER_FACT_CHECK -> Intervals(WHISPER_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.STUDY_TUTOR -> Intervals(STUDY_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
 
     fun intervalMs(mode: AssistantMode, userSpeaking: Boolean): Long =

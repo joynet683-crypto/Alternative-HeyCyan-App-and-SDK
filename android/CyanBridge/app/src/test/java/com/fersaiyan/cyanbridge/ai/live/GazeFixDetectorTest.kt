@@ -99,4 +99,77 @@ class GazeFixDetectorTest {
         detector.reset()
         assertTrue(detector.armed)
     }
+
+    // ── 📚 수학·영어 문제 풀이 (#2004): the same detector at a 2.5 s hold ─────────────────────
+
+    @Test
+    fun `study mode triggers after two and a half seconds`() {
+        val detector = GazeFixDetector(holdMs = GazeFixDetector.STUDY_HOLD_MS)
+        var now = 1_000L
+        detector.onFrame(flat(120), now)
+
+        val events = mutableListOf<GazeFixDetector.Event>()
+        // 500 ms apart: the stillness clock starts at t=1500, so 2.5 s is reached at t=4000.
+        repeat(6) {
+            now += 500L
+            events += detector.onFrame(flat(120), now)
+        }
+        assertEquals(GazeFixDetector.Event.NONE, events.first())
+        assertEquals(1, events.count { it == GazeFixDetector.Event.GAZE_FIXED })
+        assertFalse(detector.armed)
+    }
+
+    @Test
+    fun `the default narrator hold does not fire at two and a half seconds`() {
+        val detector = GazeFixDetector()
+        var now = 1_000L
+        detector.onFrame(flat(120), now)
+
+        val events = mutableListOf<GazeFixDetector.Event>()
+        repeat(5) {
+            now += 500L
+            events += detector.onFrame(flat(120), now)
+        }
+        // 2.0 s of stillness: not yet the narrator's 3 s hold.
+        assertEquals(0, events.count { it == GazeFixDetector.Event.GAZE_FIXED })
+        now += 500L
+        assertEquals(GazeFixDetector.Event.NONE, detector.onFrame(flat(120), now))
+        now += 500L
+        assertEquals(GazeFixDetector.Event.GAZE_FIXED, detector.onFrame(flat(120), now))
+    }
+
+    @Test
+    fun `each mode asks for its own hold`() {
+        assertEquals(2_500L, GazeFixDetector.holdMsFor(AssistantMode.STUDY_TUTOR))
+        assertEquals(3_000L, GazeFixDetector.holdMsFor(AssistantMode.SILENT_COMPANION))
+        assertEquals(3_000L, GazeFixDetector.holdMsFor(AssistantMode.DEFAULT))
+    }
+
+    @Test
+    fun `switching to the study hold mid-stream restarts the hold`() {
+        val detector = GazeFixDetector()
+        var now = 1_000L
+        detector.onFrame(flat(120), now)
+        // 1.5 s of stillness at the 3 s hold: nothing fires yet.
+        repeat(3) {
+            now += 500L
+            assertEquals(GazeFixDetector.Event.NONE, detector.onFrame(flat(120), now))
+        }
+
+        detector.holdMs = GazeFixDetector.holdMsFor(AssistantMode.STUDY_TUTOR)
+        var event = GazeFixDetector.Event.NONE
+        repeat(6) {
+            now += 500L
+            event = detector.onFrame(flat(120), now)
+        }
+        assertEquals(GazeFixDetector.Event.GAZE_FIXED, event)
+    }
+
+    @Test
+    fun `the study request names the signal and the save tool`() {
+        assertTrue(GazeFixText.REQUEST_STUDY.startsWith("[GAZE_FIXED_STUDY]"))
+        assertTrue(GazeFixText.REQUEST_STUDY.contains("2.5초"))
+        assertTrue(GazeFixText.REQUEST_STUDY.contains("save_study_solution"))
+        assertEquals("📚 시선 고정 · 문제 풀이 요청", GazeFixText.STATUS_STUDY)
+    }
 }

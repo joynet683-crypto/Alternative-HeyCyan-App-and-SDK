@@ -106,6 +106,72 @@ class W630DocumentStore(context: Context) {
     }
 
     /**
+     * Writes [bytes] over a file of the same name inside [folder], which may be a sub-folder such as
+     * `W630_Memos/StudyNotes/수학`. Used by notes that accumulate sections (📚 문제 풀이): the file is
+     * rewritten instead of MediaStore adding "… (1).md" each time.
+     */
+    fun replaceIn(
+        folder: String,
+        displayName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        baseDir: String = Environment.DIRECTORY_DOCUMENTS,
+    ): String {
+        val existing = findRowAt(baseDir, folder, displayName)
+        if (existing != null) {
+            val written = runCatching {
+                appContext.contentResolver.openOutputStream(existing, "wt")?.use { it.write(bytes) } != null
+            }.getOrDefault(false)
+            if (written) return "$baseDir/$folder/$displayName"
+        }
+        val fallback = File(appFolder(folder), displayName)
+        if (fallback.isFile) {
+            val written = runCatching { fallback.writeBytes(bytes) }.isSuccess
+            if (written) return fallback.absolutePath
+        }
+        return write(folder, displayName, mimeType, bytes, baseDir)
+    }
+
+    /** The text of [displayName] inside [folder] (a sub-folder is allowed), or null when it is absent. */
+    fun readTextIn(
+        folder: String,
+        displayName: String,
+        baseDir: String = Environment.DIRECTORY_DOCUMENTS,
+    ): String? {
+        findRowAt(baseDir, folder, displayName)?.let { uri ->
+            val text = runCatching {
+                appContext.contentResolver.openInputStream(uri)?.use { it.readCapped(MAX_TEXT_BYTES) }
+                    ?.toString(Charsets.UTF_8)
+            }.getOrNull()
+            if (text != null) return text.removePrefix("\uFEFF")
+        }
+        val file = File(appFolder(folder), displayName)
+        if (!file.isFile) return null
+        return runCatching { file.readText(Charsets.UTF_8).removePrefix("\uFEFF") }.getOrNull()
+    }
+
+    /** The MediaStore row of [displayName] in the exact [baseDir]/[folder] path, if it exists. */
+    private fun findRowAt(baseDir: String, folder: String, displayName: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+        return runCatching {
+            appContext.contentResolver.query(
+                files,
+                arrayOf(MediaStore.MediaColumns._ID),
+                selection,
+                arrayOf("$baseDir/$folder/", displayName),
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) ContentUris.withAppendedId(files, cursor.getLong(0)) else null
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "MediaStore lookup failed for $folder/$displayName: ${error.javaClass.simpleName}")
+        }.getOrNull()
+    }
+
+    /**
      * Writes [bytes] over a file of the same name instead of adding a second copy: MediaStore would
      * otherwise store "… (1).md". Used by the interpreter record, which is first written with the raw
      * transcript and then again once Gemini's summary is ready (and again on 📝 요약 저장).

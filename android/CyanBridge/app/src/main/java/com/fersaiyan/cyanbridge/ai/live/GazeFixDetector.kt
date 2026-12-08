@@ -18,6 +18,17 @@ object GazeFixText {
 
     /** The Live screen's subtle indicator while the request goes out. */
     const val STATUS = "🌿 시선 고정 감지 · 해설 요청"
+
+    /**
+     * 📚 수학·영어 문제 풀이 (#2004): the same client-side stillness check, at 2.5 s, asking for the
+     * problem to be read from the newest high-resolution frame and saved with `save_study_solution`.
+     */
+    const val REQUEST_STUDY =
+        "[GAZE_FIXED_STUDY] 사용자가 수학 또는 영어 문제를 2.5초 이상 응시하고 있습니다. " +
+            "최신 고선명 카메라 프레임에서 문제를 판독해 음성 요약과 save_study_solution 저장을 수행하세요."
+
+    /** The Live screen's chip while 📚 문제 풀이 reads the page. */
+    const val STATUS_STUDY = "📚 시선 고정 · 문제 풀이 요청"
 }
 
 /** How long the Live screen keeps 🌿 시선 고정 감지 · 해설 요청 on screen after a trigger. */
@@ -27,7 +38,12 @@ object GazeFixStatus {
     private val _lastTriggeredAtMs = MutableStateFlow(0L)
     val lastTriggeredAtMs: StateFlow<Long> = _lastTriggeredAtMs.asStateFlow()
 
-    fun triggered(atMs: Long = System.currentTimeMillis()) {
+    /** The line the chip shows: the narrator's, or 📚 문제 풀이's when that mode triggered. */
+    private val _lastStatus = MutableStateFlow(GazeFixText.STATUS)
+    val lastStatus: StateFlow<String> = _lastStatus.asStateFlow()
+
+    fun triggered(atMs: Long = System.currentTimeMillis(), status: String = GazeFixText.STATUS) {
+        _lastStatus.value = status
         _lastTriggeredAtMs.value = atMs
     }
 }
@@ -99,11 +115,23 @@ object GazeFixFrame {
 class GazeFixDetector(
     private val stillThreshold: Int = DEFAULT_STILL_THRESHOLD,
     private val moveThreshold: Int = DEFAULT_MOVE_THRESHOLD,
-    private val holdMs: Long = HOLD_MS,
+    holdMs: Long = HOLD_MS,
     private val releaseMs: Long = RELEASE_MS,
     private val maxGapMs: Long = MAX_GAP_MS,
 ) {
     enum class Event { NONE, GAZE_FIXED, REARMED }
+
+    /**
+     * How long the view must be held before the event fires: [HOLD_MS] (3 s) for 🌿 말없는 동행자,
+     * [STUDY_HOLD_MS] (2.5 s) for 📚 문제 풀이. Changing it mid-session restarts the hold.
+     */
+    var holdMs: Long = holdMs
+        set(value) {
+            if (field == value) return
+            field = value
+            stillSinceMs = 0L
+            stillDurationMs = 0L
+        }
 
     private var previous: ByteArray? = null
     private var lastFrameMs = 0L
@@ -206,6 +234,13 @@ class GazeFixDetector(
 
         /** A held gaze has to last this long before the mode speaks. */
         const val HOLD_MS = 3_000L
+
+        /** 📚 수학·영어 문제 풀이: a problem is held briefly while the page is framed, so 2.5 s. */
+        const val STUDY_HOLD_MS = 2_500L
+
+        /** The hold the selected mode needs before its signal goes out. */
+        fun holdMsFor(mode: AssistantMode): Long =
+            if (mode == AssistantMode.STUDY_TUTOR) STUDY_HOLD_MS else HOLD_MS
 
         /** Movement must last this long before a new stop can trigger again. */
         const val RELEASE_MS = 1_000L

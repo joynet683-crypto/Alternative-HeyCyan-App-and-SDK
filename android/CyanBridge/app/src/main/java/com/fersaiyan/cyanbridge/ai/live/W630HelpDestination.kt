@@ -51,7 +51,7 @@ class W630HelpDestination : NavScreen() {
                     ) { Text("Live 시작") }
                 }
 
-                PluginSettingsSectionTitle("1. AI 비서관 모드 6가지")
+                PluginSettingsSectionTitle("1. AI 비서관 모드 7가지")
                 PluginSettingsCard {
                     HelpRow("기본", "묻는 말에만 2문장으로 답합니다. 프레임 자동 " + cadence(AssistantMode.DEFAULT))
                     Spacer(Modifier.height(8.dp))
@@ -64,6 +64,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("🌿 동행자", "걷는 동안 침묵, 3초 이상 멈춰 바라보면 한 번만 해설합니다. 프레임 자동 " + cadence(AssistantMode.SILENT_COMPANION))
                     Spacer(Modifier.height(8.dp))
                     HelpRow("🎧 귓속말", "회의·강의에서 낯선 용어·숫자·주장만 25~40자 한 줄로 속삭입니다. 프레임 자동 " + cadence(AssistantMode.WHISPER_FACT_CHECK))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("📚 풀이", "수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성 요약하고 과목별 날짜 노트에 저장합니다. 프레임 자동 " + cadence(AssistantMode.STUDY_TUTOR))
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "모드는 설정 → Gemini 직접 연결의 칩이나 Live 화면의 '📖 모드' 버튼에서 바꿉니다. " +
@@ -114,6 +116,25 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
+                PluginSettingsSectionTitle("1-2. 📚 수학·영어 문제 풀이")
+                PluginSettingsCard {
+                    Text(
+                        "문제집이나 시험지를 비추고 2.5초 이상 그대로 바라보면, 앱이 64×64 흑백 프레임 차이로 " +
+                            "'지금 문제를 응시 중'을 스스로 판단해 [GAZE_FIXED_STUDY] 신호를 보냅니다. 그러면 Gemini가 " +
+                            "최신 고선명 카메라 프레임에서 문제를 읽고, 핵심 풀이 방향·정답·저장 여부만 2~3문장" +
+                            "(약 60~80자)으로 짧게 말한 뒤 전체 풀이를 문서로 저장합니다.\n" +
+                            "· 저장 위치: Documents/W630_Memos/StudyNotes/수학/<날짜>.md · Documents/W630_Memos/StudyNotes/영어/<날짜>.md\n" +
+                            "· 같은 날 같은 과목의 문제는 한 파일에 [시각] 제목으로 차곡차곡 쌓이고, 각 문제의 시야 스냅샷" +
+                            "(study_<날짜_시각>.jpg)이 함께 저장됩니다(옵시디언에서 바로 보입니다).\n" +
+                            "· 글씨가 흐리면 저장하지 않고 \"화면이 흐리거나 문제가 보이지 않습니다. 조금 더 가까이 비춰주세요.\"라고만 안내합니다.\n" +
+                            "· 풀이 직후 \"2단계 다시 설명해 줘\", \"3번이 왜 틀렸어?\"라고 물으면 직전 문제 맥락으로 짧게 답합니다.\n" +
+                            "· 2.5초를 채우기 어려울 때는 Live 화면의 '📚 문제 풀이 · 2.5초 시선 고정' 버튼을 한 번 누르면 같은 요청이 나갑니다. " +
+                            "메모 타일(설정 → 저장소)에서 StudyNotes 폴더의 노트를 바로 열어 볼 수 있습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 PluginSettingsSectionTitle("2. 음성 명령어")
                 PluginSettingsCard {
                     HelpRow("\"점검 모드\"", "현장 관찰 모드로 바꿉니다")
@@ -123,6 +144,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("\"말없는 동행자\"", "🌿 산책·탐방 해설사 모드로 바꿉니다(멈출 때만 말함)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"팩트체크 모드\"", "🎧 용어·팩트 귓속말 모드로 바꿉니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"문제 풀이 모드\"", "📚 수학·영어 풀이 모드로 바꿉니다(2.5초 시선 고정으로 풀이)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"내 열쇠 어디 뒀지?\"", "기록해 둔 가장 최근 자리를 경과 시간과 함께 알려 줍니다")
                     Spacer(Modifier.height(6.dp))
@@ -243,7 +266,7 @@ class W630HelpDestination : NavScreen() {
 
                 PluginSettingsSectionTitle("5. 저장 폴더 4개")
                 PluginSettingsCard {
-                    HelpRow("메모", "Documents/W630_Memos — .md 요약 + .jpg 시야 사진")
+                    HelpRow("메모", "Documents/W630_Memos — .md 요약 + .jpg 시야 사진 (StudyNotes 과목별 날짜 노트 포함)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("사진", "Pictures/W630_Photos — Live 화면에서 저장한 사진")
                     Spacer(Modifier.height(6.dp))

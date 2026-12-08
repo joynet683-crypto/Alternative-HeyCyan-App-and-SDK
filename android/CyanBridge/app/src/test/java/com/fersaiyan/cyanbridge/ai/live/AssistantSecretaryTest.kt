@@ -5,7 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+/** The assistant's modes, prompts and frame cadence; Robolectric supplies org.json for the tool schema. */
+@RunWith(RobolectricTestRunner::class)
 class AssistantSecretaryTest {
     @Test
     fun `prompt keeps the user's brevity rule and all three modes`() {
@@ -72,6 +76,48 @@ class AssistantSecretaryTest {
         assertEquals(AssistantMode.SILENT_COMPANION, AssistantMode.fromId("🌿 말없는 동행자"))
         assertEquals(AssistantMode.WHISPER_FACT_CHECK, AssistantMode.fromId("whisper_fact_check"))
         assertEquals(AssistantMode.WHISPER_FACT_CHECK, AssistantMode.fromId("귓속말"))
+        assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("study_tutor"))
+        assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("📚 수학·영어 풀이"))
+        assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("문제 풀이"))
+        assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("TUTOR"))
+    }
+
+    @Test
+    fun `the study mode carries the user's own prompt and the save tool`() {
+        val prompt = AssistantPrompt.build(AssistantMode.STUDY_TUTOR)
+
+        assertTrue(prompt.startsWith("당신은 스마트 글래스 카메라와 연동된 '2.5초 시선 고정 기반 수학·영어 문제 풀이 비서관'입니다."))
+        assertTrue(prompt.contains("[GAZE_FIXED_STUDY]"))
+        assertTrue(prompt.contains("2~3문장(약 60~80자 이내)"))
+        assertTrue(prompt.contains("풀이를 과목별 날짜 노트에 저장했습니다."))
+        assertTrue(prompt.contains("`subject: \"수학\"`"))
+        assertTrue(prompt.contains("`subject: \"영어\"`"))
+        assertTrue(prompt.contains("`save_study_solution` 함수를 호출"))
+        // The standard footer keeps mode switching and the voice bookmark working in this mode too.
+        assertTrue(prompt.contains("[앱 연결 규칙]"))
+        assertTrue(prompt.contains("STUDY_TUTOR=📚 수학·영어 풀이"))
+        assertTrue(prompt.contains("save_voice_bookmark"))
+        assertTrue(prompt.endsWith(AssistantMode.STUDY_TUTOR.currentModeLine))
+    }
+
+    @Test
+    fun `the study tool is declared with its subject enum and required fields`() {
+        val declarations = GeminiLiveTools.declarations(listOf(GeminiLiveTools.SAVE_STUDY_SOLUTION))
+        assertTrue(declarations != null)
+        val functions = declarations!!.getJSONObject(0).getJSONArray("functionDeclarations")
+        assertEquals(1, functions.length())
+        val function = functions.getJSONObject(0)
+        assertEquals("save_study_solution", function.getString("name"))
+        val parameters = function.getJSONObject("parameters")
+        val required = parameters.getJSONArray("required")
+        val requiredNames = (0 until required.length()).map { required.getString(it) }
+        assertEquals(listOf("subject", "problem_summary", "solution_steps", "key_takeaways"), requiredNames)
+        val properties = parameters.getJSONObject("properties")
+        val subjects = properties.getJSONObject("subject").getJSONArray("enum")
+        assertEquals("수학", subjects.getString(0))
+        assertEquals("영어", subjects.getString(1))
+        assertEquals("STRING", properties.getJSONObject("answer").getString("type"))
+        assertTrue(GeminiLiveTools.ASSISTANT_TOOLS.contains(GeminiLiveTools.SAVE_STUDY_SOLUTION))
     }
 
     @Test
@@ -82,6 +128,9 @@ class AssistantSecretaryTest {
         assertEquals(4_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.CHOSEO, userSpeaking = false))
         assertEquals(3_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.SILENT_COMPANION, userSpeaking = false))
         assertEquals(5_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.WHISPER_FACT_CHECK, userSpeaking = false))
+        // 📚 문제 풀이 keeps a sharp frame every two seconds while the page is held.
+        assertEquals(2_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.STUDY_TUTOR, userSpeaking = false))
+        assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.STUDY_TUTOR, userSpeaking = true))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = true))
         assertTrue(
             GeminiLiveFrameGate.isDue(

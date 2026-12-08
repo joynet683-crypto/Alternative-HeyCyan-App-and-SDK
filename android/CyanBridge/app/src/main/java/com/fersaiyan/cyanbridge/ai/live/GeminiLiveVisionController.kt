@@ -68,10 +68,11 @@ class GeminiLiveVisionController(
     private var lastGatedFrameMs = 0L
 
     /**
-     * 🌿 말없는 동행자's client-side `[GAZE_FIXED]` detector (#1858). Every frame this session receives
-     * (phone camera JPEGs, glasses video frames, per-turn stills) is downscaled to 64×64 greyscale and
-     * compared; a 3-second hold sends one narration request. The work is throttled and decoded off the
-     * main thread, so the Live audio path never waits for it.
+     * 🌿 말없는 동행자 / 📚 문제 풀이's client-side gaze detector (#1858, #2004). Every frame this
+     * session receives (phone camera JPEGs, glasses video frames, per-turn stills) is downscaled to
+     * 64×64 greyscale and compared; a held view (3 s of narration, 2.5 s of problem solving) sends one
+     * request. The work is throttled and decoded off the main thread, so the Live audio path never
+     * waits for it.
      */
     private val gazeFixDetector = GazeFixDetector()
     private val gazeFrameBusy = AtomicBoolean(false)
@@ -360,8 +361,11 @@ class GeminiLiveVisionController(
 
     // ── 🌿 시선 고정 ([GAZE_FIXED]) ────────────────────────────────────────────────────────
 
-    private fun gazeFixModeActive(): Boolean =
-        AssistantSecretary.isEnabled(appContext) && AssistantSecretary.mode(appContext) == AssistantMode.SILENT_COMPANION
+    private fun gazeFixModeActive(): Boolean {
+        if (!AssistantSecretary.isEnabled(appContext)) return false
+        val mode = AssistantSecretary.mode(appContext)
+        return mode == AssistantMode.SILENT_COMPANION || mode == AssistantMode.STUDY_TUTOR
+    }
 
     /** A phone-camera JPEG for the stillness detector, at most every [GAZE_FEED_INTERVAL_MS]. */
     private fun feedGazeFixJpeg(jpeg: ByteArray, atMs: Long) {
@@ -400,9 +404,10 @@ class GeminiLiveVisionController(
     }
 
     /**
-     * Main thread: one detector step. When the wearer has held the view for 3 seconds the mode sends
-     * exactly one `[GAZE_FIXED]` clientContent turn — unless the user is talking, Gemini is mid-answer,
-     * or the interpreter is on, in which case the detector re-arms and tries again on the next stop.
+     * Main thread: one detector step. When the wearer has held the view for the mode's hold (3 s in
+     * 🌿 말없는 동행자, 2.5 s in 📚 문제 풀이) the mode sends exactly one request turn — unless the user
+     * is talking, Gemini is mid-answer, or the interpreter is on, in which case the detector re-arms
+     * and tries again on the next stop.
      */
     private fun onGazeFixFrame(luma: ByteArray?) {
         if (!active) return
@@ -410,16 +415,33 @@ class GeminiLiveVisionController(
             gazeFixDetector.reset()
             return
         }
+        val mode = AssistantSecretary.mode(appContext)
+        gazeFixDetector.holdMs = GazeFixDetector.holdMsFor(mode)
         val event = gazeFixDetector.onFrame(luma, System.currentTimeMillis())
         if (event != GazeFixDetector.Event.GAZE_FIXED) return
         if (userSpeaking || client.isModelSpeaking() || InterpreterMode.isActive() || !client.contextFrameAllowed()) {
             gazeFixDetector.rearm()
             return
         }
-        client.sendTextTurn(GazeFixText.REQUEST)
-        GazeFixStatus.triggered()
-        Log.i(TAG, "🌿 GAZE_FIXED sent (mad=${gazeFixDetector.lastMad})")
-        onStatus(GazeFixText.STATUS)
+        val study = mode == AssistantMode.STUDY_TUTOR
+        // 📚 문제 풀이: the newest full-resolution frame goes first, so the model reads the problem
+        // it was asked about rather than a page it saw a minute ago.
+        if (study) sendStudyFrameNow()
+        client.sendTextTurn(if (study) GazeFixText.REQUEST_STUDY else GazeFixText.REQUEST)
+        val status = if (study) GazeFixText.STATUS_STUDY else GazeFixText.STATUS
+        GazeFixStatus.triggered(status = status)
+        Log.i(TAG, "GAZE fixed sent (mode=${mode.id}, mad=${gazeFixDetector.lastMad})")
+        onStatus(status)
+    }
+
+    /**
+     * 📚 문제 풀이: the newest phone-camera frame, sent with the request. False when there is no fresh
+     * phone frame (the glasses path already streams its frames through the gate).
+     */
+    private fun sendStudyFrameNow(): Boolean {
+        val frame = latestPhoneFrame.get() ?: return false
+        if (System.currentTimeMillis() - frame.atMs > PHONE_FRAME_MAX_AGE_MS) return false
+        return client.sendContextFrame(frame.jpeg)
     }
 
     /** Sends the newest phone frame if the mode's cadence allows it and the view has changed. */

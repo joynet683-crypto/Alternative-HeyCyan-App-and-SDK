@@ -603,7 +603,7 @@ class GeminiDirectDestination : NavScreen() {
                 )
                 if (screen.assistantEnabled) {
                     Spacer(Modifier.height(10.dp))
-                    // 6 modes: three chips per row, so a phone width never squeezes the labels.
+                    // 7 modes: three chips per row, so a phone width never squeezes the labels.
                     AssistantMode.values().toList().chunked(3).forEach { rowModes ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowModes.forEach { mode ->
@@ -627,6 +627,10 @@ class GeminiDirectDestination : NavScreen() {
                         }
                         if (mode == AssistantMode.WHISPER_FACT_CHECK) {
                             append(" Live 화면의 🎧 용어/팩트를 누르면 방금 들린 용어를 바로 묻습니다.")
+                        }
+                        if (mode == AssistantMode.STUDY_TUTOR) {
+                            append(" 수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성으로 요약하고 " +
+                                "Documents/W630_Memos/StudyNotes/<과목>/<날짜>.md 에 저장합니다.")
                         }
                     }
                     Text(
