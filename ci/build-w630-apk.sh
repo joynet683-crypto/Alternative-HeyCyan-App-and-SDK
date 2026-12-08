@@ -161,27 +161,56 @@ fi
 # == 5-2) 서명 인증서 점검 ==============================================================
 # 같은 패키지의 APK를 덮어 설치하려면 서명이 같아야 합니다. 러너가 매번 새 디버그 키를 만들면
 # 폰이 업데이트를 거부하고(INSTALL_FAILED_UPDATE_INCOMPATIBLE) 데이터를 잃습니다.
+echo ""
+echo "== 5-2) 서명 인증서 점검 =="
 APKSIGNER=""
 for cand in "$ANDROID_HOME"/build-tools/*/apksigner; do
   if [ -x "$cand" ]; then APKSIGNER="$cand"; fi
 done
 if [ -n "$APKSIGNER" ]; then
-  echo ""
-  echo "== 5-2) 서명 인증서 (${APKSIGNER##*/}) =="
-  SIGNER_OUT="$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)"
-  printf '%s\n' "$SIGNER_OUT" | grep -E "Signer #1 certificate (DN|SHA-256 digest)" || true
-  ACTUAL_CERT="$(printf '%s\n' "$SIGNER_OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
-  if [ -n "$ACTUAL_CERT" ] && [ "$ACTUAL_CERT" != "$W630_DEBUG_CERT_SHA256" ]; then
-    echo "❌ 서명 인증서가 고정 키와 다릅니다: $ACTUAL_CERT (기대: $W630_DEBUG_CERT_SHA256)" >&2
-    echo "   ci/w630-debug.p12 와 app/build.gradle 의 w630debug signingConfig 를 확인하세요." >&2
-    exit 1
-  fi
-  if [ -n "$ACTUAL_CERT" ]; then
-    echo "✅ 고정 디버그 인증서로 서명됨 (SHA-256 $ACTUAL_CERT)"
-  fi
-else
-  echo "apksigner 없음 — 서명 점검을 건너뜁니다."
+  # 참고용 사람이 읽는 출력(실패해도 아래 지문 대조가 최종 판단을 합니다).
+  "$APKSIGNER" verify --print-certs "$APK" 2>&1 | grep -E "Signer #1 certificate (DN|SHA-256 digest)" || true
 fi
+# APK 서명 블록(APK Sig Block 42)의 인증서 DER을 직접 해시해 기대 지문과 대조합니다.
+# apksigner 출력 문구에 기대지 않으므로 러너의 도구 버전이 달라도 같은 판정을 냅니다.
+python3 - "$APK" "$W630_DEBUG_CERT_SHA256" <<'PYCHECK'
+import sys, struct, hashlib
+
+def signing_block(d):
+    i = d.rfind(b'PK\x05\x06')
+    if i < 0:
+        return None
+    try:
+        cd_off = struct.unpack('<I', d[i + 16:i + 20])[0]
+        size = struct.unpack('<Q', d[cd_off - 24:cd_off - 16])[0]
+    except struct.error:
+        return None
+    start = cd_off - 8 - size
+    if start < 0 or d[cd_off - 16:cd_off] != b'APK Sig Block 42':
+        return None
+    return d[start:cd_off - 16]
+
+path, expected = sys.argv[1], sys.argv[2].lower()
+block = signing_block(open(path, 'rb').read())
+if block is None:
+    print('NO_BLOCK: APK 서명 블록을 찾지 못했습니다.')
+    sys.exit(2)
+hashes = set()
+i = 0
+while i < len(block) - 4:
+    if block[i] == 0x30 and block[i + 1] == 0x82:
+        length = struct.unpack('>H', block[i + 2:i + 4])[0] + 4
+        if i + length <= len(block):
+            hashes.add(hashlib.sha256(block[i:i + length]).hexdigest())
+    i += 1
+if expected in hashes:
+    print('MATCH ' + expected)
+    sys.exit(0)
+print('NO_MATCH (기대: ' + expected + ')')
+print('발견된 인증서 지문: ' + (', '.join(sorted(hashes)) or '없음'))
+sys.exit(1)
+PYCHECK
+echo "✅ 고정 디버그 인증서로 서명됨 (SHA-256 $W630_DEBUG_CERT_SHA256)"
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
