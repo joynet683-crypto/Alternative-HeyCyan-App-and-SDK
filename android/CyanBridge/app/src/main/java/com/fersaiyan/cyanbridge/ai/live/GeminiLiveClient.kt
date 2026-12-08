@@ -360,6 +360,10 @@ class GeminiLiveClient(
      */
     fun sendContextFrame(jpegBytes: ByteArray): Boolean {
         if (!contextFrameAllowed()) return false
+        // A metered session keeps the app-side image count, so the gate cannot outrun the relay's cap.
+        if (!directPersonalKey()) return queueImage(jpegBytes) {
+            sendRealtimeBlob(GeminiLiveProtocol.REALTIME_VIDEO_FIELD, GeminiLiveProtocol.IMAGE_MIME_TYPE, jpegBytes)
+        }
         val sent = sendRealtimeBlob(GeminiLiveProtocol.REALTIME_VIDEO_FIELD, GeminiLiveProtocol.IMAGE_MIME_TYPE, jpegBytes)
         if (sent) {
             visualAudioHold.onFrameQueued(System.currentTimeMillis())
