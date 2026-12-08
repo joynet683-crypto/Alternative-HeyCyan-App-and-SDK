@@ -226,6 +226,7 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **구현 파일**: `ai/live/PhoneCameraLive.kt`, `GeminiLiveVisionController.kt`, `GeminiLiveFrameGate.kt`, `W630DocumentStore.kt`, `W630StorageActions.kt`, `GeminiDirectDestination.kt`, `W630HelpDestination.kt`, `GeminiLiveDestination.kt`, `ui/nav/AppRoute.kt`(`GEMINI_HELP`), `plugins/settings/PluginSettingsUi.kt`(상단 액션), `res/layout/activity_gemini_live.xml`, `shared/.../prefs/AssistantPrefs.kt`(`phone_camera_live`)
 - **실기에서 확인할 것**: ① 폰 후면/전면 화면이 바로 서는지(센서 회전) ② 말할 때 1초 간격으로 프레임이 올라가는지 ③ 메모에 폰 사진이 붙는지 ④ 삼성 '내 파일'이 `Documents/W630_Memos` 폴더 URI를 여는지, 안 되면 앱 내 목록이 뜨는지 ⑤ `Pictures/W630_Photos`가 갤러리에 보이는지
 - **남은 한계**: Live 화면이 떠 있을 때만 폰 카메라가 동작(백그라운드 서비스 세션은 안경 카메라 경로만). `Movies/W630_Videos`는 앱이 아직 mp4를 만들지 않아 사용자가 넣은 영상만 쌓임(P6에서 채움)
+- **빌드**: run `47972340520`(커밋 `f7e568b2`, Gradle 10분 57초, success) → `app-debug.apk` **172,511,427 bytes (165 MB)**, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, SHA256 `7587cdbd5e01937ea83b7df0c79344ecf3e08a0a6a74e7f904e6e32149f1c086`, 민감 권한 0건
 
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
@@ -251,12 +252,14 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P2d AI 비서관 모드, run 47952300870 / 커밋 `c8c977b6`)
-- APK: `app-debug.apk`, **172,363,111 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+**현재 최신 빌드 결과** (2026-12-08, P2e 폰 카메라 Live · 3단 UI · 4폴더, run 47972340520 / 커밋 `f7e568b2`)
+- APK: `app-debug.apk`, **172,511,427 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
-- SHA256: `ddcb9ef485c47577cb339732ce7148ddeea1b5893ba2fd9ad9dca02946b49d91`
-- 빌드 시간: 8분 35초, 민감 권한 0건 확인
-- 바로 아래 항목은 직전(P2c) 빌드 기록입니다.
+- SHA256: `7587cdbd5e01937ea83b7df0c79344ecf3e08a0a6a74e7f904e6e32149f1c086`
+- 빌드 시간: Gradle 10분 57초(워크플로 11분 45초), 민감 권한 0건 확인
+- 로컬 보관: `downloads/w630/app-debug-p5.apk`(= `app-debug.apk`)
+- 바로 아래 항목은 직전(P2d) 빌드 기록입니다.
+- APK: `app-debug.apk`, **172,363,111 bytes (165 MB)**, SHA256 `ddcb9ef485c47577cb339732ce7148ddeea1b5893ba2fd9ad9dca02946b49d91` (P2d, run 47952300870, 8분 35초)
 - APK: `app-debug.apk`, **172,232,039 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
 - SHA256: `6ac5689585734883786c1ef69627ada6e478dd6dc80c2172903893595fe4fb35`
