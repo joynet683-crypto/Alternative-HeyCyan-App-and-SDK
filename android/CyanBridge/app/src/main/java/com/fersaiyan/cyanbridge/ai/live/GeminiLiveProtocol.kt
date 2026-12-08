@@ -73,6 +73,12 @@ internal object GeminiLiveProtocol {
          * brevity rule wins over the general "1-3 sentences". Empty for every other session.
          */
         secretaryInstruction: String = "",
+        /**
+         * 🌐 마주보기 실시간 통역 모드's instruction ([InterpreterPrompt]); appended after
+         * [secretaryInstruction] so its "translate faithfully, no brevity rule" wins for this session.
+         * Empty unless a session starts while the interpreter is on.
+         */
+        interpreterInstruction: String = "",
         storedSystemPrompt: () -> String,
     ): Setup {
         // If the token was minted with an exact bidiGenerateContentSetup (Pro Live), echo it exactly
@@ -123,6 +129,7 @@ internal object GeminiLiveProtocol {
                 add("Keep spoken answers concise, helpful, and safe for a hands-free conversation.")
                 add("Default image question when the user gives no specific question and you have a fresh glasses image: $cleanPrompt")
                 secretaryInstruction.takeIf { it.isNotBlank() }?.let { add(it) }
+                interpreterInstruction.takeIf { it.isNotBlank() }?.let { add(it) }
             }.joinToString(" ")
             val systemInstruction = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstructionText)))
             val contextWindowCompression = JSONObject()

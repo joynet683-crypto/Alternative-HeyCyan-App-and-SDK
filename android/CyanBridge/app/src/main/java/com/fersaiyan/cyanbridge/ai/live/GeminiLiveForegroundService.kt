@@ -48,6 +48,16 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
     private var client: GeminiLiveClient? = null
     private var visionController: GeminiLiveVisionController? = null
     private var assistantTools: AssistantToolRunner? = null
+    /** Carries a 🌐 통역 mode change into the Live session (tool response, then the instruction turn). */
+    private val interpreterBridge = object : InterpreterBridge {
+        override fun sendInterpreterInstruction(language: InterpreterLanguage) {
+            client?.sendTextTurn(InterpreterPrompt.instruction(language))
+        }
+
+        override fun sendInterpreterExitInstruction() {
+            client?.sendTextTurn(InterpreterPrompt.exitInstruction())
+        }
+    }
     private var idleStopJob: Job? = null // Existing absolute maximum duration
     private var responseIdleJob: Job? = null // POST_RESPONSE_IDLE_MS after Gemini completes its response
     private var stopping = false
@@ -96,7 +106,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
             )
         }
         client = GeminiLiveClient(this, this, tokenProvider = GeminiLiveTokenRouter.providerFor(this))
-        assistantTools = AssistantToolRunner(this)
+        assistantTools = AssistantToolRunner(this, interpreter = interpreterBridge)
         announcementTts = TtsSpeaker(applicationContext, TAG)
         visionController = GeminiLiveVisionController(this, client!!) { message ->
             visionStatus = message
@@ -450,6 +460,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
 
     override fun onModelTurnComplete() {
         serviceScope.launch(Dispatchers.Main) {
+            InterpreterMode.onTurnComplete()
             if (!runPendingEndAction("goodbye spoken")) scheduleResponseIdleTimeout()
         }
     }
@@ -460,6 +471,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
         if (com.fersaiyan.cyanbridge.localagent.LocalAgentController.unavailableReason(this@GeminiLiveForegroundService) == null) {
             add(GeminiLiveTools.PHONE_TASK)
         }
+        // 🌐 마주보기 통역: the split screen is the phone's; the glasses session still interprets.
+        addAll(GeminiLiveTools.INTERPRETER_TOOLS)
         // AI 비서관: memos, shorts handoff and mode switching by voice.
         if (AssistantSecretary.isEnabled(this@GeminiLiveForegroundService)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
@@ -529,6 +542,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
         if (input && text.isNotBlank()) serviceScope.launch(Dispatchers.Main) {
             cancelResponseIdleTimeout("user transcription")
         }
+        // 🌐 마주보기 통역: the phone screen's two panes are fed from here as well.
+        InterpreterMode.onTranscript(input, text)
         if (text.isNotBlank()) {
             Log.d(TAG, "${if (input) "User" else "Gemini"} transcription chars=${text.length}")
             // Debug builds only: the words, to check answers against the photos during tests.
@@ -538,6 +553,10 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
 
     override fun onSetupComplete() {
         sendQuestionTurns(questionTurns.onSetupComplete())
+        // A session that begins while the interpreter is on: the instruction is its first turn.
+        if (InterpreterMode.isActive()) {
+            client?.sendTextTurn(InterpreterPrompt.instruction(InterpreterMode.language(this)))
+        }
     }
 
     private fun sendQuestionTurns(turns: List<LiveQuestionTurn>) {

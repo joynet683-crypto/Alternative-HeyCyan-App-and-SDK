@@ -64,6 +64,14 @@ internal class GeminiLiveAudioIo(
     /** True while microphone input should be forwarded to Gemini. */
     val captureEnabled = AtomicBoolean(false)
 
+    /**
+     * 🌐 마주보기 실시간 통역의 조용한 통역: reply audio is drained instead of played, so only the
+     * screen speaks. Nothing is queued on the track, and the microphone is not gated for an echo
+     * that never happens.
+     */
+    @Volatile
+    var playbackMuted = false
+
     /** True while the Mentra SDK microphone is the PCM source. */
     @Volatile var mentraMicActive = false
         private set
@@ -151,6 +159,12 @@ internal class GeminiLiveAudioIo(
 
     fun inputRoute(): GeminiLiveInput {
         val deviceClass = DeviceProfileStore.selectedClass(appContext)
+        // Interpreter mode defaults to the phone's own microphone: the phone lies on the table and
+        // must hear the person across it, while the glasses mic sits on the user's head.
+        if (InterpreterMode.isActive() && InterpreterMode.phoneMicFirstOutput) {
+            Log.i(TAG, "Live input route=PHONE_HEADSET (interpreter: phone microphone first)")
+            return GeminiLiveInput.PHONE_HEADSET
+        }
         val route = GeminiLiveInputRoute.select(
             deviceClass,
             GeminiLiveVisionPreferences.imageDelaySeconds(appContext),
@@ -389,6 +403,11 @@ internal class GeminiLiveAudioIo(
 
     /** Blocking write of 24 kHz PCM16; [onWritten] receives each successful write's byte count. */
     fun play(bytes: ByteArray, onWritten: (Int) -> Unit) {
+        // 조용한 통역: keep the metering honest without touching the speaker.
+        if (playbackMuted) {
+            onWritten(bytes.size)
+            return
+        }
         if (playback == null) startPlayback()
         setMentraOwnAudioPlaying(true)
         val track = playback ?: return

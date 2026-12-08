@@ -271,6 +271,23 @@ class GeminiDirectDestination : NavScreen() {
         )
     }
 
+    /**
+     * 🌐 마주보기 실시간 통역 quick launch: Live starts and the split interpreter screen comes up
+     * with the stored language pair (say "영어 통역 시작" or pick another chip there).
+     */
+    private fun startInterpreter() {
+        if (!GeminiDirectPrefs.hasKey(this)) {
+            Toast.makeText(this, "먼저 개인 Gemini API 키를 저장하세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!GeminiDirectPrefs.isEnabled(this)) setEnabled(true)
+        startActivity(
+            AppRoute.GEMINI_LIVE.intent(this)
+                .putExtra(GeminiLiveDestination.EXTRA_AUTO_START, true)
+                .putExtra(GeminiLiveDestination.EXTRA_INTERPRETER, true),
+        )
+    }
+
     /** One tap on a folder: the file manager when it accepts the folder, the in-app list otherwise. */
     private fun openFolder(folder: W630Folder) {
         val opened = W630StorageActions.openFolder(this, folder)
@@ -374,6 +391,13 @@ class GeminiDirectDestination : NavScreen() {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = ::startInterpreter,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gemini_direct_interpreter"),
+                ) { Text("🌐 실시간 통역 시작") }
                 if (screen.testMessage.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(

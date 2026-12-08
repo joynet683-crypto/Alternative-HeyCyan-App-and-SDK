@@ -133,6 +133,15 @@
         android:layout_marginTop="12dp"
         android:text="Stop" />
 
+    <!-- 🌐 마주보기 실시간 통역: 목소리로 "통역 시작"이라고 해도 같은 화면이 열립니다. -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/gemini_live_interpreter"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="🌐 실시간 통역" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

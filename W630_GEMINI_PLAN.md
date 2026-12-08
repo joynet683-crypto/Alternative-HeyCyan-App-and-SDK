@@ -228,6 +228,31 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **남은 한계**: Live 화면이 떠 있을 때만 폰 카메라가 동작(백그라운드 서비스 세션은 안경 카메라 경로만). `Movies/W630_Videos`는 앱이 아직 mp4를 만들지 않아 사용자가 넣은 영상만 쌓임(P6에서 채움)
 - **빌드**: run `47972340520`(커밋 `f7e568b2`, Gradle 10분 57초, success) → `app-debug.apk` **172,511,427 bytes (165 MB)**, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, SHA256 `7587cdbd5e01937ea83b7df0c79344ecf3e08a0a6a74e7f904e6e32149f1c086`, 민감 권한 0건
 
+### P2f. 🌐 마주보기 실시간 통역 모드 (완료 — 2026-12-08)
+
+사용자 요청: 음성·버튼으로 "통역 시작"이라고 하면 폰이 **마주보기 2분할 통역 화면**으로 전환되고, 그동안에는 AI 비서관의 '2문장(40~50자)' 규칙을 잠시 끄고 **충실한 양방향 통역사**로 동작한다.
+
+- [x] **음성·버튼 진입**
+  - Function Calling 도구 추가: `start_interpreter_mode(target_language)` · `stop_interpreter_mode`(`GeminiLiveTools.kt`), 처리 `AssistantToolRunner.kt`(화면·백그라운드 서비스 공용). 모든 Live 세션의 `setup.tools`에 선언됨
+  - 대상 언어 enum: **ENGLISH(영어) · JAPANESE(일본어) · CHINESE(중국어) · SPANISH(스페인어) · VIETNAMESE(베트남어) · THAI(태국어)**. "통역 시작"처럼 언어를 말하지 않으면 저장된 언어를 사용
+  - 버튼: Live 화면의 **🌐 실시간 통역**(`gemini_live_interpreter`), 설정 → Gemini 직접 연결의 **🌐 실시간 통역 시작**(Live를 통역 모드로 바로 시작). `GeminiLiveDestination.EXTRA_INTERPRETER`/`EXTRA_INTERPRETER_LANGUAGE`
+  - 전환 시 도구 응답 직후 `clientContent` 턴으로 통역 지시문(`InterpreterPrompt.instruction`)을 보내고, 통역 중 시작된 세션이면 setup의 systemInstruction 끝에 같은 지시문을 붙임(`GeminiLiveProtocol`의 `interpreterInstruction`)
+- [x] **2분할 마주보기 화면** (`InterpreterOverlay.kt`, Compose 오버레이 — Live 화면 위에만 뜨고, 꺼져 있으면 아무것도 그리지 않음)
+  - **위쪽 절반 = 상대방 시점**: 상대 언어 큰 글자, 기본 **180° 회전**(`graphicsLayer { rotationZ = 180f }`) → 탁자에 눕혀 건너편 사람이 바로 읽음
+  - **아래쪽 절반 = 내 시점**: 한국어 정방향. 말하는 중인 문장은 30sp 굵게, 직전 2개 교환은 작게
+  - **가운데 막대**: 🔄 **180° 회전** 토글(나란히 앉을 때 1탭으로 정방향)
+  - **조작 막대**: 언어 칩 6개 · 🎤 **폰 마이크 우선**(기본 켜짐) · 🔇 **조용한 통역(글자만)** · **통역 종료**
+- [x] **통역 동작**
+  - 두 화면의 글자는 Live의 `inputTranscription`/`outputTranscription`을 `InterpreterTurns`가 짝지어 만듦: 입력이 한글이면 내 말(위=통역, 아래=원문), 아니면 상대방 말(위=원문, 아래=한국어 통역). 완료된 교환은 최근 4개까지 유지
+  - **조용한 통역**: `GeminiLiveAudioIo.playbackMuted` → 통역 음성을 스피커로 내보내지 않고 글자만 표시
+  - **폰 마이크 우선**: `GeminiLiveAudioIo.inputRoute()`가 통역 중에는 안경 마이크 대신 `PHONE_HEADSET`(폰 마이크)을 고름. 토글을 바꾸면 `GeminiLiveClient.restartAudioInput()`으로 마이크를 다시 열어 즉시 반영
+  - 통역 중에는 화면 꺼짐 방지(`keepScreenOnWhile`), 세션이 끝나면 자동으로 통역 모드 해제
+- [x] **도움말** — `W630HelpDestination`에 `3. 🌐 마주보기 실시간 통역` 절 추가(여는 법·180° 회전·폰 마이크·조용한 통역·종료), 음성 명령어 표에 "영어 통역 시작"/"통역 그만" 추가
+- **구현 파일**: `ai/live/InterpreterMode.kt`(언어·프롬프트·2분할 상태·`InterpreterTurns`), `InterpreterOverlay.kt`, `GeminiLiveTools.kt`, `AssistantToolRunner.kt`, `GeminiLiveProtocol.kt`, `GeminiLiveClient.kt`, `GeminiLiveAudioIo.kt`, `GeminiLiveDestination.kt`, `GeminiLiveForegroundService.kt`, `GeminiDirectDestination.kt`, `W630HelpDestination.kt`, `res/layout/activity_gemini_live.xml`, `shared/.../prefs/AssistantPrefs.kt`(`Interpreter`)
+- **단위 테스트**: `app/src/test/.../InterpreterModeTest.kt` — 언어 해석, 한글 판별, 양방향 짝짓기, 4개 상한, 프롬프트의 '2문장 규칙 해제', 도구 선언 6개 언어
+- **실기에서 확인할 것**: ① "영어 통역 시작"에 화면이 즉시 전환되는지 ② 상대방이 읽는 위쪽 화면이 180° 돌아가 바로 읽히는지 ③ 상대 발화가 아래에 한국어로, 내 발화가 위에 영어로 뜨는지 ④ 폰 마이크 우선이 안경 마이크보다 건너편 목소리를 잘 잡는지 ⑤ 조용한 통역에서 소리가 나지 않는지
+- **남은 한계**: 통역은 Live 오디오 세션 하나로 처리하므로 두 사람이 동시에 말하면 한쪽이 끊김(서버 VAD). 폰 카메라 프레임은 통역 중에도 모드 게이트 주기대로 계속 전송됨(비전 끄기 옵션은 다음 단계)
+
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
 - [ ] 각 모드: 시스템 프롬프트 + 이미지 질문 프롬프트 + 답변 길이 상한(스피커용 2~3문장)

@@ -16,13 +16,15 @@ import org.json.JSONObject
  * - `save_memory_log` → [MemoryLogWriter] (`Documents/W630_Memos`)
  * - `trigger_shorts_pipeline` → [ShortsHandoffWriter] (`Documents/W630_ShortsQueue`)
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once)
+ * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
+ *   change into the running session)
  *
  * Both the Live screen and the Live foreground service share this, so a memo behaves the same in a
  * phone-only session and one running from the glasses button. Work runs on an IO scope and the
  * `toolResponse` is sent when it is done — Gemini's sentence ("기록했습니다") waits for the real result,
  * not a guess.
  */
-class AssistantToolRunner(context: Context) {
+class AssistantToolRunner(context: Context, private val interpreter: InterpreterBridge? = null) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -42,6 +44,19 @@ class AssistantToolRunner(context: Context) {
             }
             GeminiLiveTools.SET_ASSISTANT_MODE -> {
                 respond(switchMode(args))
+                return true
+            }
+            GeminiLiveTools.START_INTERPRETER -> {
+                val language = startInterpreter(args)
+                // toolResponse first, then the mode instruction as a client turn (the session applies it).
+                respond(interpreterStarted(language))
+                interpreter?.sendInterpreterInstruction(language)
+                return true
+            }
+            GeminiLiveTools.STOP_INTERPRETER -> {
+                InterpreterMode.deactivate(appContext)
+                respond(interpreterStopped())
+                interpreter?.sendInterpreterExitInstruction()
                 return true
             }
         }
@@ -124,6 +139,33 @@ class AssistantToolRunner(context: Context) {
             .put("label", mode.label)
             .put("message", "${mode.label}로 전환되었습니다. 사용자에게 '${mode.label}로 전환합니다'라고 한 문장만 말하세요.")
     }
+
+    /**
+     * Enters the interpreter mode: the split screen appears as [InterpreterMode.state] changes and the
+     * session is told (by the bridge) to translate from now on. An unnamed language keeps the stored one.
+     */
+    private fun startInterpreter(args: JSONObject): InterpreterLanguage {
+        val language = InterpreterLanguage.fromId(
+            args.optString(GeminiLiveTools.INTERPRETER_LANGUAGE_ARG),
+            fallback = InterpreterMode.language(appContext),
+        )
+        InterpreterMode.activate(appContext, language)
+        AssistantFeedback.modeChanged(appContext)
+        return language
+    }
+
+    private fun interpreterStarted(language: InterpreterLanguage): JSONObject = JSONObject()
+        .put("result", "interpreter_started")
+        .put("target_language", language.id)
+        .put(
+            "message",
+            "화면을 마주보기 통역(한국어 ↔ ${language.label})으로 전환했습니다. 인사나 설명 없이 조용히, " +
+                "다음 발화부터 통역만 하십시오.",
+        )
+
+    private fun interpreterStopped(): JSONObject = JSONObject()
+        .put("result", "interpreter_stopped")
+        .put("message", "통역을 마쳤습니다. 이제부터는 평소처럼 짧게 답하십시오.")
 
     /** Accepts an array of strings, or one string with line breaks or commas between points. */
     private fun stringList(value: Any?): List<String> = when (value) {

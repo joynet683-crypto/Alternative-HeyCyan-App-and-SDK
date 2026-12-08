@@ -8,12 +8,19 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fersaiyan.cyanbridge.ui.nav.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.fersaiyan.cyanbridge.R
@@ -42,6 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,7 +100,6 @@ class GeminiLiveDestination : NavScreen() {
     private lateinit var statusView: TextView
     private var phoneCameraStarted = false
     private var sessionActive = false
-
     /** The camera behind the preview card; it hands its frames to the Live session's vision gate. */
     private val phoneCamera: PhoneCameraSource by lazy {
         PhoneCameraSource(
@@ -153,7 +160,27 @@ class GeminiLiveDestination : NavScreen() {
         super.onCreate(savedInstanceState)
         // Warm DNS + TLS for the direct host before the user presses Start (no-op on the relay route).
         GeminiDirectWarmup.warm(applicationContext)
-        setContentView(R.layout.activity_gemini_live)
+        // 화면이 보이기 전에 저장된 통역 언어·토글을 읽어 칩이 실제 값으로 뜨게 한다.
+        InterpreterMode.refreshFromStore(this)
+        val layout = LayoutInflater.from(this).inflate(R.layout.activity_gemini_live, null, false)
+        setContentView(layout)
+        // 🌐 마주보기 실시간 통역 draws over the Live screen and leaves it untouched when the mode is off.
+        setContent {
+            Box(Modifier.fillMaxSize()) {
+                AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
+                val interpreterState by InterpreterMode.state.collectAsState()
+                InterpreterOverlay(
+                    state = interpreterState,
+                    onSelectLanguage = { language -> liveSession?.enterInterpreter(language) },
+                    onToggleRotation = { InterpreterMode.togglePartnerRotation(this@GeminiLiveDestination) },
+                    onTogglePhoneMic = { liveSession?.toggleInterpreterPhoneMic() },
+                    onToggleQuiet = { liveSession?.toggleInterpreterQuiet() },
+                    onExit = { liveSession?.exitInterpreter() },
+                )
+            }
+        }
+        // A face-to-face interpreter keeps the phone awake on the table between two people.
+        keepScreenOnWhile(InterpreterMode.state.map { it.active })
         val status = findViewById<TextView>(R.id.gemini_live_status)
         statusView = status
         val elapsed = findViewById<TextView>(R.id.gemini_live_elapsed)
@@ -169,6 +196,7 @@ class GeminiLiveDestination : NavScreen() {
 
         startButton.setOnClickListener { viewModel.requestStart() }
         stopButton.setOnClickListener { viewModel.stop() }
+        findViewById<MaterialButton>(R.id.gemini_live_interpreter).setOnClickListener { startInterpreterMode() }
         lifecycleScope.launch {
             viewModel.state.collect { state ->
                 state.status?.let { status.text = it }
@@ -193,7 +221,35 @@ class GeminiLiveDestination : NavScreen() {
         collectScreenEffects(viewModel.effectFlow) { effect ->
             if (effect == RequestMicrophone) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         }
+        // Opened from the quick 🌐 launch on the Direct Gemini screen: start in interpreter mode.
+        if (intent.getBooleanExtra(EXTRA_INTERPRETER, false)) {
+            InterpreterMode.activate(
+                this,
+                InterpreterLanguage.fromId(
+                    intent.getStringExtra(EXTRA_INTERPRETER_LANGUAGE),
+                    fallback = InterpreterMode.language(this),
+                ),
+            )
+        }
         viewModel.onCreate(autoStart = intent.getBooleanExtra(EXTRA_AUTO_START, false))
+    }
+
+    /**
+     * 🌐 실시간 통역: enters the interpreter and, when no session is running yet, starts one the same
+     * way the auto-start screen does (the mode's instruction becomes its first turn).
+     */
+    private fun startInterpreterMode() {
+        val language = InterpreterMode.language(this)
+        InterpreterMode.activate(this, language)
+        if (sessionActive) {
+            liveSession?.enterInterpreter(language)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     override fun onResume() {
@@ -229,6 +285,10 @@ class GeminiLiveDestination : NavScreen() {
         const val EXTRA_AUTO_START = "gemini_live_auto_start"
         const val EXTRA_INITIAL_IMAGE_PATH = "gemini_live_initial_image_path"
         const val EXTRA_INITIAL_PROMPT = "gemini_live_initial_prompt"
+        /** Opens the screen straight into 🌐 마주보기 실시간 통역 (for the quick launch buttons). */
+        const val EXTRA_INTERPRETER = "gemini_live_interpreter"
+        /** The interpreter's target language id; the stored choice when absent. */
+        const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
     }
 }
 
@@ -238,13 +298,15 @@ private class AndroidGeminiLiveSession(
     private val initialImagePath: String?,
     private val initialPrompt: String?,
     tokenProvider: GeminiLiveTokenProvider? = null,
-) : GeminiLiveSession, GeminiLiveClient.Listener {
+) : GeminiLiveSession, GeminiLiveClient.Listener, InterpreterBridge {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope: CoroutineScope = MainScope()
     private lateinit var viewModel: GeminiLiveViewModel
     private val client = GeminiLiveClient(this.context, this, tokenProvider = tokenProvider)
-    private val assistantTools = AssistantToolRunner(this.context)
+    private val assistantTools: AssistantToolRunner by lazy(LazyThreadSafetyMode.NONE) {
+        AssistantToolRunner(this.context, interpreter = this)
+    }
     private val visionController = GeminiLiveVisionController(this.context, client) { message ->
         onMain { viewModel.onVisionStatus(message) }
     }
@@ -252,6 +314,9 @@ private class AndroidGeminiLiveSession(
     /** Set by Gemini's end_session call; main thread only. */
     private var endRequested = false
     private var endTimeoutJob: Job? = null
+    /** True once Gemini's setup completed for the current socket (the interpreter turn needs it). */
+    @Volatile
+    private var setupDone = false
     private val imageButtonHandler: (ManualGlassesPhoto) -> Unit = { photo ->
         scope.launch(Dispatchers.Main) { viewModel.onImageButton(ImageRequest(photo)) }
     }
@@ -289,10 +354,46 @@ private class AndroidGeminiLiveSession(
         client.start(language, defaultImageQuestion)
     }
 
+    /** 🌐 마주보기 실시간 통역: turns the split screen on and tells the running session at once. */
+    fun enterInterpreter(language: InterpreterLanguage) {
+        InterpreterMode.activate(context, language)
+        sendInterpreterInstruction(language)
+    }
+
+    override fun sendInterpreterInstruction(language: InterpreterLanguage) {
+        if (setupDone) client.sendTextTurn(InterpreterPrompt.instruction(language))
+    }
+
+    override fun sendInterpreterExitInstruction() {
+        if (setupDone) client.sendTextTurn(InterpreterPrompt.exitInstruction())
+    }
+
+    /** Leaves the interpreter and hands the session back to the secretary prompt. */
+    fun exitInterpreter() {
+        InterpreterMode.deactivate(context)
+        sendInterpreterExitInstruction()
+    }
+
+    /** 조용한 통역: Gemini still translates, but nothing plays through the speaker. */
+    fun toggleInterpreterQuiet() {
+        InterpreterMode.setQuiet(context, !InterpreterMode.state.value.quiet)
+    }
+
+    /** 폰 마이크 우선: reopens the microphone so the new route takes effect immediately. */
+    fun toggleInterpreterPhoneMic() {
+        InterpreterMode.setPhoneMicFirst(context, !InterpreterMode.state.value.phoneMicFirst)
+        client.restartAudioInput()
+    }
+
     /** One encoded frame from the Live screen's phone camera. */
     fun onPhoneFrame(jpeg: ByteArray, atMs: Long) = visionController.onPhoneCameraFrame(jpeg, atMs)
 
-    override fun stop() = client.stop()
+    override fun stop() {
+        setupDone = false
+        // The split screen belongs to the session: when it ends the ordinary Live screen returns.
+        if (InterpreterMode.isActive()) InterpreterMode.deactivate(context)
+        client.stop()
+    }
     override fun startVision() = visionController.start()
     override fun stopVision() = visionController.stop()
     override fun pause() = client.pauseForBackground()
@@ -335,12 +436,15 @@ private class AndroidGeminiLiveSession(
     override fun onNetworkChanged(available: Boolean) = onMain { viewModel.onNetworkChanged(available) }
     override fun onModelOutputStarted() = onMain { viewModel.onActivity() }
     override fun onModelTurnComplete() = onMain {
+        // The interpreter keeps the finished exchange above the new empty pane.
+        InterpreterMode.onTurnComplete()
         if (!endAfterGoodbye("goodbye spoken")) viewModel.onModelTurnComplete()
     }
 
     /** The screen session honours end_session like the glasses-button service; phone tasks stay there. */
     override fun liveTools(): List<String> = buildList {
         add(GeminiLiveTools.END_SESSION)
+        addAll(GeminiLiveTools.INTERPRETER_TOOLS)
         if (AssistantSecretary.isEnabled(context)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
 
@@ -372,7 +476,12 @@ private class AndroidGeminiLiveSession(
         viewModel.stop()
         return true
     }
-    override fun onSetupComplete() = viewModel.onSetupComplete()
+    override fun onSetupComplete() {
+        setupDone = true
+        viewModel.onSetupComplete()
+        // A session that begins while the interpreter is on: the instruction is its first turn.
+        if (InterpreterMode.isActive()) sendInterpreterInstruction(InterpreterMode.language(context))
+    }
 
     override fun onUserSpeechActivity(active: Boolean) {
         visionController.onSpeechActivity(active)
@@ -382,6 +491,9 @@ private class AndroidGeminiLiveSession(
     override fun onTranscription(input: Boolean, text: String) {
         // Transcription is parallel metadata, never on the audio -> Gemini -> native-audio path.
         if (input && text.isNotBlank()) onMain { viewModel.onActivity() }
+        // 🌐 마주보기 통역: the two panes are built from these fragments (input = microphone side,
+        // output = Gemini's translation). Ignored while the mode is off.
+        InterpreterMode.onTranscript(input, text)
         if (text.isNotBlank()) android.util.Log.d(TAG, "${if (input) "User" else "Gemini"} transcription chars=${text.length}")
     }
 

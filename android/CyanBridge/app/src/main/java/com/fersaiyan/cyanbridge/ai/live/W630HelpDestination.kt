@@ -81,10 +81,41 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"쇼츠 만들어 줘\"", "최근 60초 프레임을 쇼츠 대기열로 묶습니다")
                     Spacer(Modifier.height(6.dp))
+                    HelpRow("\"영어 통역 시작\"", "마주보기 실시간 통역 화면으로 전환합니다(일본어·중국어·스페인어·베트남어·태국어도 같습니다)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"통역 그만\"", "통역을 끝내고 AI 비서관으로 돌아갑니다")
+                    Spacer(Modifier.height(6.dp))
                     HelpRow("\"끝내자\"", "대화를 마칩니다")
                 }
 
-                PluginSettingsSectionTitle("3. 폰 카메라 Live · W630 안경")
+                PluginSettingsSectionTitle("3. 🌐 마주보기 실시간 통역")
+                PluginSettingsCard {
+                    Text(
+                        "휴대전화를 탁자 위에 눕혀 두고 두 사람이 마주 앉아 쓰는 통역 화면입니다. " +
+                            "위쪽 절반은 상대방이 읽는 화면으로 기본 180° 돌아가 있고, 아래쪽 절반은 내가 읽는 한국어 화면입니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    HelpRow("여는 법", "\"영어 통역 시작\"처럼 말하거나, Live 화면의 '🌐 실시간 통역' 버튼, 설정 화면의 '🌐 실시간 통역 시작'을 누릅니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("🔄 180° 회전", "나란히 앉았을 때 한 번 눌러 상대방 화면을 바로 세웁니다(다시 누르면 되돌아갑니다)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("🎤 폰 마이크 우선", "기본 켜짐. 안경 마이크 대신 휴대전화 마이크로 건너편 목소리를 받습니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("🔇 조용한 통역", "통역 음성을 내보내지 않고 큰 글자만 보여줍니다(도서관·조용한 식당)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("통역 종료", "통역을 마치고 2문장짜리 AI 비서관 답변으로 돌아갑니다")
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "통역 중에는 '2문장(40~50자) 이내' 규칙을 잠시 끄고, 빠짐없이 충실하게 양방향으로 옮깁니다. " +
+                            "상대방이 말하면 아래에 한국어가, 내가 말하면 위에 상대 언어가 나타납니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("4. 폰 카메라 Live · W630 안경")
                 PluginSettingsCard {
                     Text(
                         "· W630 안경이 블루투스로 연결되어 있으면 안경 카메라가 시야가 됩니다.\n" +
@@ -97,7 +128,7 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("4. 저장 폴더 4개")
+                PluginSettingsSectionTitle("5. 저장 폴더 4개")
                 PluginSettingsCard {
                     HelpRow("메모", "Documents/W630_Memos — .md 요약 + .jpg 시야 사진")
                     Spacer(Modifier.height(6.dp))
@@ -115,7 +146,7 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("5. 옵시디언 연결 팁")
+                PluginSettingsSectionTitle("6. 옵시디언 연결 팁")
                 PluginSettingsCard {
                     Text(
                         "1. 옵시디언 → 보관함 열기 → 보관함 폴더를 휴대전화의 Documents/W630_Memos로 지정\n" +
@@ -126,7 +157,7 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("6. 과금과 개인정보")
+                PluginSettingsSectionTitle("7. 과금과 개인정보")
                 PluginSettingsCard {
                     Text(
                         "· 개인 Gemini API 키로 Google과 직접 연결하므로 CyanBridge의 하루 25분 제한이 없고, " +

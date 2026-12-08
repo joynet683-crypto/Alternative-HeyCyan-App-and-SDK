@@ -1,0 +1,270 @@
+package com.fersaiyan.cyanbridge.ai.live
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The full-screen 🌐 마주보기 실시간 통역 view drawn over the Live screen.
+ *
+ * Top half is the partner's side, rotated 180° by default so the phone can lie flat on a table with
+ * the person across reading it upright; the 🔄 chip in the middle bar flips it back for sitting
+ * side by side. Bottom half is the user's own side in Korean, upright. The control bar keeps the
+ * language chips, the phone-microphone priority, 조용한 통역 (text only) and the exit button.
+ *
+ * Draws nothing while the mode is off, so the ordinary Live screen is untouched.
+ */
+@Composable
+fun InterpreterOverlay(
+    state: InterpreterUiState,
+    onSelectLanguage: (InterpreterLanguage) -> Unit,
+    onToggleRotation: () -> Unit,
+    onTogglePhoneMic: () -> Unit,
+    onToggleQuiet: () -> Unit,
+    onExit: () -> Unit,
+) {
+    if (!state.active) return
+
+    // The newest exchange stays big until the next one starts: after a turn completes the pair moves
+    // to history, so the last turn stands in for the empty live text.
+    val lastTurn = state.turns.lastOrNull()
+    val showingLastTurn = state.liveKorean.isBlank() && state.liveForeign.isBlank()
+    val koreanMain = if (showingLastTurn) lastTurn?.korean.orEmpty() else state.liveKorean
+    val foreignMain = if (showingLastTurn) lastTurn?.foreign.orEmpty() else state.liveForeign
+    val olderTurns = if (showingLastTurn) state.turns.dropLast(1) else state.turns
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(InterpreterColors.Background)
+            // Swallows taps so the Live screen underneath cannot be pressed by accident.
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        // ── 상대방 시점 (위쪽 절반, 기본 180° 회전) ────────────────────────────────
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .graphicsLayer { rotationZ = if (state.partnerRotated) 180f else 0f }
+                .background(InterpreterColors.PartnerPane),
+        ) {
+            PaneContent(
+                label = "상대방 화면 · ${state.language.nativeName}",
+                older = olderTurns.map { it.foreign },
+                live = foreignMain,
+                emptyHint = if (koreanMain.isNotBlank()) "통역 중…" else "상대방이 말하면 ${state.language.label} 통역이 여기에 나옵니다.",
+                liveColor = InterpreterColors.PartnerText,
+            )
+        }
+
+        // ── 가운데 막대: 180° 회전 토글 ────────────────────────────────────────────
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(InterpreterColors.Divider),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "🌐 마주보기 통역 · 한국어 ↔ ${state.language.label}",
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 16.dp),
+                fontSize = 12.sp,
+                color = InterpreterColors.DividerText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(onClick = onToggleRotation) {
+                Text(
+                    if (state.partnerRotated) "🔄 180° 회전됨" else "🔄 180° 회전",
+                    fontSize = 13.sp,
+                    color = InterpreterColors.Accent,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // ── 내 시점 (아래쪽 절반, 정방향 한국어) ────────────────────────────────────
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(InterpreterColors.MyPane),
+        ) {
+            PaneContent(
+                label = "내 화면 · 한국어",
+                older = olderTurns.map { it.korean },
+                live = koreanMain,
+                emptyHint = "말씀하시면 여기에 한국어가 표시됩니다. 상대방 말은 한국어로 통역됩니다.",
+                liveColor = InterpreterColors.MyText,
+            )
+        }
+
+        // ── 조작 막대 ──────────────────────────────────────────────────────────────
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(InterpreterColors.Controls)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                InterpreterLanguage.values().forEach { language ->
+                    FilterChip(
+                        selected = language == state.language,
+                        onClick = { onSelectLanguage(language) },
+                        label = { Text(language.label, fontSize = 12.sp, color = InterpreterColors.MyText) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = InterpreterColors.ChipOff,
+                            selectedContainerColor = InterpreterColors.Accent,
+                        ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = state.phoneMicFirst,
+                    onClick = onTogglePhoneMic,
+                    label = {
+                        Text(
+                            if (state.phoneMicFirst) "🎤 폰 마이크 우선" else "🎤 안경/기본 마이크",
+                            fontSize = 12.sp,
+                            color = InterpreterColors.MyText,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = InterpreterColors.ChipOff,
+                        selectedContainerColor = InterpreterColors.ChipOn,
+                    ),
+                )
+                FilterChip(
+                    selected = state.quiet,
+                    onClick = onToggleQuiet,
+                    label = {
+                        Text(
+                            if (state.quiet) "🔇 조용한 통역 (글자만)" else "🔊 소리도 통역",
+                            fontSize = 12.sp,
+                            color = InterpreterColors.MyText,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = InterpreterColors.ChipOff,
+                        selectedContainerColor = InterpreterColors.ChipOn,
+                    ),
+                )
+                Spacer(Modifier.width(4.dp))
+                Button(
+                    onClick = onExit,
+                    colors = ButtonDefaults.buttonColors(containerColor = InterpreterColors.Exit),
+                ) {
+                    Text("통역 종료", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/** One half of the split screen: the label and the last exchanges, the current one largest. */
+@Composable
+private fun PaneContent(
+    label: String,
+    older: List<String>,
+    live: String,
+    emptyHint: String,
+    liveColor: Color,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            fontSize = 11.sp,
+            color = InterpreterColors.Label,
+        )
+        Spacer(Modifier.height(8.dp))
+        older.takeLast(2).forEach { text ->
+            if (text.isNotBlank()) {
+                Text(
+                    text,
+                    fontSize = 16.sp,
+                    color = InterpreterColors.OlderText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        Text(
+            live.ifBlank { emptyHint },
+            fontSize = if (live.isBlank()) 15.sp else 30.sp,
+            fontWeight = if (live.isBlank()) FontWeight.Normal else FontWeight.Bold,
+            color = if (live.isBlank()) InterpreterColors.Label else liveColor,
+            textAlign = TextAlign.Center,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The dark palette of the interpreter view: high contrast for reading across a table. */
+private object InterpreterColors {
+    val Background = Color(0xFF07090C)
+    val PartnerPane = Color(0xFF0E1A24)
+    val MyPane = Color(0xFF0B0F14)
+    val Divider = Color(0xFF1B2430)
+    val DividerText = Color(0xFF8FA3B8)
+    val Controls = Color(0xFF11161C)
+    val PartnerText = Color(0xFFFFFFFF)
+    val MyText = Color(0xFFF2F6FA)
+    val OlderText = Color(0xFF9FB0C0)
+    val Label = Color(0xFF6E8195)
+    val Accent = Color(0xFF35D0E0)
+    val ChipOn = Color(0xFF1F4F5C)
+    val ChipOff = Color(0xFF1A2029)
+    val Exit = Color(0xFF7A2530)
+}

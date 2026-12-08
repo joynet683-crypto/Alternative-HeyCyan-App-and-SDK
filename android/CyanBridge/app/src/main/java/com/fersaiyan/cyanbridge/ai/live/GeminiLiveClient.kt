@@ -249,6 +249,17 @@ class GeminiLiveClient(
 
     fun pauseForBackground() = pauseCapture()
 
+    /**
+     * Reopens the microphone so a changed route takes effect (the interpreter's 폰 마이크 우선 match:
+     * [GeminiLiveAudioIo.inputRoute] reads the interpreter preference when it picks the input).
+     * A no-op before the session is set up.
+     */
+    fun restartAudioInput() {
+        if (!session.active.get() || !session.setupComplete.get() || socket == null) return
+        pauseCapture()
+        resumeCapture()
+    }
+
     fun resumeAfterForeground() {
         if (session.active.get() && session.setupComplete.get() && session.state == GeminiLiveState.LISTENING) resumeCapture()
     }
@@ -954,6 +965,7 @@ class GeminiLiveClient(
             storedSystemPrompt = { ProSubscriptionAiPrefs.getSystemPrompt(appContext) },
             tools = sessionTools,
             secretaryInstruction = AssistantSecretary.sessionInstruction(appContext),
+            interpreterInstruction = InterpreterMode.sessionInstruction(appContext),
         )
         // Do not log the user-provided system instruction or session-resumption handle.
         Log.i(TAG, "Sending Live setup model=${config.model} serverProvided=${setup.serverProvided} resuming=${!session.sessionResumptionHandle.isNullOrBlank()}")
@@ -1323,6 +1335,8 @@ class GeminiLiveClient(
             speechDetector.reset()
             if (wasUserSpeaking) listener.onUserSpeechActivity(false)
         }
+        // 조용한 통역: the translation stays on screen and nothing is played through the speaker.
+        audio.playbackMuted = InterpreterMode.quietOutput
         audio.play(bytes, onWritten = session::addOutputAudioBytes)
     }
 

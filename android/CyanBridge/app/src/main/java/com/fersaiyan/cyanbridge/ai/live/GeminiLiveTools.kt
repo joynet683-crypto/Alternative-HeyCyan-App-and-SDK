@@ -18,6 +18,11 @@ internal object GeminiLiveTools {
     const val TRIGGER_SHORTS = "trigger_shorts_pipeline"
     const val SET_ASSISTANT_MODE = "set_assistant_mode"
 
+    /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
+    const val START_INTERPRETER = "start_interpreter_mode"
+    const val STOP_INTERPRETER = "stop_interpreter_mode"
+    const val INTERPRETER_LANGUAGE_ARG = "target_language"
+
     const val MEMO_SUMMARY = "summary"
     const val MEMO_KEY_POINTS = "key_points"
     const val MEMO_CATEGORY = "category"
@@ -29,6 +34,9 @@ internal object GeminiLiveTools {
 
     /** The tools AI 비서관 모드 adds to a session ([AssistantSecretary]). */
     val ASSISTANT_TOOLS: List<String> = listOf(SAVE_MEMORY_LOG, TRIGGER_SHORTS, SET_ASSISTANT_MODE)
+
+    /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
+    val INTERPRETER_TOOLS: List<String> = listOf(START_INTERPRETER, STOP_INTERPRETER)
 
     /** Query parameter / body field carrying the requested tool names. */
     const val REQUEST_FIELD = "tools"
@@ -118,6 +126,52 @@ internal object GeminiLiveTools {
                                 .put(SHORTS_DURATION_SEC, JSONObject().put("type", "INTEGER").put("description", "Intended clip length in seconds, 10 to 60.")),
                         )
                         .put("required", JSONArray().put(SHORTS_TITLE)),
+                ),
+        )
+        if (START_INTERPRETER in names) functions.put(
+            JSONObject()
+                .put("name", START_INTERPRETER)
+                .put(
+                    "description",
+                    "Enter the full-screen face-to-face interpreter (🌐 마주보기 실시간 통역): the phone splits into the " +
+                        "partner's half and the user's half and you become a strict bidirectional interpreter between Korean and " +
+                        "the target language — translate only, faithfully and completely, with no commentary and no brevity rule. " +
+                        "Call it when the user says 통역 시작, 통역해 줘, 영어/일본어/중국어/스페인어/베트남어/태국어 통역 시작, " +
+                        "or asks you to interpret for someone in front of them.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                INTERPRETER_LANGUAGE_ARG,
+                                JSONObject()
+                                    .put("type", "STRING")
+                                    .put(
+                                        "description",
+                                        "The language the other person speaks: ENGLISH (영어), JAPANESE (일본어), CHINESE (중국어), " +
+                                            "SPANISH (스페인어), VIETNAMESE (베트남어), THAI (태국어). Use the stored choice when the user names no language.",
+                                    )
+                                    .put(
+                                        "enum",
+                                        JSONArray()
+                                            .put("ENGLISH").put("JAPANESE").put("CHINESE")
+                                            .put("SPANISH").put("VIETNAMESE").put("THAI"),
+                                    ),
+                            ),
+                        )
+                        .put("required", JSONArray().put(INTERPRETER_LANGUAGE_ARG)),
+                ),
+        )
+        if (STOP_INTERPRETER in names) functions.put(
+            JSONObject()
+                .put("name", STOP_INTERPRETER)
+                .put(
+                    "description",
+                    "Leave the face-to-face interpreter mode and go back to the normal assistant. Call it only when the user " +
+                        "says 통역 그만, 통역 끝, 통역 종료, or clearly asks to stop interpreting.",
                 ),
         )
         if (SET_ASSISTANT_MODE in names) functions.put(

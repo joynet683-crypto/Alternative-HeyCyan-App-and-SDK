@@ -74,6 +74,22 @@ object AssistantPrefs {
     }
 
     /**
+     * "🌐 마주보기 실시간 통역" (reader: ai/live/InterpreterMode): the target language and the three
+     * toggles of the split-screen interpreter. Whether the mode is on right now belongs to the
+     * running Live session, not to a stored value.
+     */
+    object Interpreter : PrefsFile("interpreter_mode") {
+        /** An InterpreterLanguage id: ENGLISH, JAPANESE, CHINESE, SPANISH, VIETNAMESE or THAI. */
+        val language = string("language", "ENGLISH")
+        /** 상대방 화면(위쪽 절반)을 180° 돌려 테이블 건너편에서 바로 읽게 한다(기본 켜짐). */
+        val partnerRotated = boolean("partner_rotated", true)
+        /** 폰 마이크 우선: 통역 중에는 안경 마이크 대신 휴대전화 마이크로 건너편 목소리를 받는다. */
+        val phoneMicFirst = boolean("phone_mic_first", true)
+        /** 조용한 통역: 통역 음성을 내보내지 않고 화면 글자만 보여준다. */
+        val quiet = boolean("quiet", false)
+    }
+
+    /**
      * Personal Gemini API key (Google AI Studio, `AQ.…` auth key or legacy `AIza…`): connects straight
      * to Google instead of the CyanBridge relay. The key itself lives in [GeminiDirectSecrets].
      */
@@ -132,7 +148,7 @@ object AssistantPrefs {
     val files: List<PrefsFile> = listOf(
         Provider, WakeWord, ImageQuestions, LegacyVisionProfile, Language, GeminiLive,
         GeminiDirect, GeminiDirectSecrets,
-        AssistantSecretary,
+        AssistantSecretary, Interpreter,
         RemoteOpenAi, RemoteOpenAiSecrets, QuestionRouting,
     )
 }
