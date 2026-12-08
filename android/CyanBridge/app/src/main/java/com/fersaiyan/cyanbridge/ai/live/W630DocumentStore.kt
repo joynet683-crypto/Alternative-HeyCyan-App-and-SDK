@@ -1,70 +1,161 @@
 package com.fersaiyan.cyanbridge.ai.live
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.content.FileProvider
 import java.io.File
+
+/**
+ * The four storage folders the W630 app writes to, each in the public collection Android's own apps
+ * read: memos where Obsidian can open them, photos in the Gallery, videos in the Gallery/player, and
+ * the shorts queue in Documents so `.md`, `.json`, `.jpg` and `.mp4` all save without MediaStore
+ * rejecting a MIME type.
+ */
+enum class W630Folder(
+    val folder: String,
+    val baseDir: String,
+    val title: String,
+    val hint: String,
+) {
+    MEMOS("W630_Memos", Environment.DIRECTORY_DOCUMENTS, "메모", "옵시디언"),
+    PHOTOS("W630_Photos", Environment.DIRECTORY_PICTURES, "사진", "갤러리"),
+    VIDEOS("W630_Videos", Environment.DIRECTORY_MOVIES, "일반 영상", "갤러리·플레이어"),
+    SHORTS("W630_Shorts", Environment.DIRECTORY_DOCUMENTS, "쇼츠", "편집 대기열"),
+    ;
+
+    /** "Documents/W630_Memos", the path a file manager and Obsidian show. */
+    val pathLabel: String get() = "$baseDir/$folder"
+}
+
+/** One stored file, either a MediaStore row or a file in the app's own fallback folder. */
+data class W630File(
+    val name: String,
+    val pathLabel: String,
+    val sizeBytes: Long,
+    val modifiedMs: Long,
+    val mimeType: String,
+    val contentUri: Uri?,
+    val filePath: String?,
+)
 
 /**
  * Writes the AI 비서관's files where a file manager or Obsidian can open them.
  *
- * On Android 10+ (this app starts at API 29) each file is a MediaStore Documents row under
- * `Documents/<folder>` — no storage permission needed, and `Documents/W630_Memos` can be added to an
- * Obsidian vault directly. If MediaStore refuses the insert, the same relative folder is written under
- * the app's external files directory, so a memo is never lost; [folderLabel] tells the user which of
- * the two is in use.
+ * On Android 10+ (this app starts at API 29) each file is a MediaStore row under
+ * `Documents/W630_Memos`, `Pictures/W630_Photos`, `Movies/W630_Videos` or `Documents/W630_Shorts` —
+ * no storage permission needed, and `Documents/W630_Memos` can be added to an Obsidian vault
+ * directly. If MediaStore refuses the insert, the same relative folder is written under the app's
+ * external files directory, so a memo or photo is never lost; [files] lists both, and [pathLabel]
+ * tells the user which of the two is in use.
  */
 class W630DocumentStore(context: Context) {
     private val appContext = context.applicationContext
 
     /** What the user sees for the memo folder. */
-    fun memoFolderLabel(): String = folderLabel(MEMO_FOLDER)
+    fun memoFolderLabel(): String = pathLabel(W630Folder.MEMOS)
 
-    fun shortsFolderLabel(): String = folderLabel(SHORTS_FOLDER)
+    fun shortsFolderLabel(): String = pathLabel(W630Folder.SHORTS)
 
-    fun folderLabel(folder: String): String =
+    fun pathLabel(folder: W630Folder): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${Environment.DIRECTORY_DOCUMENTS}/$folder"
+            folder.pathLabel
         } else {
-            appFolder(folder).absolutePath
+            appFolder(folder.folder).absolutePath
         }
+
+    /** Legacy label lookup by folder name, for callers holding a stored string. */
+    fun folderLabel(folder: String): String {
+        val known = W630Folder.entries.firstOrNull { it.folder == folder }
+        return if (known != null) pathLabel(known) else "${Environment.DIRECTORY_DOCUMENTS}/$folder"
+    }
+
+    fun write(folder: W630Folder, displayName: String, mimeType: String, bytes: ByteArray): String =
+        write(folder.folder, displayName, mimeType, bytes, folder.baseDir)
 
     /**
      * Writes [bytes] as [displayName] inside [folder] (which may hold a sub-folder). Returns the
-     * written path to show the user; throws only when neither location accepted the file.
+     * path shown to the user; throws only when neither location accepted the file.
      */
-    fun write(folder: String, displayName: String, mimeType: String, bytes: ByteArray): String {
-        writeToMediaStore(folder, displayName, mimeType, bytes)?.let { return it }
+    fun write(
+        folder: String,
+        displayName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        baseDir: String = Environment.DIRECTORY_DOCUMENTS,
+    ): String {
+        writeToMediaStore(folder, displayName, mimeType, bytes, baseDir)?.let { return it }
         return writeToAppFolder(folder, displayName, bytes)
     }
 
-    private fun writeToMediaStore(folder: String, displayName: String, mimeType: String, bytes: ByteArray): String? {
+    private fun writeToMediaStore(
+        folder: String,
+        displayName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        baseDir: String,
+    ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return runCatching {
-            val resolver = appContext.contentResolver
-            val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val pending = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/$folder")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(collection, pending) ?: return null
-            val opened = resolver.openOutputStream(uri)
-            if (opened == null) {
-                resolver.delete(uri, null, null)
-                return null
-            }
-            opened.use { it.write(bytes) }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            "${Environment.DIRECTORY_DOCUMENTS}/$folder/$displayName"
-        }.getOrElse { error ->
-            Log.w(TAG, "MediaStore write failed for $displayName: ${error.javaClass.simpleName}")
-            null
+        insertRow(collectionFor(baseDir, mimeType), folder, displayName, mimeType, bytes, baseDir)
+            ?.let { return it }
+        // Pictures/Movies collections reject a mismatched MIME type (and some OEMs reject more than
+        // that); MediaStore.Files accepts every type, and an image row still appears in the Gallery.
+        if (collectionFor(baseDir, mimeType) != MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)) {
+            insertRow(
+                MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                folder,
+                displayName,
+                mimeType,
+                bytes,
+                baseDir,
+            )?.let { return it }
         }
+        return null
+    }
+
+    private fun collectionFor(baseDir: String, mimeType: String): Uri {
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        return when {
+            baseDir == Environment.DIRECTORY_PICTURES && mimeType.startsWith("image/") ->
+                MediaStore.Images.Media.getContentUri(volume)
+            baseDir == Environment.DIRECTORY_MOVIES && mimeType.startsWith("video/") ->
+                MediaStore.Video.Media.getContentUri(volume)
+            else -> MediaStore.Files.getContentUri(volume)
+        }
+    }
+
+    private fun insertRow(
+        collection: Uri,
+        folder: String,
+        displayName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        baseDir: String,
+    ): String? = runCatching {
+        val resolver = appContext.contentResolver
+        val pending = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$baseDir/$folder")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, pending) ?: return@runCatching null
+        val opened = resolver.openOutputStream(uri)
+        if (opened == null) {
+            resolver.delete(uri, null, null)
+            return@runCatching null
+        }
+        opened.use { it.write(bytes) }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        "$baseDir/$folder/$displayName"
+    }.getOrElse { error ->
+        Log.w(TAG, "MediaStore write failed for $displayName in $collection: ${error.javaClass.simpleName}")
+        null
     }
 
     private fun writeToAppFolder(folder: String, displayName: String, bytes: ByteArray): String {
@@ -79,9 +170,121 @@ class W630DocumentStore(context: Context) {
     private fun appFolder(folder: String): File =
         File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, folder)
 
+    /** Everything stored in [folder] (including shorts sub-folders), newest first. */
+    fun files(folder: W630Folder): List<W630File> {
+        val collected = LinkedHashMap<String, W630File>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { queryMediaStore(folder) }
+                .onSuccess { rows -> rows.forEach { collected[it.pathLabel] = it } }
+                .onFailure { error ->
+                    Log.w(TAG, "MediaStore listing failed for ${folder.folder}: ${error.javaClass.simpleName}")
+                }
+        }
+        runCatching { queryAppFolder(folder) }
+            .onSuccess { rows -> rows.forEach { collected.putIfAbsent(it.pathLabel, it) } }
+        return collected.values.sortedByDescending { it.modifiedMs }
+    }
+
+    fun count(folder: W630Folder): Int = files(folder).size
+
+    private fun queryMediaStore(folder: W630Folder): List<W630File> {
+        val prefix = "${folder.baseDir}/${folder.folder}"
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+        )
+        val selection = "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)"
+        val args = arrayOf("$prefix/", "$prefix/%")
+        val rows = mutableListOf<W630File>()
+        appContext.contentResolver.query(
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            projection,
+            selection,
+            args,
+            "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+            val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+            val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idColumn)
+                val name = cursor.getString(nameColumn).orEmpty()
+                if (name.isBlank()) continue
+                val relative = cursor.getString(pathColumn).orEmpty()
+                rows += W630File(
+                    name = name,
+                    pathLabel = "$relative$name".removeSuffix("/"),
+                    sizeBytes = cursor.getLong(sizeColumn),
+                    modifiedMs = cursor.getLong(modifiedColumn) * 1_000L,
+                    mimeType = cursor.getString(mimeColumn).orEmpty(),
+                    contentUri = ContentUris.withAppendedId(
+                        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                        id,
+                    ),
+                    filePath = null,
+                )
+            }
+        }
+        return rows
+    }
+
+    private fun queryAppFolder(folder: W630Folder): List<W630File> {
+        val root = appFolder(folder.folder)
+        if (!root.exists()) return emptyList()
+        val rows = mutableListOf<W630File>()
+        runCatching {
+            root.walkTopDown()
+                .onEnter { !it.name.startsWith(".") }
+                .filter { it.isFile }
+                .take(MAX_FALLBACK_FILES)
+                .forEach { file ->
+                    rows += W630File(
+                        name = file.name,
+                        pathLabel = file.absolutePath,
+                        sizeBytes = file.length(),
+                        modifiedMs = file.lastModified(),
+                        mimeType = guessMimeType(file.name),
+                        contentUri = null,
+                        filePath = file.absolutePath,
+                    )
+                }
+        }.onFailure { Log.w(TAG, "Fallback listing failed for ${folder.folder}: ${it.javaClass.simpleName}") }
+        return rows
+    }
+
+    /** A URI a viewer app can open for [file]: its MediaStore row, or a FileProvider URI. */
+    fun openUri(file: W630File): Uri? {
+        file.contentUri?.let { return it }
+        val path = file.filePath ?: return null
+        return runCatching {
+            FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", File(path))
+        }.getOrNull()
+    }
+
+    private fun guessMimeType(name: String): String = when {
+        name.endsWith(".md", ignoreCase = true) -> "text/markdown"
+        name.endsWith(".json", ignoreCase = true) -> "application/json"
+        name.endsWith(".jpg", ignoreCase = true) || name.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
+        name.endsWith(".png", ignoreCase = true) -> "image/png"
+        name.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+        name.endsWith(".txt", ignoreCase = true) -> "text/plain"
+        else -> "application/octet-stream"
+    }
+
     companion object {
         private const val TAG = "W630DocumentStore"
         const val MEMO_FOLDER = "W630_Memos"
-        const val SHORTS_FOLDER = "W630_ShortsQueue"
+        const val PHOTO_FOLDER = "W630_Photos"
+        const val VIDEO_FOLDER = "W630_Videos"
+        const val SHORTS_FOLDER = "W630_Shorts"
+        private const val MAX_FALLBACK_FILES = 500
     }
 }

@@ -201,6 +201,32 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **알려진 제약**: 시스템 프롬프트·게이팅은 **다음 Live 세션 시작부터** 적용(세션 중에는 `set_assistant_mode`가 앱 모드만 바꾸고 모델은 도구 응답으로 새 모드를 따름). 폰 단독 세션은 카메라 소스가 없어 메모가 텍스트만 저장됩니다.
 - **비용 안전장치**: 개인 키(direct) 세션의 게이팅 프레임은 사진 질문용 20장 예산을 쓰지 않고, 대신 설정에서 게이팅을 끌 수 있습니다. 릴레이(무료·Economy) 세션은 기존 이미지 한도 안에서만 게이팅됩니다.
 
+### P2e. 폰 카메라 Live · 모드별 자동 프레임 · 3단 UI · 4대 저장 폴더 (완료 — 2026-12-08)
+
+사용자 요청 4건을 한 번에 반영했습니다: ① 안경이 없을 때 휴대전화 카메라로 같은 비서관 기능 ② 프레임 게이팅 스위치 제거하고 모드가 자동 결정 ③ 어수선한 설정 화면을 3단으로 압축하고 `? 도움말` 화면 분리 ④ 저장 폴더 4개 + 타일 한 번에 열기.
+
+- [x] **폰 카메라 Live (안경 미연결 시)**
+  - `PhoneCameraLive.shouldUse()`: HeyCyan(W630)이 블루투스로 연결되어 있지 않거나 안경 프로필이 없을 때만 참 — 다른 안경 계열은 각자의 카메라 경로를 그대로 씀
+  - 카메라: **CameraX 미도입**(의존성 추가 없이 빌드 유지) — `Camera2 + ImageReader(YUV_420_888)`로 2 FPS 프레임, 센서 회전 보정 후 JPEG 75%로 인코딩(`PhoneCameraLive.kt`)
+  - Live 화면(`activity_gemini_live.xml`)에 **미리보기 카드**(200dp) + `전·후면 전환` + `사진 저장` 버튼. `사진 저장`은 `Pictures/W630_Photos/W630_<시각>.jpg`로 저장
+  - 프레임은 `GeminiLiveVisionController.onPhoneCameraFrame()` → 모드 게이트 → `client.sendContextFrame()` → `GeminiLiveFrameArchive`(60초 링) → `save_memory_log` 메모 사진 · `trigger_shorts_pipeline` 프레임까지 **안경과 완전히 같은 경로**
+  - 카메라 권한은 Live 시작 시 1회 요청, 거부하면 음성만 사용. 화면을 벗어나면 카메라를 놓고 돌아오면 다시 켬
+- [x] **모드별 자동 프레임 게이팅**
+  - `GeminiLiveFrameGate.intervals(mode)`: **기본 4초 · 점검 2초 · 침묵 5초**(평소), 발화 중에는 세 모드 모두 **1초**
+  - 설정 화면의 '프레임 게이팅' 스위치 삭제. 저장된 이전 값은 읽지 않으며 `frameGatingEnabled()`는 호환용으로만 남김
+  - 같은 장면(8×8 흑백 서명)은 다시 보내지 않는 절약 로직은 그대로
+- [x] **3단 설정 화면 + `? 도움말`**
+  - `GeminiDirectDestination`: ① 연결 상태·키(저장된 키는 접히고 `키 변경`으로 펼침) ② AI 비서관(기본/점검/침묵 칩 + 비프음·진동 + 폰 카메라 Live + 메모 테스트) ③ 저장소 2×2 타일. 모델 선택은 '고급 설정'으로 접음
+  - `W630HelpDestination`(새 화면, 상단 `? 도움말` 버튼): 3모드·자동 프레임 표, 음성 명령어, 폰 카메라/안경 안내, 4개 폴더, 옵시디언 팁, 과금·개인정보
+- [x] **저장 폴더 4개 + 원탭 열기**
+  - `W630Folder` enum + `W630DocumentStore`: **`Documents/W630_Memos`**(.md+.jpg) · **`Pictures/W630_Photos`**(.jpg) · **`Movies/W630_Videos`**(.mp4) · **`Documents/W630_Shorts`**(대본·프레임·handoff.json)
+  - MIME 거부를 조용히 넘기지 않음: Pictures는 `MediaStore.Images`, Movies는 `MediaStore.Video`, 나머지는 `MediaStore.Files`로 넣고, 실패하면 `Files`로 한 번 더, 그래도 실패하면 앱 외부 저장소 폴더로 폴백(로그 남김). 타일 개수는 실제 폴더를 조회해 표시
+  - 타일 탭 → `DocumentsUI` 문서 URI(`primary:Documents/W630_Memos`)로 파일 앱 열기, 인텐트를 받을 앱이 없으면 **앱 내 파일 목록 시트**가 바로 열림(각 파일 탭=열기, `공유` 버튼)
+  - 쇼츠 폴더 이름을 `W630_ShortsQueue` → **`W630_Shorts`** 로 변경(사용자 요청 명칭)
+- **구현 파일**: `ai/live/PhoneCameraLive.kt`, `GeminiLiveVisionController.kt`, `GeminiLiveFrameGate.kt`, `W630DocumentStore.kt`, `W630StorageActions.kt`, `GeminiDirectDestination.kt`, `W630HelpDestination.kt`, `GeminiLiveDestination.kt`, `ui/nav/AppRoute.kt`(`GEMINI_HELP`), `plugins/settings/PluginSettingsUi.kt`(상단 액션), `res/layout/activity_gemini_live.xml`, `shared/.../prefs/AssistantPrefs.kt`(`phone_camera_live`)
+- **실기에서 확인할 것**: ① 폰 후면/전면 화면이 바로 서는지(센서 회전) ② 말할 때 1초 간격으로 프레임이 올라가는지 ③ 메모에 폰 사진이 붙는지 ④ 삼성 '내 파일'이 `Documents/W630_Memos` 폴더 URI를 여는지, 안 되면 앱 내 목록이 뜨는지 ⑤ `Pictures/W630_Photos`가 갤러리에 보이는지
+- **남은 한계**: Live 화면이 떠 있을 때만 폰 카메라가 동작(백그라운드 서비스 세션은 안경 카메라 경로만). `Movies/W630_Videos`는 앱이 아직 mp4를 만들지 않아 사용자가 넣은 영상만 쌓임(P6에서 채움)
+
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
 - [ ] 각 모드: 시스템 프롬프트 + 이미지 질문 프롬프트 + 답변 길이 상한(스피커용 2~3문장)
@@ -221,7 +247,7 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 ### P6. 안경 실기 영상 순환 버퍼 (W630 수령 후)
 - [ ] W630 펌웨어의 실제 스트림 방식(H.264/JPEG, fps, 해상도)을 `GattServiceProbe`·Wi-Fi P2P 로그로 확인
 - [ ] 현재의 60초 JPEG 링 버퍼(`GeminiLiveFrameArchive`)를 하드웨어 영상 녹화 버퍼로 교체하고, `trigger_shorts_pipeline`이 mp4 클립까지 핸드오프하도록 확장
-- **수용 기준**: "방금 장면 영상으로 남겨" 후 `W630_ShortsQueue`에 재생 가능한 클립이 생김
+- **수용 기준**: "방금 장면 영상으로 남겨" 후 `Documents/W630_Shorts`에 재생 가능한 클립이 생김
 
 ## 4. APK 받아서 설치하는 방법
 
@@ -265,6 +291,5 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 1. **폰에서 P2 실기 확인**: 설정 → Gemini 직접 연결 → 키 저장 → 연결 테스트(ms 기록) → 실시간 대화 시작
    - 잘 되면: 테스트 결과의 `첫 음성` ms와 실제 체감 지연을 기록해 두세요(모델 변경 비교의 기준).
 2. P1 실기 체크리스트(안경 수령일)
-3. (개선 후보) 휴대전화 카메라로 Live 중 사진 질문: 시스템 카메라 인텐트 + FileProvider(이미 존재)로 가능하나,
-   카메라 앱으로 이동하는 동안 알림 권한이 없으면 세션이 멈추는 문제가 있어 별도 프리뷰/권한 설계가 필요합니다.
+3. (완료, P2e) 휴대전화 카메라 Live — Camera2 프리뷰 카드 + 모드 게이트 연동까지 구현. 실기에서 회전·발열 확인 필요.
 4. P3 한국어 모드 프리셋 3종

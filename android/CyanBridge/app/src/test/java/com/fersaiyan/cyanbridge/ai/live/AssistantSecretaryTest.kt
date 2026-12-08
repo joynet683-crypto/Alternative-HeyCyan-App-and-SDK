@@ -36,13 +36,43 @@ class AssistantSecretaryTest {
     }
 
     @Test
-    fun `frame gate is four seconds idle and one second while speaking`() {
-        assertEquals(4_000L, GeminiLiveFrameGate.intervalMs(userSpeaking = false))
-        assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(userSpeaking = true))
-        assertTrue(GeminiLiveFrameGate.isDue(nowMs = 10_000L, lastFrameSentMs = 6_000L, userSpeaking = false))
-        assertFalse(GeminiLiveFrameGate.isDue(nowMs = 7_000L, lastFrameSentMs = 6_000L, userSpeaking = false))
-        assertTrue(GeminiLiveFrameGate.isDue(nowMs = 7_000L, lastFrameSentMs = 6_000L, userSpeaking = true))
-        assertTrue(GeminiLiveFrameGate.isDue(nowMs = 1L, lastFrameSentMs = 0L, userSpeaking = false))
+    fun `frame gate follows the assistant mode`() {
+        assertEquals(4_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = false))
+        assertEquals(2_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.INSPECTION, userSpeaking = false))
+        assertEquals(5_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.PASSIVE, userSpeaking = false))
+        assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = true))
+        assertTrue(
+            GeminiLiveFrameGate.isDue(
+                nowMs = 10_000L, lastFrameSentMs = 6_000L, mode = AssistantMode.DEFAULT, userSpeaking = false,
+            ),
+        )
+        assertFalse(
+            GeminiLiveFrameGate.isDue(
+                nowMs = 7_000L, lastFrameSentMs = 6_000L, mode = AssistantMode.DEFAULT, userSpeaking = false,
+            ),
+        )
+        // 점검 모드 asks for a frame every two seconds instead of four.
+        assertTrue(
+            GeminiLiveFrameGate.isDue(
+                nowMs = 8_000L, lastFrameSentMs = 6_000L, mode = AssistantMode.INSPECTION, userSpeaking = false,
+            ),
+        )
+        // 침묵 대기 waits five seconds.
+        assertFalse(
+            GeminiLiveFrameGate.isDue(
+                nowMs = 10_000L, lastFrameSentMs = 6_000L, mode = AssistantMode.PASSIVE, userSpeaking = false,
+            ),
+        )
+        assertTrue(
+            GeminiLiveFrameGate.isDue(
+                nowMs = 7_000L, lastFrameSentMs = 6_000L, mode = AssistantMode.DEFAULT, userSpeaking = true,
+            ),
+        )
+        assertTrue(
+            GeminiLiveFrameGate.isDue(
+                nowMs = 1L, lastFrameSentMs = 0L, mode = AssistantMode.DEFAULT, userSpeaking = false,
+            ),
+        )
     }
 
     @Test

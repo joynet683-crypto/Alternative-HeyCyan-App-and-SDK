@@ -2,6 +2,7 @@ package com.fersaiyan.cyanbridge.ai.live
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Log
 import com.fersaiyan.cyanbridge.plugins.walkingaid.WalkingAidLiveVideoCapture
 import com.fersaiyan.cyanbridge.plugins.walkingaid.WalkingAidVideoMode
@@ -62,9 +63,20 @@ class GeminiLiveVisionController(
     private var streamJob: Job? = null
     @Volatile private var streamFailed = false
 
-    /** AI 비서관 모드's VAD-linked frame gating (every 4 s idle, 1 FPS while the user speaks). */
+    /** AI 비서관 모드's VAD-linked frame gating (mode cadence while idle, 1 FPS while the user speaks). */
     private var assistantGateJob: Job? = null
     private var lastGatedFrameMs = 0L
+
+    /**
+     * Phone camera as the vision source (no glasses connected): the Live screen's camera hands over
+     * ready JPEGs, and the same gate decides when one goes to Gemini.
+     */
+    private var phoneCameraActive = false
+    /** This session chose the phone camera; every restart keeps it (see [start]). */
+    @Volatile private var phonePreferred = false
+    private val latestPhoneFrame = AtomicReference<PhoneFrame?>(null)
+
+    private class PhoneFrame(val jpeg: ByteArray, val atMs: Long)
 
     /** Shared with the physical photo button so two captures never run on the glasses at once. */
     val captureLock = Mutex()
@@ -84,7 +96,14 @@ class GeminiLiveVisionController(
 
     fun start() {
         if (active) return
+        // The Live screen decided the phone camera stands in for the glasses: keep that on a restart.
+        if (phonePreferred) {
+            startPhoneCameraSource()
+            return
+        }
         active = true
+        phoneCameraActive = false
+        latestPhoneFrame.set(null)
         val streamMode = liveVideoMode()
         if (streamMode != null) {
             startGlassesStream(streamMode)
@@ -111,6 +130,8 @@ class GeminiLiveVisionController(
     fun stop() {
         active = false
         userSpeaking = false
+        phoneCameraActive = false
+        latestPhoneFrame.set(null)
         metaFramePendingForSpeechWindow = false
         stillJob?.cancel()
         stillJob = null
@@ -140,6 +161,7 @@ class GeminiLiveVisionController(
 
     fun close() {
         stop()
+        phonePreferred = false
         scope.cancel()
     }
 
@@ -149,6 +171,11 @@ class GeminiLiveVisionController(
             val changedToSpeaking = speaking && !userSpeaking
             val changedToSilent = !speaking && userSpeaking
             userSpeaking = speaking
+            if (phoneCameraActive) {
+                // The phone hands frames over continuously; a new speech turn sends the newest at once.
+                if (changedToSpeaking) maybeSendPhoneFrame()
+                return@launch
+            }
             if (photoAtSpeechEnd()) {
                 // HeyCyan over its own mic: the glasses drop mic audio while a photo transfers, so the
                 // still is taken once the user stops talking. The turn is held from the end of speech;
@@ -269,26 +296,92 @@ class GeminiLiveVisionController(
     }
 
     /**
-     * AI 비서관 모드 (Phase 1): keeps the model's view current without a 1 FPS stream all the time.
-     * A frame goes every [GeminiLiveFrameGate.IDLE_INTERVAL_MS] while the wearer is quiet and every
-     * [GeminiLiveFrameGate.SPEECH_INTERVAL_MS] from the moment the speech detector hears them.
-     * Frames land in [GeminiLiveFrameArchive] through `client.sendVideoFrame`, so the newest one is
-     * what a memo carries and the last minute is what a shorts package copies.
+     * AI 비서관 모드: keeps the model's view current without a 1 FPS stream all the time.
+     * A frame goes at the selected mode's idle cadence while the wearer is quiet (기본 4 s, 점검 2 s,
+     * 침묵 5 s) and every [GeminiLiveFrameGate.SPEECH_INTERVAL_MS] from the moment the speech detector
+     * hears them. Frames land in [GeminiLiveFrameArchive] through `client.sendContextFrame`, so the
+     * newest one is what a memo carries and the last minute is what a shorts package copies.
+     *
+     * [always] keeps the loop running for the phone camera, where the gate is the only path frames
+     * take to Gemini and therefore must not depend on the assistant switch.
      */
-    private fun startAssistantGating() {
-        if (!AssistantSecretary.isEnabled(appContext) || !AssistantSecretary.frameGatingEnabled(appContext)) return
+    private fun startAssistantGating(always: Boolean = false) {
+        if (!always && !AssistantSecretary.isEnabled(appContext)) return
         assistantGateJob?.cancel()
         assistantGateJob = scope.launch {
             while (active) {
                 delay(ASSISTANT_GATE_TICK_MS)
                 if (!active) break
-                maybeSendGatedFrame()
+                if (phoneCameraActive) maybeSendPhoneFrame() else maybeSendGatedFrame()
             }
         }
-        onStatus("AI 비서관: 프레임 게이팅 켜짐 (평소 4초 · 말할 때 1초)")
+        onStatus("AI 비서관: 자동 프레임 최적화 (${AssistantSecretary.frameGateDescription(appContext)})")
+    }
+
+    /**
+     * Switches this session's vision to the phone camera (no glasses connected). The Live screen owns
+     * the camera itself and hands over encoded frames through [onPhoneCameraFrame].
+     */
+    fun startPhoneCameraSource() {
+        phonePreferred = true
+        if (active) {
+            phoneCameraActive = true
+            return
+        }
+        active = true
+        phoneCameraActive = true
+        lastGatedFrameMs = 0L
+        lastSentSignature = null
+        onStatus("폰 카메라 Live: 휴대전화 카메라를 시야로 씁니다 (${AssistantSecretary.frameGateDescription(appContext)})")
+        startAssistantGating(always = true)
+    }
+
+    /** One frame from the phone camera, already JPEG-encoded; the gate decides when it is sent. */
+    fun onPhoneCameraFrame(jpeg: ByteArray, atMs: Long) {
+        if (!active || !phoneCameraActive || jpeg.isEmpty()) return
+        latestPhoneFrame.set(PhoneFrame(jpeg, atMs))
+    }
+
+    /** Sends the newest phone frame if the mode's cadence allows it and the view has changed. */
+    private fun maybeSendPhoneFrame() {
+        if (!phoneCameraActive) return
+        if (!client.contextFrameAllowed()) return
+        val frame = latestPhoneFrame.get() ?: return
+        val now = System.currentTimeMillis()
+        if (now - frame.atMs > PHONE_FRAME_MAX_AGE_MS) return
+        val mode = AssistantSecretary.mode(appContext)
+        val lastSent = maxOf(lastGatedFrameMs, lastVideoFrameSentMs)
+        if (!GeminiLiveFrameGate.isDue(now, lastSent, mode, userSpeaking)) return
+        val signature = jpegSignature(frame.jpeg) ?: return
+        if (!sceneChanged(signature)) {
+            lastGatedFrameMs = now
+            return
+        }
+        if (client.sendContextFrame(frame.jpeg)) {
+            lastSentSignature = signature
+            lastGatedFrameMs = now
+            lastVideoFrameSentMs = now
+            Log.i(TAG, "Phone camera gated frame sent (${frame.jpeg.size} bytes, speaking=$userSpeaking)")
+        }
+    }
+
+    /** An 8x8 grey signature of an encoded frame, decoded small: same view detection as the glasses path. */
+    private fun jpegSignature(jpeg: ByteArray): IntArray? {
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = 8
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val bitmap = runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options) }.getOrNull()
+            ?: return null
+        return try {
+            bitmap.signature()
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun maybeSendGatedFrame() {
+        if (phoneCameraActive) return
         if (streamJob == null || streamFailed) return
         if (encodingInProgress.get()) return
         if (!client.contextFrameAllowed()) return
@@ -296,7 +389,7 @@ class GeminiLiveVisionController(
         val now = System.currentTimeMillis()
         if (now - frame.timestampMs > STREAM_FRAME_MAX_AGE_MS) return
         val lastSent = maxOf(lastGatedFrameMs, lastVideoFrameSentMs)
-        if (!GeminiLiveFrameGate.isDue(now, lastSent, userSpeaking)) return
+        if (!GeminiLiveFrameGate.isDue(now, lastSent, AssistantSecretary.mode(appContext), userSpeaking)) return
         // The stream replaces and recycles its bitmaps; encode a copy so a gated send cannot race it.
         val snapshot = runCatching { frame.bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return
         val signature = snapshot.signature()
@@ -585,6 +678,8 @@ class GeminiLiveVisionController(
         const val TUNEBUDS_MIC_BEFORE_VIDEO_MS = 12_000L
         /** How often the AI 비서관 gate checks whether the next gated frame is due. */
         const val ASSISTANT_GATE_TICK_MS = 250L
+        /** A phone frame older than this no longer shows what the user is looking at. */
+        const val PHONE_FRAME_MAX_AGE_MS = 2_500L
         const val END_PHOTO_DEBOUNCE_MS = 400L
         const val TAG = "GeminiLiveVision"
         const val MAX_FRAME_EDGE_PX = 768

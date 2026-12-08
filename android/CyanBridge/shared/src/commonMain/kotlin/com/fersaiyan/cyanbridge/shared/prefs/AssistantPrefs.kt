@@ -64,6 +64,8 @@ object AssistantPrefs {
         val feedback = boolean("feedback_enabled", true)
         /** VAD-linked frame gating: every 4 s while idle, 1 FPS while the user speaks. */
         val frameGating = boolean("frame_gating_enabled", true)
+        /** "폰 카메라 Live": with no glasses connected, the phone camera is the vision source. */
+        val phoneCameraLive = boolean("phone_camera_live", true)
         /** Memos written by save_memory_log so far (counted here: MediaStore rows of other apps are not readable). */
         val memoCount = int("memo_count", 0)
         val lastMemoPath = string("last_memo_path", "")

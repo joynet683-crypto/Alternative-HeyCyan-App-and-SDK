@@ -2,16 +2,28 @@ package com.fersaiyan.cyanbridge.ai.live
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,9 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.fersaiyan.cyanbridge.plugins.settings.PluginFieldLabel
@@ -45,14 +59,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → Gemini 직접 연결: paste a personal Google AI Studio key (`AQ.…` auth key or the older
- * `AIza…` standard key), choose the Live model,
- * test the connection with real latencies, and start a phone-only voice session.
+ * Settings → Gemini 직접 연결, in three compact sections:
  *
- * The key is stored in the app's encrypted preferences and only ever leaves the device in a request
- * to generativelanguage.googleapis.com; this screen shows a masked form of it and never the key.
+ * 1. 연결 상태 & API 키 — one status banner, `Live 시작`, `연결 테스트`, and the key field only while
+ *    it is needed (a saved key collapses behind `키 변경`).
+ * 2. AI 비서관 모드 — the three modes as one chip row; the frame cadence follows the mode, so there
+ *    is no gating switch to explain.
+ * 3. 저장소 — the four folders as a 2×2 grid with their item counts; a tap opens the folder in the
+ *    file manager and always offers the in-app file list.
+ *
+ * Everything a first-time user needs to read lives in the `? 도움말` screen instead of on this page.
  */
 class GeminiDirectDestination : NavScreen() {
+
+    private data class FolderSummary(val count: Int, val label: String)
 
     private data class ScreenState(
         val keySaved: Boolean = false,
@@ -68,15 +88,18 @@ class GeminiDirectDestination : NavScreen() {
         val assistantEnabled: Boolean = false,
         val assistantModeId: String = AssistantMode.DEFAULT.id,
         val assistantFeedback: Boolean = true,
-        val assistantGating: Boolean = true,
-        val memoCount: Int = 0,
-        val memoFolder: String = "",
+        val phoneCameraLive: Boolean = true,
         val lastMemoPath: String = "",
-        val shortsCount: Int = 0,
-        val shortsFolder: String = "",
+        val folders: Map<W630Folder, FolderSummary> = emptyMap(),
+        val foldersLoading: Boolean = true,
     )
 
     private var screen by mutableStateOf(ScreenState())
+
+    /** The folder whose in-app file list is open, and what it holds. */
+    private var viewerFolder by mutableStateOf<W630Folder?>(null)
+    private var viewerFiles by mutableStateOf<List<W630File>>(emptyList())
+    private var viewerLoading by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,7 +115,6 @@ class GeminiDirectDestination : NavScreen() {
     private fun refresh() {
         val context = applicationContext
         val last = GeminiDirectPrefs.lastTest(context)
-        val documents = W630DocumentStore(context)
         screen = screen.copy(
             keySaved = GeminiDirectPrefs.hasKey(context),
             maskedKey = GeminiDirectPrefs.maskedKey(context),
@@ -112,13 +134,26 @@ class GeminiDirectDestination : NavScreen() {
             assistantEnabled = AssistantSecretary.isEnabled(context),
             assistantModeId = AssistantSecretary.mode(context).id,
             assistantFeedback = AssistantSecretary.feedbackEnabled(context),
-            assistantGating = AssistantSecretary.frameGatingEnabled(context),
-            memoCount = AssistantSecretary.memoCount(context),
-            memoFolder = documents.memoFolderLabel(),
+            phoneCameraLive = PhoneCameraLive.isEnabled(context),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
-            shortsCount = AssistantSecretary.shortsCount(context),
-            shortsFolder = documents.shortsFolderLabel(),
         )
+        refreshFolders()
+    }
+
+    /** Counts what is really on disk, so a tile never claims files the folder does not hold. */
+    private fun refreshFolders() {
+        lifecycleScope.launch {
+            val folders = withContext(Dispatchers.IO) {
+                val store = W630DocumentStore(applicationContext)
+                W630Folder.entries.associateWith { folder ->
+                    FolderSummary(
+                        count = runCatching { store.count(folder) }.getOrDefault(0),
+                        label = store.pathLabel(folder),
+                    )
+                }
+            }
+            screen = screen.copy(folders = folders, foldersLoading = false)
+        }
     }
 
     private fun setAssistantEnabled(enabled: Boolean) {
@@ -131,10 +166,16 @@ class GeminiDirectDestination : NavScreen() {
         refresh()
     }
 
+    private fun shortModeLabel(mode: AssistantMode): String = when (mode) {
+        AssistantMode.DEFAULT -> "기본"
+        AssistantMode.INSPECTION -> "점검"
+        AssistantMode.PASSIVE -> "침묵"
+    }
+
     private fun assistantModeHelp(mode: AssistantMode): String = when (mode) {
-        AssistantMode.DEFAULT -> "묻는 말에만 2문장으로 답하고, 메모·영상 트리거를 기다립니다."
-        AssistantMode.INSPECTION -> "장비·절차를 관찰하다 순서 누락·이상 징후·위험만 먼저 짧게 알립니다."
-        AssistantMode.PASSIVE -> "부를 때까지 말하지 않고 조용히 기록만 남깁니다. 비프음도 무음입니다."
+        AssistantMode.DEFAULT -> "묻는 말에만 2문장으로 답합니다."
+        AssistantMode.INSPECTION -> "순서 누락·이상 징후·위험을 먼저 알립니다."
+        AssistantMode.PASSIVE -> "부를 때까지 말하지 않고 기록만 남깁니다."
     }
 
     /** Writes one real memo, so the Documents path can be checked before the glasses arrive. */
@@ -230,162 +271,114 @@ class GeminiDirectDestination : NavScreen() {
         )
     }
 
+    /** One tap on a folder: the file manager when it accepts the folder, the in-app list otherwise. */
+    private fun openFolder(folder: W630Folder) {
+        val opened = W630StorageActions.openFolder(this, folder)
+        if (!opened) {
+            Toast.makeText(this, "${folder.pathLabel} 폴더를 앱에서 엽니다", Toast.LENGTH_SHORT).show()
+            openViewer(folder)
+        } else {
+            Toast.makeText(this, "파일 앱에서 ${folder.folder} 폴더를 열었습니다", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openViewer(folder: W630Folder) {
+        viewerFolder = folder
+        viewerLoading = true
+        viewerFiles = emptyList()
+        lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) { W630DocumentStore(applicationContext).files(folder) }
+            viewerFiles = files
+            viewerLoading = false
+        }
+    }
+
+    private fun openFile(folder: W630Folder, file: W630File) {
+        val opened = W630StorageActions.openFile(this, W630DocumentStore(applicationContext), file)
+        if (!opened) Toast.makeText(this, "${file.name}을(를) 열 수 있는 앱이 없습니다", Toast.LENGTH_LONG).show()
+    }
+
+    private fun shareFile(folder: W630Folder, file: W630File) {
+        val shared = W630StorageActions.shareFile(this, W630DocumentStore(applicationContext), file)
+        if (!shared) Toast.makeText(this, "${file.name}을(를) 공유할 수 없습니다", Toast.LENGTH_LONG).show()
+    }
+
     @Composable
     private fun GeminiDirectScreen() {
         var keyInput by remember { mutableStateOf("") }
         var showKey by remember { mutableStateOf(false) }
+        var keyExpanded by remember { mutableStateOf(false) }
         var confirmingDelete by remember { mutableStateOf(false) }
+        var showAdvanced by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
 
-        PluginSettingsScaffold(title = "Gemini 직접 연결", onBack = ::finish) {
+        PluginSettingsScaffold(
+            title = "Gemini 직접 연결",
+            onBack = ::finish,
+            actions = {
+                TextButton(onClick = { startActivity(AppRoute.GEMINI_HELP.intent(this@GeminiDirectDestination)) }) {
+                    Text("? 도움말")
+                }
+            },
+        ) {
+            // ── 1) 연결 상태 & API 키 ────────────────────────────────────────────
             PluginSettingsCard {
-                Text(
-                    "내 Gemini API 키로 Google과 직접 연결합니다.",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "CyanBridge 서버를 거치지 않아 무료 25분/일 제한이 없고, 음성·사진이 곧바로 Google로 갑니다. " +
-                        "사용량은 내 Google AI Studio 키에 과금됩니다(무료 등급 가능). " +
-                        "키는 이 휴대전화에 암호화되어 저장되며 로그·백업으로 나가지 않습니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            PluginSettingsSectionTitle("1. API 키")
-            PluginSettingsCard {
-                Text(
-                    if (screen.keySaved) "저장된 키: ${screen.maskedKey}" else "아직 저장된 키가 없습니다.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = keyInput,
-                    onValueChange = { keyInput = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("gemini_direct_key"),
-                    label = { Text("Gemini API 키 (AQ.… 또는 AIza…)") },
-                    placeholder = { Text("AQ.Ab8… 또는 AIzaSy…") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        TextButton(onClick = { showKey = !showKey }) {
-                            Text(if (showKey) "숨기기" else "표시")
-                        }
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { saveKey(keyInput); keyInput = "" },
-                        modifier = Modifier.testTag("gemini_direct_save"),
-                    ) { Text("키 저장") }
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .background(
+                                color = when {
+                                    screen.testOk == false -> MaterialTheme.colorScheme.error
+                                    screen.keySaved -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outline
+                                },
+                                shape = CircleShape,
+                            ),
+                    )
                     Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = { confirmingDelete = true }, enabled = screen.keySaved) {
-                        Text("키 삭제")
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "발급: aistudio.google.com → API keys → Create API key. 무료 등급도 Live API를 쓸 수 있습니다.\n" +
-                        "새로 만든 키는 AQ.…로 시작합니다. 목록의 가린 값이 아니라 키를 열어 '키 복사'로 전체를 복사하세요.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            PluginSettingsSectionTitle("2. 직접 연결 사용")
-            PluginSettingsCard {
-                PluginSwitchRow(
-                    label = "개인 키 직접 연결 (Direct Gemini Mode)",
-                    checked = screen.enabled && screen.keySaved,
-                    onCheckedChange = { setEnabled(it) },
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    when {
-                        !screen.keySaved -> "키를 저장하면 켤 수 있습니다. 꺼져 있으면 기존 CyanBridge 릴레이 경로를 씁니다."
-                        screen.enabled -> "켜짐: 실시간 대화와 사진 질문이 릴레이 없이 Google로 직접 갑니다."
-                        else -> "꺼짐: 기존 CyanBridge 릴레이 경로를 씁니다. 키는 저장된 채로 남습니다."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            PluginSettingsSectionTitle("3. 실시간 대화 모델")
-            PluginSettingsCard {
-                GeminiDirectPrefs.LIVE_MODELS.forEach { choice ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PluginFilterChip(
-                            selected = screen.liveModel == choice.id,
-                            onClick = {
-                                GeminiDirectPrefs.setLiveModel(applicationContext, choice.id)
-                                refresh()
-                            },
-                            label = choice.label,
+                    Text(
+                        when {
+                            screen.keySaved && screen.testOk == true -> "연결 확인됨"
+                            screen.keySaved -> "키 연결됨"
+                            else -> "미연결"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (screen.keySaved) {
+                        Text(
+                            screen.maskedKey,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        "${choice.id} · ${choice.detail}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
                 }
-                PluginFieldLabel("사진 질문(한 번 묻기) 모델")
-                Spacer(Modifier.height(6.dp))
-                GeminiDirectPrefs.QUESTION_MODELS.forEach { choice ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PluginFilterChip(
-                            selected = screen.questionModel == choice.id,
-                            onClick = {
-                                GeminiDirectPrefs.setQuestionModel(applicationContext, choice.id)
-                                refresh()
-                            },
-                            label = choice.label,
-                        )
-                    }
-                    Text(
-                        "${choice.id} · ${choice.detail}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-
-            PluginSettingsSectionTitle("4. 연결 테스트")
-            PluginSettingsCard {
-                Text(
-                    "키 확인 → Live 세션 준비 → 첫 음성까지 실제 걸린 시간을 재어 보여 줍니다. " +
-                        "이 테스트는 한 번의 짧은 대화만큼만 과금됩니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
+                        onClick = ::startLive,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("gemini_direct_start"),
+                    ) { Text("Live 시작") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
                         onClick = { scope.launch { testConnection() } },
                         enabled = screen.keySaved && !screen.testing,
                         modifier = Modifier.testTag("gemini_direct_test"),
-                    ) { Text(if (screen.testing) "테스트 중…" else "연결 테스트") }
-                    Spacer(Modifier.width(12.dp))
-                    if (screen.testing) CircularProgressIndicator(modifier = Modifier.width(20.dp))
+                    ) { Text(if (screen.testing) "확인 중…" else "연결 테스트") }
+                    if (screen.testing) {
+                        Spacer(Modifier.width(8.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
                 }
                 if (screen.testMessage.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         screen.testMessage,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = when (screen.testOk) {
                             true -> MaterialTheme.colorScheme.primary
                             false -> MaterialTheme.colorScheme.error
@@ -401,133 +394,190 @@ class GeminiDirectDestination : NavScreen() {
                     }
                 }
                 if (screen.lastTestLine.isNotBlank() && !screen.testing) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         screen.lastTestLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+
+                val keyFieldVisible = !screen.keySaved || keyExpanded
+                if (keyFieldVisible) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gemini_direct_key"),
+                        label = { Text("Gemini API 키 (AQ.… 또는 AIza…)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showKey = !showKey }) {
+                                Text(if (showKey) "숨기기" else "표시")
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = {
+                                saveKey(keyInput)
+                                keyInput = ""
+                                keyExpanded = false
+                            },
+                            modifier = Modifier.testTag("gemini_direct_save"),
+                        ) { Text("키 저장") }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = { confirmingDelete = true }, enabled = screen.keySaved) {
+                            Text("키 삭제")
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { keyExpanded = true }) { Text("키 변경") }
+                        TextButton(onClick = { confirmingDelete = true }) { Text("키 삭제") }
+                        Spacer(Modifier.weight(1f))
+                        PluginFilterChip(
+                            selected = screen.enabled,
+                            onClick = { setEnabled(!screen.enabled) },
+                            label = if (screen.enabled) "직접 연결 켜짐" else "릴레이 사용",
+                        )
+                    }
+                }
             }
 
-            PluginSettingsSectionTitle("5. 휴대전화로 바로 쓰기")
-            PluginSettingsCard {
-                Text(
-                    "안경이 오기 전에도 휴대전화 마이크·스피커로 실시간 대화를 시작할 수 있습니다. " +
-                        "안경을 연결하면 같은 세션이 안경 마이크와 촬영으로 이어집니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = ::startLive,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("gemini_direct_start"),
-                ) { Text("실시간 대화 시작 (Gemini Live)") }
-            }
-
-            PluginSettingsSectionTitle("6. AI 비서관 모드")
+            // ── 2) AI 비서관 모드 ───────────────────────────────────────────────
+            PluginSettingsSectionTitle("AI 비서관")
             PluginSettingsCard {
                 PluginSwitchRow(
-                    label = "AI 비서관 모드 (초단문 · 3모드 · 메모 · 쇼츠)",
+                    label = "AI 비서관 모드",
                     checked = screen.assistantEnabled,
                     onCheckedChange = { setAssistantEnabled(it) },
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "지정하신 비서관 프롬프트를 실시간 대화에 넣습니다: 답변은 2문장(40~50자) 이내, " +
-                        "\"이거/여기\"는 최신 시야 기준, 마이크·대기·도구 실행 상태는 짧은 비프음과 진동으로 알립니다. " +
-                        "메모는 ${screen.memoFolder}, 쇼츠 대기열은 ${screen.shortsFolder}에 저장됩니다. " +
-                        "프롬프트와 프레임 게이팅은 다음 실시간 대화 시작부터 적용됩니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 if (screen.assistantEnabled) {
                     Spacer(Modifier.height(10.dp))
-                    PluginFieldLabel("동작 모드 (음성으로도: \"점검 모드\", \"조용히 해\")")
-                    AssistantMode.values().forEach { mode ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistantMode.values().forEach { mode ->
                             PluginFilterChip(
                                 selected = screen.assistantModeId == mode.id,
                                 onClick = { setAssistantMode(mode) },
-                                label = mode.label,
+                                label = shortModeLabel(mode),
                             )
                         }
-                        Text(
-                            assistantModeHelp(mode),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
                     }
+                    val mode = AssistantMode.fromId(screen.assistantModeId)
+                    Text(
+                        "${assistantModeHelp(mode)} 프레임 자동 ${AssistantSecretary.frameGateDescription(applicationContext)}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     PluginSwitchRow(
-                        label = "상태 비프음·진동 (마이크 켜짐 · 대기 · 도구 실행)",
+                        label = "상태 비프음·진동",
                         checked = screen.assistantFeedback,
                         onCheckedChange = {
                             AssistantSecretary.setFeedbackEnabled(applicationContext, it)
                             refresh()
                         },
                     )
-                    PluginSwitchRow(
-                        label = "프레임 게이팅 (평소 4초 · 말할 때 1초)",
-                        checked = screen.assistantGating,
-                        onCheckedChange = {
-                            AssistantSecretary.setFrameGatingEnabled(applicationContext, it)
-                            refresh()
-                        },
-                    )
-                    Text(
-                        "게이팅은 안경 라이브 영상이 켜져 있을 때만 동작합니다. 끄면 예전처럼 말할 때만 프레임을 보냅니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "저장된 메모: ${screen.memoCount}개 · ${screen.memoFolder}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (screen.lastMemoPath.isNotBlank()) {
-                        Text(
-                            "최근 메모: ${screen.lastMemoPath}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "쇼츠 대기열: ${screen.shortsCount}건 · ${screen.shortsFolder}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "옵시디언에서는 보관함에 W630_Memos 폴더를 추가하면 .md와 .jpg가 그대로 보입니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                PluginSwitchRow(
+                    label = "폰 카메라 Live",
+                    checked = screen.phoneCameraLive,
+                    onCheckedChange = {
+                        PhoneCameraLive.setEnabled(applicationContext, it)
+                        refresh()
+                    },
+                )
+                Text(
+                    if (PhoneCameraLive.glassesConnected(applicationContext)) {
+                        "안경이 연결되어 있어 안경 카메라를 씁니다."
+                    } else {
+                        "안경이 연결되지 않았을 때 휴대전화 카메라로 봅니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (screen.assistantEnabled) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = ::writeTestMemo) { Text("메모 저장 테스트") }
+                        if (screen.lastMemoPath.isNotBlank()) {
+                            Text(
+                                screen.lastMemoPath.substringAfterLast('/'),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
 
-            PluginSettingsCard {
-                Text("지연을 줄이는 설정", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "· 모델: Gemini 4 Live (첫 음성까지 가장 빠름)\n" +
-                        "· 한국어 음성(Kore) + ko 언어 코드로 첫 음성의 발음 지연을 줄임\n" +
-                        "· 사진은 MEDIUM 해상도(프레임당 토큰 1/4)로 올려 첫 응답을 앞당김\n" +
-                        "· 무음 500ms·말 시작 HIGH 감도 VAD로 끼어들기 반응을 빠르게\n" +
-                        "· 같은 Google 호스트의 DNS/TLS를 화면을 열 때 미리 데워 둠",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // ── 3) 저장소 ───────────────────────────────────────────────────────
+            PluginSettingsSectionTitle("저장소")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FolderTile(W630Folder.MEMOS, Modifier.weight(1f))
+                FolderTile(W630Folder.PHOTOS, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FolderTile(W630Folder.VIDEOS, Modifier.weight(1f))
+                FolderTile(W630Folder.SHORTS, Modifier.weight(1f))
+            }
+
+            TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                Text(if (showAdvanced) "고급 설정 닫기" else "고급 설정 · 모델과 지연")
+            }
+            if (showAdvanced) {
+                PluginSettingsCard {
+                    PluginFieldLabel("실시간 대화 모델")
+                    Spacer(Modifier.height(6.dp))
+                    GeminiDirectPrefs.LIVE_MODELS.forEach { choice ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PluginFilterChip(
+                                selected = screen.liveModel == choice.id,
+                                onClick = {
+                                    GeminiDirectPrefs.setLiveModel(applicationContext, choice.id)
+                                    refresh()
+                                },
+                                label = choice.label,
+                            )
+                        }
+                        Text(
+                            "${choice.id} · ${choice.detail}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    PluginFieldLabel("사진 질문(한 번 묻기) 모델")
+                    Spacer(Modifier.height(6.dp))
+                    GeminiDirectPrefs.QUESTION_MODELS.forEach { choice ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PluginFilterChip(
+                                selected = screen.questionModel == choice.id,
+                                onClick = {
+                                    GeminiDirectPrefs.setQuestionModel(applicationContext, choice.id)
+                                    refresh()
+                                },
+                                label = choice.label,
+                            )
+                        }
+                        Text(
+                            "${choice.id} · ${choice.detail}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
             }
         }
 
@@ -539,6 +589,7 @@ class GeminiDirectDestination : NavScreen() {
                 confirmButton = {
                     TextButton(onClick = {
                         confirmingDelete = false
+                        keyExpanded = false
                         clearKey()
                     }) { Text("삭제") }
                 },
@@ -547,5 +598,146 @@ class GeminiDirectDestination : NavScreen() {
                 },
             )
         }
+
+        viewerFolder?.let { folder ->
+            FolderViewerDialog(
+                folder = folder,
+                files = viewerFiles,
+                loading = viewerLoading,
+                onClose = { viewerFolder = null },
+                onOpenFile = { openFile(folder, it) },
+                onShareFile = { shareFile(folder, it) },
+                onOpenSystemFolder = {
+                    if (W630StorageActions.openFolder(this, folder)) {
+                        Toast.makeText(this, "파일 앱에서 열었습니다", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "이 휴대전화의 파일 앱이 폴더 열기를 지원하지 않습니다", Toast.LENGTH_LONG).show()
+                    }
+                },
+            )
+        }
     }
+
+    /** One folder of the 2×2 grid: name, item count, path, and a tap that opens it. */
+    @Composable
+    private fun FolderTile(folder: W630Folder, modifier: Modifier = Modifier) {
+        val summary = screen.folders[folder]
+        PluginSettingsCardContent(modifier) {
+            Text(
+                folder.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                when {
+                    summary == null && screen.foldersLoading -> "…"
+                    summary == null -> "0개"
+                    else -> "${summary.count}개"
+                },
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "${folder.hint} · ${summary?.label ?: folder.pathLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            TextButton(
+                onClick = { openViewer(folder) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) { Text("목록", style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+
+    /** The card look of [PluginSettingsCard] for a grid cell that is itself tappable. */
+    @Composable
+    private fun PluginSettingsCardContent(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+        androidx.compose.material3.Card(
+            modifier = modifier,
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) { content() }
+        }
+    }
+
+    /** The in-app fallback: what the folder holds, tap to open, share per file. */
+    @Composable
+    private fun FolderViewerDialog(
+        folder: W630Folder,
+        files: List<W630File>,
+        loading: Boolean,
+        onClose: () -> Unit,
+        onOpenFile: (W630File) -> Unit,
+        onShareFile: (W630File) -> Unit,
+        onOpenSystemFolder: () -> Unit,
+    ) {
+        AlertDialog(
+            onDismissRequest = onClose,
+            title = { Text("${folder.title} · ${folder.pathLabel}") },
+            text = {
+                Column {
+                    if (loading) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("불러오는 중…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else if (files.isEmpty()) {
+                        Text(
+                            "아직 저장된 파일이 없습니다.\nLive 대화에서 \"메모해 줘\" 또는 Live 화면의 \"사진 저장\"으로 만들면 이 폴더에 쌓입니다.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                            items(files, key = { it.pathLabel }) { file ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenFile(file) }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            file.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${formatSize(file.sizeBytes)} · ${formatDate(file.modifiedMs)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    TextButton(onClick = { onShareFile(file) }) { Text("공유") }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onOpenSystemFolder) { Text("파일 앱에서 열기") }
+            },
+            dismissButton = {
+                TextButton(onClick = onClose) { Text("닫기") }
+            },
+        )
+    }
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> String.format(Locale.getDefault(), "%.1fMB", bytes / 1024.0 / 1024.0)
+        bytes >= 1024 -> String.format(Locale.getDefault(), "%.0fKB", bytes / 1024.0)
+        else -> "${bytes}B"
+    }
+
+    private fun formatDate(ms: Long): String =
+        SimpleDateFormat("MM.dd HH:mm", Locale.getDefault()).format(Date(ms))
 }

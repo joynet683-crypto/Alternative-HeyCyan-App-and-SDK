@@ -32,6 +32,7 @@ import com.fersaiyan.cyanbridge.agent.ProSubscriptionSettingsDestination
 import com.fersaiyan.cyanbridge.agent.LocalModelsConfigureDestination
 import com.fersaiyan.cyanbridge.ai.live.GeminiLiveDestination
 import com.fersaiyan.cyanbridge.ai.live.GeminiDirectDestination
+import com.fersaiyan.cyanbridge.ai.live.W630HelpDestination
 import com.fersaiyan.cyanbridge.ui.DeviceBindDestination
 import com.fersaiyan.cyanbridge.ui.MetaPairingDestination
 import com.fersaiyan.cyanbridge.ui.voiceprofile.VoiceEnrollmentDestination
@@ -97,6 +98,7 @@ enum class AppRoute(
     LOCAL_MODELS(labelText = "Configure Local Models"),
     GEMINI_LIVE(labelText = "Gemini Live Preview"),
     GEMINI_DIRECT(labelText = "Gemini direct"),
+    GEMINI_HELP(labelText = "W630 도움말"),
     DEVICE_BIND,
     META_PAIRING(labelRes = R.string.meta_pairing_title, singleTask = true),
     VOICE_ENROLLMENT(labelText = "Voice profile"),
@@ -149,6 +151,7 @@ enum class AppRoute(
         LOCAL_MODELS -> LocalModelsConfigureDestination()
         GEMINI_LIVE -> GeminiLiveDestination()
         GEMINI_DIRECT -> GeminiDirectDestination()
+        GEMINI_HELP -> W630HelpDestination()
         DEVICE_BIND -> DeviceBindDestination()
         META_PAIRING -> MetaPairingDestination()
         VOICE_ENROLLMENT -> VoiceEnrollmentDestination()

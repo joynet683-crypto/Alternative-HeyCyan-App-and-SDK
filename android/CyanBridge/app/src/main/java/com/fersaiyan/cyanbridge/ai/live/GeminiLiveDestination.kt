@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fersaiyan.cyanbridge.ui.nav.viewModels
 import androidx.core.content.ContextCompat
@@ -30,6 +32,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.android.material.button.MaterialButton
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import org.json.JSONObject
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +65,10 @@ class GeminiLiveDestination : NavScreen() {
                 val appContext = applicationContext
                 GeminiLiveViewModel(session, directKeyMode = { GeminiDirectPrefs.isActive(appContext) }) {
                     platform.entitlement.hasPaidPlan()
-                }.also(session::attach)
+                }.also { vm ->
+                    session.attach(vm)
+                    liveSession = session
+                }
             }
         }
     }
@@ -70,17 +77,95 @@ class GeminiLiveDestination : NavScreen() {
         viewModel.onMicrophoneResult(granted)
     }
 
+    /** 폰 카메라 Live: the phone camera asks for CAMERA the first time the session starts. */
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            startPhoneCamera()
+        } else {
+            statusView.text = "폰 카메라: 카메라 권한이 없어 음성만 사용합니다"
+        }
+    }
+
+    private lateinit var cameraCard: View
+    private lateinit var cameraPreview: ImageView
+    private lateinit var cameraLabel: TextView
+    private lateinit var statusView: TextView
+    private var phoneCameraStarted = false
+    private var sessionActive = false
+
+    /** The camera behind the preview card; it hands its frames to the Live session's vision gate. */
+    private val phoneCamera: PhoneCameraSource by lazy {
+        PhoneCameraSource(
+            context = applicationContext,
+            onFrame = { jpeg, atMs -> liveSession?.onPhoneFrame(jpeg, atMs) },
+            onPreview = { bitmap, label ->
+                runOnUiThread {
+                    if (!isFinishing) {
+                        cameraPreview.setImageBitmap(bitmap)
+                        cameraLabel.text = "폰 카메라 · $label"
+                    }
+                }
+            },
+            onStatus = { message -> runOnUiThread { if (!isFinishing) statusView.text = message } },
+        )
+    }
+
+    /** The Live session this screen drives, so camera frames reach its vision controller. */
+    private var liveSession: AndroidGeminiLiveSession? = null
+
+    private fun startPhoneCamera() {
+        if (phoneCameraStarted) return
+        if (!PhoneCameraLive.hasPermission(this)) {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
+        phoneCameraStarted = phoneCamera.start()
+    }
+
+    /** Saves the newest phone-camera frame into `Pictures/W630_Photos`. */
+    private fun savePhoneCameraStill() {
+        val jpeg = phoneCamera.latestJpeg
+        if (jpeg == null || jpeg.isEmpty()) {
+            Toast.makeText(this, "아직 카메라 화면이 없습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    W630DocumentStore(applicationContext).write(
+                        folder = W630Folder.PHOTOS,
+                        displayName = "W630_$stamp.jpg",
+                        mimeType = "image/jpeg",
+                        bytes = jpeg,
+                    )
+                }
+            }
+            result.onSuccess { path ->
+                Toast.makeText(this@GeminiLiveDestination, "사진 저장: $path", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                Toast.makeText(this@GeminiLiveDestination, "사진 저장 실패: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Warm DNS + TLS for the direct host before the user presses Start (no-op on the relay route).
         GeminiDirectWarmup.warm(applicationContext)
         setContentView(R.layout.activity_gemini_live)
         val status = findViewById<TextView>(R.id.gemini_live_status)
+        statusView = status
         val elapsed = findViewById<TextView>(R.id.gemini_live_elapsed)
         val network = findViewById<TextView>(R.id.gemini_live_network)
         val indicators = findViewById<TextView>(R.id.gemini_live_indicators)
         val startButton = findViewById<MaterialButton>(R.id.gemini_live_start)
         val stopButton = findViewById<MaterialButton>(R.id.gemini_live_stop)
+        cameraCard = findViewById(R.id.gemini_live_camera_card)
+        cameraPreview = findViewById(R.id.gemini_live_camera_preview)
+        cameraLabel = findViewById(R.id.gemini_live_camera_label)
+        findViewById<View>(R.id.gemini_live_camera_switch).setOnClickListener { phoneCamera.switchLens() }
+        findViewById<View>(R.id.gemini_live_camera_shot).setOnClickListener { savePhoneCameraStill() }
 
         startButton.setOnClickListener { viewModel.requestStart() }
         stopButton.setOnClickListener { viewModel.stop() }
@@ -90,8 +175,19 @@ class GeminiLiveDestination : NavScreen() {
                 state.elapsed?.let { elapsed.text = it }
                 state.network?.let { network.text = it }
                 indicators.text = state.indicators
+                sessionActive = state.active
                 startButton.visibility = if (state.active) View.GONE else View.VISIBLE
                 stopButton.visibility = if (state.active) View.VISIBLE else View.GONE
+                if (state.active && PhoneCameraLive.shouldUse(this@GeminiLiveDestination)) {
+                    cameraCard.visibility = View.VISIBLE
+                    startPhoneCamera()
+                } else if (!state.active) {
+                    cameraCard.visibility = View.GONE
+                    if (phoneCameraStarted) {
+                        phoneCamera.stop()
+                        phoneCameraStarted = false
+                    }
+                }
             }
         }
         collectScreenEffects(viewModel.effectFlow) { effect ->
@@ -103,6 +199,10 @@ class GeminiLiveDestination : NavScreen() {
     override fun onResume() {
         super.onResume()
         viewModel.onResume()
+        // Returning to the screen while Live is still running brings the camera back.
+        if (::cameraCard.isInitialized && sessionActive && PhoneCameraLive.shouldUse(this)) {
+            startPhoneCamera()
+        }
     }
 
     override fun onPostResume() {
@@ -111,8 +211,18 @@ class GeminiLiveDestination : NavScreen() {
     }
 
     override fun onPause() {
+        // The camera belongs to this screen: release it while the app is in the background.
+        if (phoneCameraStarted) {
+            phoneCamera.stop()
+            phoneCameraStarted = false
+        }
         viewModel.onPause()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (::cameraCard.isInitialized) runCatching { phoneCamera.close() }
+        super.onDestroy()
     }
 
     companion object {
@@ -169,9 +279,18 @@ private class AndroidGeminiLiveSession(
             settings = ImageQuestionPreferences.get(context),
             userQuestion = null,
         )
-        visionController.start()
+        // No glasses connected: the phone camera is this session's vision source (its frames arrive
+        // through [onPhoneFrame]). With glasses connected, the glasses keep their own capture path.
+        if (PhoneCameraLive.shouldUse(context)) {
+            visionController.startPhoneCameraSource()
+        } else {
+            visionController.start()
+        }
         client.start(language, defaultImageQuestion)
     }
+
+    /** One encoded frame from the Live screen's phone camera. */
+    fun onPhoneFrame(jpeg: ByteArray, atMs: Long) = visionController.onPhoneCameraFrame(jpeg, atMs)
 
     override fun stop() = client.stop()
     override fun startVision() = visionController.start()

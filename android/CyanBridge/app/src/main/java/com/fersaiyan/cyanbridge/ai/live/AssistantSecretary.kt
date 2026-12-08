@@ -111,9 +111,25 @@ object AssistantSecretary {
         runCatching { AssistantPrefs.AssistantSecretary.feedback[context.applicationContext] = enabled }
     }
 
+    /**
+     * The frame cadence the selected mode asks for (4 s / 2 s / 5 s idle, 1 FPS while speaking).
+     * The settings screen no longer offers a gating switch: the mode is the switch.
+     */
+    fun frameGateIntervals(context: Context): GeminiLiveFrameGate.Intervals =
+        GeminiLiveFrameGate.intervals(mode(context))
+
+    /** "평소 4초 · 말할 때 1초", for the settings and help lines. */
+    fun frameGateDescription(context: Context): String = GeminiLiveFrameGate.describe(mode(context))
+
+    /**
+     * Kept for stored preferences from builds that had the manual switch; the gate now always runs
+     * at the mode's cadence, so nothing reads this value.
+     */
+    @Deprecated("Frame gating follows the assistant mode; there is no separate switch.")
     fun frameGatingEnabled(context: Context): Boolean =
         runCatching { AssistantPrefs.AssistantSecretary.frameGating[context.applicationContext] }.getOrDefault(true)
 
+    @Deprecated("Frame gating follows the assistant mode; there is no separate switch.")
     fun setFrameGatingEnabled(context: Context, enabled: Boolean) {
         runCatching { AssistantPrefs.AssistantSecretary.frameGating[context.applicationContext] = enabled }
     }
