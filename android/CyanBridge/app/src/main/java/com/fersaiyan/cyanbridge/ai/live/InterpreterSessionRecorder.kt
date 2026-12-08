@@ -14,7 +14,9 @@ import java.util.Locale
 import java.util.concurrent.LinkedBlockingQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -54,6 +56,9 @@ object InterpreterRecording {
     private const val MAX_ENTRIES = 2_000
     private const val SUMMARY_TRANSCRIPT_CHARS = 7_000
 
+    /** 통역이 길어져도 잃지 않도록 5분마다 원문·음성을 자동 저장합니다(요약은 만들지 않음). */
+    private const val AUTOSAVE_INTERVAL_MS = 5 * 60 * 1_000L
+
     private const val SUMMARY_SYSTEM =
         "당신은 통역 대화 기록을 정리하는 비서입니다. 주어진 기록만 근거로 삼아 한국어로 간결하게 " +
             "정리하고, 요청받은 두 표시([요약], [결정])와 형식을 정확히 지키십시오. 인사말이나 " +
@@ -77,6 +82,10 @@ object InterpreterRecording {
 
         @Volatile
         var writer: Thread? = null
+
+        /** 5분마다 도는 자동 저장 작업. 통역이 끝나면 취소합니다. */
+        @Volatile
+        var autosaveJob: Job? = null
 
         @Volatile
         var writtenBytes: Long = 0L
@@ -112,6 +121,12 @@ object InterpreterRecording {
         val previous = synchronized(this) { current.also { current = null } }
         if (previous != null) finishSession(previous, "", "", null)
 
+        // 앱이 도중에 죽어 캐시에만 남은 녹음은 메모 폴더로 옮겨 준다(기록 .md 는 없을 수 있음).
+        val leftovers = File(app.cacheDir, "interpreter")
+            .listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".wav") }
+            .orEmpty()
+
         val startedAt = System.currentTimeMillis()
         val base = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(startedAt))
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(startedAt))
@@ -127,7 +142,35 @@ object InterpreterRecording {
         )
         current = session
         startWriter(session)
+        session.autosaveJob = scope.launch {
+            while (true) {
+                delay(AUTOSAVE_INTERVAL_MS)
+                runCatching { build(session, final = false, summarize = false) }
+                    .onFailure { error -> Log.w(TAG, "통역 자동 저장 실패: ${error.message}") }
+            }
+        }
+        if (leftovers.isNotEmpty()) recover(app, leftovers)
         Log.i(TAG, "통역 녹음·기록 시작 voice=${session.voiceName}")
+    }
+
+    /** 앱이 중간에 종료되어 캐시에 남은 녹음을 `Documents/W630_Memos` 로 옮깁니다. */
+    private fun recover(context: Context, leftovers: List<File>) {
+        scope.launch {
+            val store = W630DocumentStore(context)
+            leftovers.forEach { file ->
+                if (!file.isFile || file.length() <= WavHeader.HEADER_BYTES) {
+                    runCatching { file.delete() }
+                    return@forEach
+                }
+                runCatching { store.publishFile(W630Folder.MEMOS, file.name, WAV_MIME, file) }
+                    .onSuccess { path ->
+                        Log.i(TAG, "이전 통역 녹음 복구 $path")
+                        InterpreterMode.notice("이전 통역 녹음을 복구했습니다: $path")
+                        runCatching { file.delete() }
+                    }
+                    .onFailure { error -> Log.w(TAG, "통역 녹음 복구 실패: ${error.message}") }
+            }
+        }
     }
 
     /**
@@ -229,6 +272,8 @@ object InterpreterRecording {
         if (liveKorean.isNotBlank() || liveForeign.isNotBlank()) {
             session.addEntry(liveKorean, liveForeign, speaker ?: InterpreterSpeaker.ME)
         }
+        session.autosaveJob?.cancel()
+        session.autosaveJob = null
         if (!session.queue.offer(STOP)) {
             // 큐가 가득 찼습니다: 쓰레드를 깨워 남은 프레임은 포기하고 파일을 닫게 합니다.
             runCatching { session.writer?.interrupt() }
@@ -248,7 +293,7 @@ object InterpreterRecording {
         }
     }
 
-    private suspend fun build(session: Session, final: Boolean) {
+    private suspend fun build(session: Session, final: Boolean, summarize: Boolean = true) {
         // 마무리 저장이면 쓰기 스레드가 파일을 닫을 때까지 기다립니다(중간 저장은 그냥 복사).
         if (final) runCatching { session.writer?.join(5_000) }
         val entries = session.snapshotEntries()
@@ -268,7 +313,8 @@ object InterpreterRecording {
             voice = voice,
             summary = null,
             decisions = null,
-            summaryNote = "요약을 만드는 중입니다.",
+            summaryNote = if (summarize) "요약을 만드는 중입니다."
+            else "요약은 통역이 끝나거나 📝 요약 저장을 누를 때 만들어집니다.",
         )
         // 요약이 실패해도 대화와 음성은 남도록, 원문 기록을 먼저 저장합니다.
         val path = runCatching {
@@ -284,6 +330,11 @@ object InterpreterRecording {
             return
         }
         Log.i(TAG, "통역 기록 저장 $path turns=${entries.size} final=$final")
+        if (!summarize) {
+            // 5분 자동 저장: 원문·음성만 새로 쓰고 요약(토큰 사용)은 만들지 않습니다.
+            InterpreterMode.notice("통역 기록 자동 저장: $path")
+            return
+        }
         InterpreterMode.notice("통역 기록 저장: $path")
 
         val summary = askSummary(session, entries)

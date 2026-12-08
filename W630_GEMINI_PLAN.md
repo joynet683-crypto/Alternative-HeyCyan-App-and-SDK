@@ -318,14 +318,15 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P8 🧭 길안내+GPS 실시간 음성 안내 · 🍳 오늘의 추천 레시피 · 폰 카메라 회전 수정, run 47995079766 / 커밋 `bb87ff00`)
-- APK: `app-debug.apk`, **172,873,003 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+**현재 최신 빌드 결과** (2026-12-08, P9 🌐 통역 녹음·기록·요약 — 통역 음성 WAV · 전체 대화 MD · Gemini 요약, run 48002406410 / 커밋 `1040da93`)
+- APK: `app-debug.apk`, **172,954,923 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini (versionCode 42)
-- SHA256: `d3d4f09cd9880c08e27af56e5e6a17bbcb4c132756d2e4a6547982cfb42206ec`
-- 빌드 시간: 워크플로 8분 34초 (05:32:39Z → 05:41:13Z, success), 민감 권한 0건 확인
-- 병합 권한: 위치(ACCESS_FINE/COARSE_LOCATION) 포함, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
-- 로컬 보관: `downloads/w630/app-debug-p8.apk`(= `app-debug.apk`)
-- 바로 아래 항목은 직전(P2g) 빌드 기록입니다.
+- SHA256: `5ddc39d302a999a2a17adc6402e53c9b1da355870ea03d1b005dd15f9f9411c4`
+- 빌드 시간: 워크플로 8분 48초 (06:27:40Z → 06:36:28Z, success), 민감 권한 0건 확인
+- 병합 권한: 이전(P8)과 동일 — 녹음(RECORD_AUDIO)·카메라·위치·블루투스만, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
+- 로컬 보관: `downloads/w630/app-debug-p9.apk`(= `app-debug.apk`)
+- 바로 아래 항목은 직전(P8) 빌드 기록입니다.
+- APK: `app-debug.apk`, **172,873,003 bytes (165 MB)**, SHA256 `d3d4f09cd9880c08e27af56e5e6a17bbcb4c132756d2e4a6547982cfb42206ec` (P8, run 47995079766 / 커밋 `bb87ff00`)
 - APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, SHA256 `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204` (P2g, run 47980807502 / 커밋 `eafe496a`)
 - 이전 P2g 1차 빌드(컴파일 확인용): run 47979188730 / 커밋 `8f09da5f`, success
 - 바로 아래 항목은 직전(P2f) 빌드 기록입니다.
@@ -373,4 +374,9 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 3-2. (완료, P2g) 🎬 숏츠 MP4 + AI 자막 · 저장 폴더 파일 열기 · 폰 카메라 하드웨어 미리보기. 실기에서 ① 세로 MP4 재생/자막 ② 타일에서 앱 내 재생·읽기 ③ 미리보기 방향·속도 확인 필요.
 3-3. (완료, P8) 🧭 길안내(GPS·나침반·지도 딥링크·주기 위치 턴) · 🍳 쇼핑 재료 추천 + 오늘의 추천 레시피 자동 안내 · 폰 카메라 90° 회전 수정. 실기에서 ① 세로 화면 미리보기 방향 ② "○○ 길 안내해 줘" 후 지도 앱 열림·GPS 권한 ③ 위치 칩(`📍 사남면 · 북동쪽`) ④ 첫 Live 시작 시 오늘의 레시피 제안 확인 필요.
    - 주의: GPS 턴은 화면이 켜져 있는 동안(또는 Live 포그라운드 서비스 실행 중)만 흐릅니다. 백그라운드 장시간 추적은 `foregroundServiceType="location"` 선언이 필요해 아직 넣지 않았습니다.
+3-4. (완료, P9) 🌐 통역 녹음·기록·요약 — 통역이 시작되면 Live 가 Gemini 로 보내는 16 kHz PCM 을 그대로 받아 `Documents/W630_Memos/통역_<YYYYMMDD_HHmmss>.wav` 로 저장하고, 세션 전체 턴을 `<YYYY-MM-DD_HHmmss>_통역기록.md` 로 남기며, 종료·`📝 요약 저장` 때 개인 Gemini 키로 `핵심 요약`·`주요 결정·약속·체크사항`을 만들어 같은 .md 에 넣습니다. 실기에서 ① `● 녹음·기록 중` 경과 시간 ② 녹음 길이·음질(두 사람 목소리 모두 담기는지) ③ .md 본문·요약 형식 ④ 메모 타일에서 녹음 재생 확인 필요.
+   - 설계 메모: 마이크를 두 번 열지 않도록 `AudioRecord` 를 새로 만들지 않고 `GeminiLiveAudioIo` 의 캡처 루프와 글래스 PCM 경로에서 프레임을 그대로 받습니다(`InterpreterRecording.onMicPcm`). 녹음은 폰 마이크 한 줄이라 스피커로 나간 통역음까지 함께 담기고, 에코 게이트(헤드셋 경로)를 건너뛰기 전 소리를 씁니다.
+   - 요약은 `DirectGeminiClient.text(..., systemInstruction=…)` 로 보냅니다(이미지가 필요한 `analyze()` 대신). 개인 키가 없거나 오프라인이면 원문·녹음만 저장하고 .md 에 이유를 적습니다.
+   - 녹음 크기는 약 2 MB/분(16 kHz 모노 WAV)입니다. 1시간 통역이면 약 115 MB 이므로 자주 쓰면 메모 폴더를 비워 주세요.
+   - 5분마다 원문·음성을 자동 저장하고(요약은 토큰을 쓰지 않도록 만들지 않음), 통역이 끝나거나 `📝 요약 저장`을 누를 때만 Gemini 요약을 만듭니다. 앱이 도중에 종료되어 앱 캐시에만 남은 녹음은 다음 통역 시작 때 `Documents/W630_Memos` 로 복구합니다.
 4. P3 한국어 모드 프리셋 3종
