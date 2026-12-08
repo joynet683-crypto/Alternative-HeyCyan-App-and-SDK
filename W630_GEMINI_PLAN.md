@@ -291,6 +291,7 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **구현 파일**: `ai/live/ShortsVideoRenderer.kt`(신규) · `ShortsScript.kt`(신규) · `ShortsScriptPlanner.kt`(신규) · `ShortsPipeline.kt`(신규) · `ShortsHandoffWriter.kt`(재작성) · `ai/direct/DirectGeminiClient.kt`(`analyze()`) · `W630DocumentStore.kt` · `W630StorageActions.kt` · `GeminiDirectDestination.kt` · `GeminiLiveDestination.kt` · `GeminiLiveTools.kt` · `AssistantToolRunner.kt` · `AssistantSecretary.kt` · `GeminiLiveVisionController.kt` · `PhoneCameraLive.kt` · `W630HelpDestination.kt` · `AndroidManifest.xml` · `res/layout/activity_gemini_live.xml` · `app/src/test/.../ShortsScriptTest.kt`(신규)
 - **단위 테스트**: `ShortsScriptTest` — `.srt` 시계/번호, 코드펜스 JSON 파싱, 겹치는 자막 정리, 자막 없는 응답 거부, 기본 대본 배분
 - **실기에서 확인할 것**: ① `🎬 숏츠 만들기` 후 갤러리 `W630_Shorts`에서 세로 영상이 실제로 재생되는지(검은 화면/0초면 인코더 포맷 문제 — logcat `ShortsVideoRenderer`) ② 자막이 화면에 새겨져 읽히는지 ③ 타일에서 mp4 탭 → 앱 안 재생, md/srt 탭 → 앱 안 읽기 창 ④ 타일 탭 → 삼성 '내 파일'이 폴더를 여는지 ⑤ 폰 카메라 미리보기가 정방향·전체 화면인지, 전면이 거울처럼 보이는지
+- **빌드**: run `47980807502`(커밋 `eafe496a`, 워크플로 8분 18초, success) → `app-debug.apk` **172,790,555 bytes (165 MB)**, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, 라벨 `W630 제미나이`/`W630 Gemini`, SHA256 `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204`, 민감 권한 0건. 로컬 보관 `downloads/w630/app-debug-p7.apk`(= `app-debug.apk`). 1차 빌드 `47979188730`(`8f09da5f`)도 success.
 - **남은 한계**: 오디오 없음(장면 JPEG 링 버퍼 기반), 장면 사이 전환은 하드 컷(페이드 없음), 안경 실기 영상 버퍼는 P6에서. 자막 줄바꿈은 글자 폭 기준이라 아주 긴 영문은 2줄에서 말줄임 처리
 
 ### P3. 한국어 모드 프리셋 3종
@@ -317,13 +318,16 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P2f 🌐 마주보기 실시간 통역, run 47975309787 / 커밋 `8b37b136`)
-- APK: `app-debug.apk`, **172,609,835 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
+**현재 최신 빌드 결과** (2026-12-08, P2g 🎬 숏츠 MP4+AI 자막 · 파일 열기 · 폰 카메라 하드웨어 미리보기, run 47980807502 / 커밋 `eafe496a`)
+- APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
-- SHA256: `b5287253d8024bd9766ce9613e12c034fb2c2a69492213df53c0295cd1a855b7`
-- 빌드 시간: Gradle 9분 7초(워크플로 10분 0초), 민감 권한 0건 확인
-- 로컬 보관: `downloads/w630/app-debug-p6.apk`(= `app-debug.apk`)
-- 바로 아래 항목은 직전(P2e) 빌드 기록입니다.
+- SHA256: `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204`
+- 빌드 시간: 워크플로 8분 18초 (03:41:42Z → 03:50:00Z, success), 민감 권한 0건 확인
+- 로컬 보관: `downloads/w630/app-debug-p7.apk`(= `app-debug.apk`)
+- 이전 P2g 1차 빌드(컴파일 확인용): run 47979188730 / 커밋 `8f09da5f`, success
+- 바로 아래 항목은 직전(P2f) 빌드 기록입니다.
+- APK: `app-debug.apk`, **172,609,835 bytes (165 MB)**, SHA256 `b5287253d8024bd9766ce9613e12c034fb2c2a69492213df53c0295cd1a855b7` (P2f, run 47975309787 / 커밋 `8b37b136`, Gradle 9분 7초)
+- 그 아래 항목은 P2e 빌드 기록입니다.
 - APK: `app-debug.apk`, **172,511,427 bytes (165 MB)**, SHA256 `7587cdbd5e01937ea83b7df0c79344ecf3e08a0a6a74e7f904e6e32149f1c086` (P2e, run 47972340520 / 커밋 `f7e568b2`, Gradle 10분 57초)
 - 그 아래는 P2d 빌드 기록입니다.
 - APK: `app-debug.apk`, **172,363,111 bytes (165 MB)**, SHA256 `ddcb9ef485c47577cb339732ce7148ddeea1b5893ba2fd9ad9dca02946b49d91` (P2d, run 47952300870, 8분 35초)
@@ -363,4 +367,5 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 2. P1 실기 체크리스트(안경 수령일)
 3. (완료, P2e) 휴대전화 카메라 Live — Camera2 프리뷰 카드 + 모드 게이트 연동까지 구현. 실기에서 회전·발열 확인 필요.
 3-1. (완료, P2f) 🌐 마주보기 실시간 통역 — "영어 통역 시작" 음성 명령·2분할 180° 화면·폰 마이크 우선·조용한 통역. 실기에서 건너편 발화 인식과 180° 가독성 확인 필요.
+3-2. (완료, P2g) 🎬 숏츠 MP4 + AI 자막 · 저장 폴더 파일 열기 · 폰 카메라 하드웨어 미리보기. 실기에서 ① 세로 MP4 재생/자막 ② 타일에서 앱 내 재생·읽기 ③ 미리보기 방향·속도 확인 필요.
 4. P3 한국어 모드 프리셋 3종
