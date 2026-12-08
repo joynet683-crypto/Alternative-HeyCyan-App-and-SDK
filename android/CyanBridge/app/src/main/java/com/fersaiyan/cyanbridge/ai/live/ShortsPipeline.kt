@@ -66,6 +66,7 @@ object ShortsPipeline {
         title: String = "",
         summary: String = "",
         durationSec: Int = 15,
+        mood: ShortsMood? = null,
         onStage: ((String) -> Unit)? = null,
     ): Outcome = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
@@ -84,6 +85,7 @@ object ShortsPipeline {
                 title = title,
                 summary = summary,
                 durationSec = seconds,
+                mood = mood,
             )
             val folderName = ShortsHandoffDocument.folderName(atMs, script.title, zone)
             val createdAt = ShortsHandoffDocument.createdAt(atMs, zone)
@@ -126,6 +128,7 @@ object ShortsPipeline {
                         frameOffsetsMs = gathered.offsetsMs,
                         frameSource = gathered.source,
                         mp4Name = mp4Name,
+                        moodLabel = mood?.label.orEmpty(),
                     ).toByteArray(Charsets.UTF_8),
                     baseDir = Environment.DIRECTORY_DOCUMENTS,
                 )
@@ -141,6 +144,7 @@ object ShortsPipeline {
                             mp4Name = mp4Name,
                             frameOffsetsMs = gathered.offsetsMs,
                             frameSource = gathered.source,
+                            mood = mood?.id.orEmpty(),
                         ).toByteArray(Charsets.UTF_8),
                         baseDir = Environment.DIRECTORY_DOCUMENTS,
                     )

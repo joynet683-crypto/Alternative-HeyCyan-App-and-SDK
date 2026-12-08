@@ -190,6 +190,32 @@
             android:text="🍳 오늘의 레시피" />
     </LinearLayout>
 
+    <!-- 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말) / 🎧 용어·팩트: 🎧 는 귓속말 모드에서만 보입니다. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/gemini_live_mode"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="📖 모드 · 기본" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/gemini_live_whisper"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="🎧 용어/팩트"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

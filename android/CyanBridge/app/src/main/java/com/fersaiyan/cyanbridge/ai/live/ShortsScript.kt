@@ -45,11 +45,13 @@ data class ShortsScript(
         frameOffsetsMs: List<Long>,
         frameSource: String,
         mp4Name: String,
+        moodLabel: String = "",
     ): String = buildString {
         appendLine("# ${title.ifBlank { "W630 하이라이트" }}")
         appendLine()
         appendLine("- 만든 시각: $createdAt")
         appendLine("- 길이: ${durationSec}초 · 세로 9:16 (720×1280) · 자막 화면에 새김")
+        if (moodLabel.isNotBlank()) appendLine("- 나레이션 톤: $moodLabel")
         appendLine("- 영상: `$mp4Name` (Movies/W630_Shorts)")
         appendLine("- 자막 파일: `subtitles.srt` (같은 폴더)")
         appendLine("- 장면 출처: $frameSource")
@@ -85,6 +87,7 @@ data class ShortsScript(
         mp4Name: String,
         frameOffsetsMs: List<Long>,
         frameSource: String,
+        mood: String = "",
     ): String {
         val lines = JSONArray()
         subtitles.forEach { line ->
@@ -113,6 +116,7 @@ data class ShortsScript(
             .put("subtitle_file", "subtitles.srt")
             .put("script_source", source)
             .put("frame_source", frameSource)
+            .put("mood", mood)
             .put("width", ShortsVideoRenderer.WIDTH)
             .put("height", ShortsVideoRenderer.HEIGHT)
             .put("fps", ShortsVideoRenderer.FPS)

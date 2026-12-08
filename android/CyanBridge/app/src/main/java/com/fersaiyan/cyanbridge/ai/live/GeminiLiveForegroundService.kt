@@ -112,7 +112,12 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
             )
         }
         client = GeminiLiveClient(this, this, tokenProvider = GeminiLiveTokenRouter.providerFor(this))
-        assistantTools = AssistantToolRunner(this, interpreter = interpreterBridge, navigation = this)
+        assistantTools = AssistantToolRunner(
+            this,
+            interpreter = interpreterBridge,
+            navigation = this,
+            onModeSwitched = { mode -> client?.sendTextTurn(AssistantModeSwitch.instruction(mode)) },
+        )
         announcementTts = TtsSpeaker(applicationContext, TAG)
         visionController = GeminiLiveVisionController(this, client!!) { message ->
             visionStatus = message

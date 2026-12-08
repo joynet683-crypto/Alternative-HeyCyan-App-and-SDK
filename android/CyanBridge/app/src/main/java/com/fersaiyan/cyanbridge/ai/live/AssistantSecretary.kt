@@ -6,38 +6,95 @@ import com.fersaiyan.cyanbridge.shared.prefs.get
 import com.fersaiyan.cyanbridge.shared.prefs.set
 
 /**
- * The three operating modes of AI 비서관 모드. [id] is what is stored and what the
- * `set_assistant_mode` tool receives; [label] is what the user sees and says.
+ * The operating modes of AI 비서관 모드. [id] is what is stored and what the `set_assistant_mode`
+ * tool receives; [label] is the full name the user sees, [shortLabel] the chip/button name.
+ *
+ * 세 가지 기본 모드(기본·점검·침묵)에 더해, 2026-12-08 요청(#1858·#1894)으로 네 가지 특화 모드가
+ * 붙었습니다: 📖 초서 & 사색 짝꿍, 🌿 말없는 동행자(시선 고정 해설), 🎧 팩트체크·용어 귓속말.
  */
 enum class AssistantMode(
     val id: String,
     val label: String,
+    /** One or two words for a chip row or the Live screen's mode button. */
+    val shortLabel: String,
+    /** One line of what the mode does, for the settings screen and the Live mode dialog. */
+    val help: String,
     /** The last line of the system instruction, so the stored choice wins over the general rules. */
     val currentModeLine: String,
 ) {
     DEFAULT(
         id = "DEFAULT",
         label = "기본 모드",
+        shortLabel = "기본",
+        help = "묻는 말에만 2문장으로 답하고, 메모·분실물 위치·영상 트리거를 조용히 챙깁니다.",
         currentModeLine = "현재 모드: 기본 모드. 묻는 말에만 2문장 이내로 답하고, 메모와 영상 트리거를 기다립니다.",
     ),
     INSPECTION(
         id = "INSPECTION",
         label = "점검 모드",
+        shortLabel = "점검",
+        help = "순서 누락·이상 징후·위험을 먼저 알립니다.",
         currentModeLine = "현재 모드: 점검 모드. 눈앞의 대상·장비·작업 절차를 관찰하고, 순서 누락·이상 징후·안전 주의사항이 보일 때만 먼저 짧게 알립니다.",
     ),
     PASSIVE(
         id = "PASSIVE",
         label = "침묵 대기",
+        shortLabel = "침묵",
+        help = "부를 때까지 말하지 않고 기록만 남깁니다.",
         currentModeLine = "현재 모드: 침묵 대기 모드. 사용자가 직접 부르거나 명확히 묻기 전에는 추임새나 자발적 발화를 하지 않고 기록만 유지합니다.",
+    ),
+    CHOSEO(
+        id = "CHOSEO",
+        label = "📖 초서 & 사색 짝꿍",
+        shortLabel = "📖 초서",
+        help = "책·문서에서 읽은 문장과 산책 단상을 2문장으로 받아 초서 노트에 쌓습니다.",
+        currentModeLine = "현재 모드: 📖 초서 & 사색 짝꿍. 지금부터 위 초서·사색 규칙을 따릅니다.",
+    ),
+    SILENT_COMPANION(
+        id = "SILENT_COMPANION",
+        label = "🌿 말없는 동행자",
+        shortLabel = "🌿 동행자",
+        help = "걷는 동안엔 말이 없고, 3초 이상 멈춰 바라보면 짧게 해설합니다(🌿 시선 고정).",
+        currentModeLine = "현재 모드: 🌿 말없는 동행자(침묵 기반 산책·탐방 해설사). [GAZE_FIXED] 신호나 3초 이상 시선 고정 전에는 먼저 말하지 않습니다.",
+    ),
+    WHISPER_FACT_CHECK(
+        id = "WHISPER_FACT_CHECK",
+        label = "🎧 팩트체크·용어 귓속말",
+        shortLabel = "🎧 귓속말",
+        help = "회의·강의에서 낯선 용어와 확인이 필요한 주장만 25~40자 한 줄로 속삭입니다.",
+        currentModeLine = "현재 모드: 🎧 팩트체크·용어 귓속말. 평범한 대화에는 완전히 침묵하고, 낯선 용어·숫자·주장에만 한 줄로 속삭입니다.",
     ),
     ;
 
     companion object {
+        /** Ids other builds/requests used for the same mode, so a stored or spoken name still lands. */
+        private val ALIASES: Map<String, AssistantMode> = mapOf(
+            "CHOSEO_REFLECTION" to CHOSEO,
+            "READING_NOTE" to CHOSEO,
+            "CHOSEO_REFLECTION_MODE" to CHOSEO,
+            "초서 모드" to CHOSEO,
+            "초서" to CHOSEO,
+            "사색" to CHOSEO,
+            "SILENT" to SILENT_COMPANION,
+            "COMPANION" to SILENT_COMPANION,
+            "SILENT_COMPANION_MODE" to SILENT_COMPANION,
+            "동행자" to SILENT_COMPANION,
+            "말없는 동행자 모드" to SILENT_COMPANION,
+            "WHISPER" to WHISPER_FACT_CHECK,
+            "FACT_CHECK" to WHISPER_FACT_CHECK,
+            "WHISPER_MODE" to WHISPER_FACT_CHECK,
+            "귓속말" to WHISPER_FACT_CHECK,
+            "팩트체크" to WHISPER_FACT_CHECK,
+        )
+
         /** A stored or tool-supplied id; anything unknown is the default mode. */
         fun fromId(raw: String?): AssistantMode {
-            val clean = raw?.trim()?.uppercase().orEmpty()
+            val trimmed = raw?.trim().orEmpty()
+            val clean = trimmed.uppercase()
             return values().firstOrNull { it.id == clean }
-                ?: values().firstOrNull { it.label == raw?.trim() }
+                ?: ALIASES[clean]
+                ?: values().firstOrNull { it.label == trimmed || it.shortLabel == trimmed }
+                ?: ALIASES[trimmed]
                 ?: DEFAULT
         }
     }
@@ -78,20 +135,51 @@ object AssistantPrompt {
         "\n" +
         "[앱 연결 규칙]\n" +
         "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 " +
-        "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기). 도구가 성공하면 위의 한 문장만 말하십시오.\n" +
-        "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
+        "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, " +
+        "SILENT_COMPANION=🌿 말없는 동행자, WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말). 도구가 성공하면 " +
+        "위의 한 문장만 말하십시오.\n" +
+        "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
+
+    /**
+     * The mode-switch and failure lines every instruction ends with. The specialized modes carry their
+     * own function-calling rules, so only the tool names and the one-line confirmation live here.
+     */
+    const val APP_TOOL_RULES: String =
+        "[앱 연결 규칙]\n" +
+            "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 (mode: DEFAULT=기본, INSPECTION=점검, " +
+            "PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, SILENT_COMPANION=🌿 말없는 동행자, " +
+            "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말). 도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
+            "말하십시오.\n" +
+            "- 사용자가 \"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 자리에서 즉시 " +
+            "save_voice_bookmark를 호출하고, \"방금 30초 기록과 스냅샷을 북마크에 저장했습니다.\"라고 한 문장만 " +
+            "답하십시오.\n" +
+            "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
     /** The whole instruction for [mode], ending with the mode the app currently holds. */
     fun build(mode: AssistantMode): String = buildString {
-        append(SYSTEM_PROMPT)
+        when (mode) {
+            // 📖 초서 & 사색 짝꿍 / 🌿 말없는 동행자 / 🎧 팩트체크·용어 귓속말: the user's own prompt
+            // text for the mode replaces the secretary prompt instead of being appended to it.
+            AssistantMode.CHOSEO -> append(SpecializedModePrompts.CHOSEO)
+            AssistantMode.SILENT_COMPANION -> append(SpecializedModePrompts.SILENT_COMPANION)
+            AssistantMode.WHISPER_FACT_CHECK -> append(SpecializedModePrompts.WHISPER_FACT_CHECK)
+            else -> {
+                append(SYSTEM_PROMPT)
+                append('\n')
+                // 🧭 길안내 and 🍳 쇼핑·요리: the tools are declared for every session, so the rules that
+                // keep their answers short and safe belong to the same instruction.
+                append(RecipeGuide.NAVIGATION_RULES)
+                append('\n')
+                append(RecipeGuide.SHOPPING_RULES)
+                append('\n')
+                // 🧷 분실물·위치 기억: 조용히 색인하고, 물으면 경과 시간과 자리로 답한다.
+                append(ItemLocationRules.RULES)
+            }
+        }
+        append('\n')
+        append(APP_TOOL_RULES)
         append('\n')
         append(mode.currentModeLine)
-        // 🧭 길안내 and 🍳 쇼핑·요리: the tools are declared for every session, so the rules that keep
-        // their answers short and safe belong to the same instruction.
-        append('\n')
-        append(RecipeGuide.NAVIGATION_RULES)
-        append('\n')
-        append(RecipeGuide.SHOPPING_RULES)
     }
 }
 

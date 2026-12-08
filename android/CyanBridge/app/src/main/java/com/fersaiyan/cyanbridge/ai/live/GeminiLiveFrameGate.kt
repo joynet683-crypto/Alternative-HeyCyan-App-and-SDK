@@ -27,11 +27,23 @@ object GeminiLiveFrameGate {
     /** 침묵 대기: the quietest cadence, 5 s. */
     const val PASSIVE_IDLE_INTERVAL_MS = 5_000L
 
+    /** 📖 초서 & 사색: the page or scene changes slowly, so the balanced 4 s is enough. */
+    const val CHOSEO_IDLE_INTERVAL_MS = 4_000L
+
+    /** 🌿 말없는 동행자: a walk changes the view quickly; 3 s keeps the model close to what is seen. */
+    const val COMPANION_IDLE_INTERVAL_MS = 3_000L
+
+    /** 🎧 팩트체크·용어 귓속말: a meeting/lecture slide or face changes slowly; 5 s is enough. */
+    const val WHISPER_IDLE_INTERVAL_MS = 5_000L
+
     /** The automatic cadence for [mode]. */
     fun intervals(mode: AssistantMode): Intervals = when (mode) {
         AssistantMode.DEFAULT -> Intervals(DEFAULT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.INSPECTION -> Intervals(INSPECTION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.PASSIVE -> Intervals(PASSIVE_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.CHOSEO -> Intervals(CHOSEO_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.SILENT_COMPANION -> Intervals(COMPANION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.WHISPER_FACT_CHECK -> Intervals(WHISPER_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
 
     fun intervalMs(mode: AssistantMode, userSpeaking: Boolean): Long =

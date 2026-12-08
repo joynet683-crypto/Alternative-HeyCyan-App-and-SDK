@@ -68,6 +68,16 @@ class GeminiLiveVisionController(
     private var lastGatedFrameMs = 0L
 
     /**
+     * 🌿 말없는 동행자's client-side `[GAZE_FIXED]` detector (#1858). Every frame this session receives
+     * (phone camera JPEGs, glasses video frames, per-turn stills) is downscaled to 64×64 greyscale and
+     * compared; a 3-second hold sends one narration request. The work is throttled and decoded off the
+     * main thread, so the Live audio path never waits for it.
+     */
+    private val gazeFixDetector = GazeFixDetector()
+    private val gazeFrameBusy = AtomicBoolean(false)
+    @Volatile private var lastGazeFeedMs = 0L
+
+    /**
      * Phone camera as the vision source (no glasses connected): the Live screen's camera hands over
      * ready JPEGs, and the same gate decides when one goes to Gemini.
      */
@@ -144,6 +154,9 @@ class GeminiLiveVisionController(
         assistantGateJob?.cancel()
         assistantGateJob = null
         lastGatedFrameMs = 0L
+        gazeFixDetector.reset()
+        lastGazeFeedMs = 0L
+        gazeFrameBusy.set(false)
         latestStreamFrame.getAndSet(null)?.bitmap?.recycle()
         lastSentSignature = null
         captureInProgress.set(false)
@@ -281,6 +294,8 @@ class GeminiLiveVisionController(
                         frame.bitmap.recycle()
                         return@collect
                     }
+                    // 🌿 시선 고정: the same frames the model sees also feed the 64×64 stillness detector.
+                    feedGazeFixBitmap(frame.bitmap, frame.timestampMs)
                     latestStreamFrame.getAndSet(frame)?.bitmap?.recycle()
                 }
             } catch (cancelled: CancellationException) {
@@ -340,6 +355,71 @@ class GeminiLiveVisionController(
     fun onPhoneCameraFrame(jpeg: ByteArray, atMs: Long) {
         if (!active || !phoneCameraActive || jpeg.isEmpty()) return
         latestPhoneFrame.set(PhoneFrame(jpeg, atMs))
+        feedGazeFixJpeg(jpeg, atMs)
+    }
+
+    // ── 🌿 시선 고정 ([GAZE_FIXED]) ────────────────────────────────────────────────────────
+
+    private fun gazeFixModeActive(): Boolean =
+        AssistantSecretary.isEnabled(appContext) && AssistantSecretary.mode(appContext) == AssistantMode.SILENT_COMPANION
+
+    /** A phone-camera JPEG for the stillness detector, at most every [GAZE_FEED_INTERVAL_MS]. */
+    private fun feedGazeFixJpeg(jpeg: ByteArray, atMs: Long) {
+        if (!active || jpeg.isEmpty() || !gazeFixModeActive()) return
+        if (gazeFrameBusy.get()) return
+        if (atMs - lastGazeFeedMs < GAZE_FEED_INTERVAL_MS) return
+        lastGazeFeedMs = atMs
+        gazeFrameBusy.set(true)
+        scope.launch {
+            val luma = withContext(Dispatchers.Default) { GazeFixFrame.luma(jpeg) }
+            gazeFrameBusy.set(false)
+            onGazeFixFrame(luma)
+        }
+    }
+
+    /** A glasses video frame (or per-turn still) for the stillness detector. */
+    private fun feedGazeFixBitmap(bitmap: Bitmap, atMs: Long) {
+        if (!active || !gazeFixModeActive()) return
+        if (gazeFrameBusy.get()) return
+        if (atMs - lastGazeFeedMs < GAZE_FEED_INTERVAL_MS) return
+        // The stream replaces and recycles its bitmaps; shrink a copy on the background thread.
+        val snapshot = runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: return
+        lastGazeFeedMs = atMs
+        gazeFrameBusy.set(true)
+        scope.launch {
+            val luma = withContext(Dispatchers.Default) {
+                try {
+                    GazeFixFrame.luma(snapshot)
+                } finally {
+                    snapshot.recycle()
+                }
+            }
+            gazeFrameBusy.set(false)
+            onGazeFixFrame(luma)
+        }
+    }
+
+    /**
+     * Main thread: one detector step. When the wearer has held the view for 3 seconds the mode sends
+     * exactly one `[GAZE_FIXED]` clientContent turn — unless the user is talking, Gemini is mid-answer,
+     * or the interpreter is on, in which case the detector re-arms and tries again on the next stop.
+     */
+    private fun onGazeFixFrame(luma: ByteArray?) {
+        if (!active) return
+        if (!gazeFixModeActive()) {
+            gazeFixDetector.reset()
+            return
+        }
+        val event = gazeFixDetector.onFrame(luma, System.currentTimeMillis())
+        if (event != GazeFixDetector.Event.GAZE_FIXED) return
+        if (userSpeaking || client.isModelSpeaking() || InterpreterMode.isActive() || !client.contextFrameAllowed()) {
+            gazeFixDetector.rearm()
+            return
+        }
+        client.sendTextTurn(GazeFixText.REQUEST)
+        GazeFixStatus.triggered()
+        Log.i(TAG, "🌿 GAZE_FIXED sent (mad=${gazeFixDetector.lastMad})")
+        onStatus(GazeFixText.STATUS)
     }
 
     /** Sends the newest phone frame if the mode's cadence allows it and the view has changed. */
@@ -552,6 +632,7 @@ class GeminiLiveVisionController(
                 result.onSuccess { jpeg ->
                     captured = true
                     if (active) {
+                        feedGazeFixJpeg(jpeg, System.currentTimeMillis())
                         val sent = if (client.labelledStills()) client.sendLabelledStill(jpeg) else client.sendVideoFrame(jpeg)
                         if (sent) onStatus("Glasses vision: fresh still queued")
                         else onStatus("Glasses vision: image was not queued; Live connection is not ready")
@@ -690,6 +771,8 @@ class GeminiLiveVisionController(
         /** Longest a per-turn photo waits for the reply audio to finish. */
         const val REPLY_DRAIN_WAIT_MS = 1_500L
         const val MANUAL_IMAGE_DEDUPE_MS = 4_000L
+        /** 🌿 시선 고정: the stillness detector sees at most two frames a second. */
+        const val GAZE_FEED_INTERVAL_MS = 500L
         const val SIGNATURE_EDGE = 8
         /** Mean grey-level change (0-255) over the 8x8 signature that counts as a new view. */
         const val SCENE_CHANGE_THRESHOLD = 6

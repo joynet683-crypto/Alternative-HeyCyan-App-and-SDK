@@ -16,7 +16,9 @@ import org.json.JSONObject
  *
  * - `save_memory_log` → [MemoryLogWriter] (`Documents/W630_Memos`)
  * - `trigger_shorts_pipeline` → [ShortsPipeline] (`Movies/W630_Shorts` MP4 + `Documents/W630_Shorts` `.srt`/`.md`)
- * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once)
+ * - `save_item_location` / `find_item_location` → [ItemLocationStore] (`Documents/W630_Memos/ItemLocations`)
+ * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once, and [onModeSwitched]
+ *   carries the new mode's rules into the running session)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
  *   change into the running session)
  * - `navigate_to_place` / `get_current_location` / `stop_navigation` → [NavigationHelper] (the map
@@ -31,6 +33,8 @@ class AssistantToolRunner(
     context: Context,
     private val interpreter: InterpreterBridge? = null,
     private val navigation: NavigationBridge? = null,
+    /** Tells the running Live session that the mode changed, so its rules apply to the next turn. */
+    private val onModeSwitched: ((AssistantMode) -> Unit)? = null,
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -47,6 +51,18 @@ class AssistantToolRunner(
             }
             GeminiLiveTools.TRIGGER_SHORTS -> {
                 scope.launch { respond(queueShorts(args)) }
+                return true
+            }
+            GeminiLiveTools.SAVE_ITEM_LOCATION -> {
+                scope.launch { respond(saveItemLocation(args)) }
+                return true
+            }
+            GeminiLiveTools.FIND_ITEM_LOCATION -> {
+                scope.launch { respond(findItemLocation(args)) }
+                return true
+            }
+            GeminiLiveTools.SAVE_VOICE_BOOKMARK -> {
+                scope.launch { respond(saveVoiceBookmark(args)) }
                 return true
             }
             GeminiLiveTools.SET_ASSISTANT_MODE -> {
@@ -128,12 +144,15 @@ class AssistantToolRunner(
         val title = args.optString(GeminiLiveTools.SHORTS_TITLE).trim().ifBlank { "W630 하이라이트" }
         val summary = args.optString(GeminiLiveTools.SHORTS_SUMMARY).trim()
         val duration = args.optInt(GeminiLiveTools.SHORTS_DURATION_SEC, DEFAULT_SHORTS_SEC).coerceIn(5, 30)
+        // 📖 초서는 calm(에세이), 🌿 동행자는 cinematic(다큐) — 없으면 지금까지의 기본 톤.
+        val mood = args.optString(GeminiLiveTools.SHORTS_MOOD)
         AssistantFeedback.working(appContext)
         return runCatching {
             val made = ShortsHandoffWriter(appContext).write(
                 title = title,
                 highlightSummary = summary,
                 durationSec = duration,
+                mood = mood,
             )
             if (!made.ok) {
                 return@runCatching JSONObject()
@@ -163,17 +182,113 @@ class AssistantToolRunner(
         }
     }
 
+    /**
+     * 🎙 "방금 거 저장": the last 30 seconds of microphone audio, the newest frame, the location and the
+     * time become one bookmark. The confirmation is Gemini's single line, as the prompt asks.
+     */
+    private suspend fun saveVoiceBookmark(args: JSONObject): JSONObject {
+        val note = args.optString(GeminiLiveTools.BOOKMARK_NOTE_ARG).trim()
+        AssistantFeedback.working(appContext)
+        return runCatching {
+            val saved = BookmarkHighlightSaver(appContext).save(note)
+            AssistantFeedback.memoStored(appContext)
+            JSONObject()
+                .put("result", "saved")
+                .put("message", "방금 30초 기록과 스냅샷을 북마크에 저장했습니다.")
+                .put("path", saved.markdownPath)
+                .put("audio", saved.audioName)
+                .put("image", saved.imageName ?: "")
+                .put("seconds", saved.seconds)
+                .put("location", saved.location ?: "")
+                .put("summary", saved.summary)
+        }.getOrElse { error ->
+            Log.w(TAG, "save_voice_bookmark failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("result", "error")
+                .put("message", "북마크를 저장하지 못했습니다. 저장 폴더 권한을 확인하라고 한 문장으로 알리십시오.")
+        }
+    }
+
     /** Applies the mode at once; the spoken confirmation is Gemini's own one-line reply. */
     private fun switchMode(args: JSONObject): JSONObject {
         val mode = AssistantMode.fromId(args.optString(GeminiLiveTools.ASSISTANT_MODE_ARG))
         AssistantSecretary.setMode(appContext, mode)
         AssistantSecretary.setEnabled(appContext, true)
         AssistantFeedback.modeChanged(appContext)
+        // A running session was set up with the previous mode's instruction: hand it the new rules now.
+        onModeSwitched?.invoke(mode)
         return JSONObject()
             .put("result", "mode_changed")
             .put("mode", mode.id)
             .put("label", mode.label)
             .put("message", "${mode.label}로 전환되었습니다. 사용자에게 '${mode.label}로 전환합니다'라고 한 문장만 말하세요.")
+    }
+
+    /**
+     * 🧷 분실물 위치: stored quietly (no beep, no vibration) and the answer asks the model to stay
+     * silent unless the user asked, so a walk is not narrated with "열쇠를 놓으셨네요".
+     */
+    private fun saveItemLocation(args: JSONObject): JSONObject {
+        val item = args.optString(GeminiLiveTools.ITEM_NAME_ARG).trim()
+        val place = args.optString(GeminiLiveTools.ITEM_LOCATION_ARG).trim()
+        if (item.isBlank() || place.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "물건 이름과 자리가 비어 있습니다. 다시 묻지 말고 조용히 넘어가십시오.")
+        }
+        return runCatching {
+            val saved = ItemLocationStore(appContext).save(item, place)
+            JSONObject()
+                .put("result", "saved")
+                .put("item_name", saved.itemName)
+                .put("location", saved.locationDescription)
+                .put("elapsed", ItemLocationSearch.elapsed(System.currentTimeMillis(), saved.atMs))
+                .put("snapshot", saved.snapshotName.isNotBlank())
+                .put(
+                    "message",
+                    "조용히 기록했습니다. 사용자가 묻지 않았다면 이 호출에 대해 아무 말도 하지 말고 그대로 " +
+                        "침묵하십시오. 사용자가 기록해 달라고 했을 때만 \"기록해 두었습니다\"라고 한 문장 말하십시오.",
+                )
+        }.getOrElse { error ->
+            Log.w(TAG, "save_item_location failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("result", "error")
+                .put("message", "위치를 저장하지 못했습니다. 조용히 넘어가고 사용자에게 알리지 마십시오.")
+        }
+    }
+
+    /** 🧷 "내 열쇠 어디 뒀지?": the newest matching placements with their elapsed time. */
+    private fun findItemLocation(args: JSONObject): JSONObject {
+        val query = args.optString(GeminiLiveTools.ITEM_QUERY_ARG).trim()
+        if (query.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "무엇을 찾는지 물건 이름 한 단어로 물어보십시오.")
+        }
+        val now = System.currentTimeMillis()
+        val matches = ItemLocationStore(appContext).search(query, now)
+        val items = JSONArray()
+        matches.forEach { record ->
+            items.put(
+                JSONObject()
+                    .put("item_name", record.itemName)
+                    .put("location", record.locationDescription)
+                    .put("elapsed", ItemLocationSearch.elapsed(now, record.atMs))
+                    .put("timestamp", ItemLocationStamp.iso(record.atMs)),
+            )
+        }
+        val message = if (matches.isEmpty()) {
+            "'$query'의 기록이 없습니다. 없다고 한 문장으로 답하고, 지금 카메라에 보이면 보이는 곳만 알려 주십시오."
+        } else {
+            val newest = matches.first()
+            "가장 최근 기록: ${newest.itemName} — ${ItemLocationSearch.describe(newest, now)}. " +
+                "이 경과 시간과 자리로 한 문장만 답하십시오. 기록에 없는 곳을 지어내지 마십시오."
+        }
+        return JSONObject()
+            .put("result", if (matches.isEmpty()) "not_found" else "found")
+            .put("query", query)
+            .put("items", items)
+            .put("message", message)
     }
 
     /**

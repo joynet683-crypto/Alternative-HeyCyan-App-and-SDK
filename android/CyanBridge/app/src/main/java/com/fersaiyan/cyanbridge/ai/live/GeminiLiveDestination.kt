@@ -21,14 +21,19 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fersaiyan.cyanbridge.ui.nav.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -129,6 +134,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var cameraPreview: TextureView
     private lateinit var cameraLabel: TextView
     private lateinit var statusView: TextView
+    private lateinit var modeButton: MaterialButton
+    private lateinit var whisperButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
@@ -192,15 +199,18 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         setContent {
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
-                // 🧭 길안내 중에만 뜨는 위치 칩: "📍 사남면 · 북동쪽".
+                // 🧭 길안내 중에만 뜨는 위치 칩: "📍 사남면 · 북동쪽". 그 아래 🌿 시선 고정 칩이 잠깐 뜬다.
                 val navigationState by NavigationMode.state.collectAsState()
-                if (navigationState.active) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 8.dp),
-                        contentAlignment = Alignment.TopCenter,
-                    ) { NavigationStatusChip(navigationState.line) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (navigationState.active) NavigationStatusChip(navigationState.line)
+                        GazeFixStatusChip()
+                    }
                 }
                 val interpreterState by InterpreterMode.state.collectAsState()
                 InterpreterOverlay(
@@ -243,6 +253,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         findViewById<MaterialButton>(R.id.gemini_live_nav).setOnClickListener { askDestinationAndNavigate() }
         // 🍳 오늘의 레시피: 대화 중이면 바로 묻고, 아니면 Live를 시작하면서 첫 질문으로 보낸다.
         findViewById<MaterialButton>(R.id.gemini_live_recipe).setOnClickListener { askTodayRecipe() }
+        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말)와 🎧 용어/팩트 빠른 질문.
+        modeButton = findViewById(R.id.gemini_live_mode)
+        whisperButton = findViewById(R.id.gemini_live_whisper)
+        modeButton.setOnClickListener { chooseAssistantMode() }
+        whisperButton.setOnClickListener { askWhisperTerm() }
+        updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
                 state.status?.let { status.text = it }
@@ -291,6 +307,63 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             liveSession?.enterInterpreter(language)
             return
         }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /**
+     * 📖 대화 모드: the Live screen's own switch, so a walk or a reading session never needs the
+     * settings screen. A running session is told the new mode's rules at once.
+     */
+    private fun chooseAssistantMode() {
+        val modes = AssistantMode.values()
+        val current = AssistantSecretary.mode(this)
+        val labels = Array<CharSequence>(modes.size) { index ->
+            val mode = modes[index]
+            val mark = if (mode == current) "✓ " else "\u3000"
+            "$mark${mode.label} — ${mode.help}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("대화 모드")
+            .setItems(labels) { _, index ->
+                val mode = modes.getOrElse(index) { AssistantMode.DEFAULT }
+                AssistantSecretary.setEnabled(this, true)
+                AssistantSecretary.setMode(this, mode)
+                updateModeButtons()
+                statusView.text = "모드: ${mode.label}"
+                Toast.makeText(this, "${mode.label}로 전환했습니다", Toast.LENGTH_SHORT).show()
+                session?.sendPromptTurn(AssistantModeSwitch.instruction(mode))
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
+    /** Shows the mode on the button and reveals 🎧 only in the fact-check/whisper mode. */
+    private fun updateModeButtons() {
+        if (!::modeButton.isInitialized) return
+        val mode = AssistantSecretary.mode(this)
+        modeButton.text = "📖 모드 · ${mode.shortLabel}"
+        whisperButton.visibility = if (mode == AssistantMode.WHISPER_FACT_CHECK) View.VISIBLE else View.GONE
+    }
+
+    /** 🎧 용어/팩트: one tap asks for the most recent unfamiliar term or claim, one whispered line. */
+    private fun askWhisperTerm() {
+        val prompt = SpecializedModePrompts.whisperQuickRequest()
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            statusView.text = "🎧 방금 들린 용어·팩트 확인 중"
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = "🎧 Live를 시작하고 방금 들린 용어를 묻습니다"
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             viewModel.onMicrophoneResult(granted = true)
         } else {
@@ -411,6 +484,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     override fun onResume() {
         super.onResume()
         viewModel.onResume()
+        updateModeButtons()
         LiveNavigationControl.host = this
         // Returning to the screen while Live is still running brings the camera back.
         if (::cameraCard.isInitialized && sessionActive && PhoneCameraLive.shouldUse(this)) {
@@ -466,7 +540,13 @@ private class AndroidGeminiLiveSession(
     private lateinit var viewModel: GeminiLiveViewModel
     private val client = GeminiLiveClient(this.context, this, tokenProvider = tokenProvider)
     private val assistantTools: AssistantToolRunner by lazy(LazyThreadSafetyMode.NONE) {
-        AssistantToolRunner(this.context, interpreter = this, navigation = this)
+        AssistantToolRunner(
+            this.context,
+            interpreter = this,
+            navigation = this,
+            // A mode change by voice reaches the running session the same way the screen's dialog does.
+            onModeSwitched = { mode -> if (setupDone) client.sendTextTurn(AssistantModeSwitch.instruction(mode)) },
+        )
     }
     private val visionController = GeminiLiveVisionController(this.context, client) { message ->
         onMain { viewModel.onVisionStatus(message) }
@@ -735,6 +815,35 @@ private class AndroidGeminiLiveSession(
 
     init {
         current = this
+    }
+}
+
+/**
+ * 🌿 시선 고정 감지 · 해설 요청 — the subtle chip shown for a few seconds when the client-side
+ * detector sends `[GAZE_FIXED]` in 🌿 말없는 동행자 mode.
+ */
+@Composable
+private fun GazeFixStatusChip() {
+    val triggeredAt by GazeFixStatus.lastTriggeredAtMs.collectAsState()
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(triggeredAt) {
+        if (triggeredAt <= 0L) return@LaunchedEffect
+        visible = true
+        delay(GazeFixStatus.SHOW_MS)
+        visible = false
+    }
+    if (!visible) return
+    Surface(
+        color = Color(0xCC0B2A14),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.padding(horizontal = 12.dp),
+    ) {
+        Text(
+            text = GazeFixText.STATUS,
+            color = Color(0xFF7CFFB2),
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 

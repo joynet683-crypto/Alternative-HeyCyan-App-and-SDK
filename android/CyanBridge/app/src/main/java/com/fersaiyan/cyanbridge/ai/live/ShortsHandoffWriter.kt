@@ -52,12 +52,14 @@ class ShortsHandoffWriter(private val context: Context) {
         title: String,
         highlightSummary: String,
         durationSec: Int,
+        mood: String = "",
     ): Queued {
         val outcome = ShortsPipeline.build(
             context = context,
             title = title,
             summary = highlightSummary,
             durationSec = durationSec,
+            mood = ShortsMood.fromIdOrNull(mood),
         )
         val folderPath = if (outcome.folderName.isBlank()) {
             ""

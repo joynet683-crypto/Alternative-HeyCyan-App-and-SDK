@@ -204,6 +204,8 @@ class GeminiLiveClient(
         session.active.set(false)
         session.setupComplete.set(false)
         session.modelSpeaking.set(false)
+        // 🎙 음성 북마크의 링 버퍼는 한 세션의 소리만 담는다(다음 세션에 이전 대사가 섞이지 않도록).
+        VoiceBookmarkRing.clear()
         clearDelayedAudio()
         reconnectJob?.cancel()
         reconnectJob = null
@@ -275,6 +277,8 @@ class GeminiLiveClient(
         }
         // 🌐 통역 녹음은 16 kHz 로 맞춘 프레임을 받는다(모든 입력 경로가 같은 형식).
         InterpreterRecording.onMicPcm(bytes)
+        // 🎙 음성 북마크: "방금 거 저장"에 대비해 지난 30초를 링 버퍼에 돌려 둔다.
+        VoiceBookmarkRing.offer(bytes)
         sendPcm(bytes)
     }
 
@@ -284,6 +288,7 @@ class GeminiLiveClient(
             audio.captureEnabled.get() && pcm.isNotEmpty() && pcm.size % 2 == 0
         ) {
             InterpreterRecording.onMicPcm(pcm)
+            VoiceBookmarkRing.offer(pcm)
             sendPcm(pcm)
         }
     }
@@ -295,6 +300,7 @@ class GeminiLiveClient(
         ) {
             // 녹음은 에코 게이트를 건너뛰기 전의 마이크 소리를 담는다(양쪽 발화가 모두 남도록).
             InterpreterRecording.onMicPcm(pcm)
+            VoiceBookmarkRing.offer(pcm)
             sendPcm(audio.echoGate.filter(pcm))
         }
     }
@@ -326,6 +332,12 @@ class GeminiLiveClient(
         if (!session.active.get() || !session.setupComplete.get() || text.isBlank()) return
         socket?.send(GeminiLiveProtocol.buildClientTextTurn(text))
     }
+
+    /**
+     * True while Gemini is speaking or sending a turn. 🌿 말없는 동행자 holds its `[GAZE_FIXED]`
+     * request back rather than interrupting an answer the user is listening to.
+     */
+    fun isModelSpeaking(): Boolean = session.modelSpeaking.get()
 
     /**
      * A photo question. When the connection accepts it ([GeminiLiveImageTurns]: direct Google

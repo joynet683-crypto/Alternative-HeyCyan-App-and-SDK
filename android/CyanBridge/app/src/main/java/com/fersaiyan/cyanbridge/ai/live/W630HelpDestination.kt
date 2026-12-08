@@ -51,17 +51,64 @@ class W630HelpDestination : NavScreen() {
                     ) { Text("Live 시작") }
                 }
 
-                PluginSettingsSectionTitle("1. AI 비서관 3모드")
+                PluginSettingsSectionTitle("1. AI 비서관 모드 6가지")
                 PluginSettingsCard {
                     HelpRow("기본", "묻는 말에만 2문장으로 답합니다. 프레임 자동 " + cadence(AssistantMode.DEFAULT))
                     Spacer(Modifier.height(8.dp))
                     HelpRow("점검", "순서 누락·이상 징후·위험을 먼저 짧게 알립니다. 프레임 자동 " + cadence(AssistantMode.INSPECTION))
                     Spacer(Modifier.height(8.dp))
                     HelpRow("침묵", "부를 때까지 말하지 않고 기록만 남깁니다. 프레임 자동 " + cadence(AssistantMode.PASSIVE))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("📖 초서", "읽은 문장과 산책 단상을 초서 노트에 쌓습니다. 프레임 자동 " + cadence(AssistantMode.CHOSEO))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("🌿 동행자", "걷는 동안 침묵, 3초 이상 멈춰 바라보면 한 번만 해설합니다. 프레임 자동 " + cadence(AssistantMode.SILENT_COMPANION))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("🎧 귓속말", "회의·강의에서 낯선 용어·숫자·주장만 25~40자 한 줄로 속삭입니다. 프레임 자동 " + cadence(AssistantMode.WHISPER_FACT_CHECK))
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "프레임 간격은 모드를 고르면 자동으로 맞춰집니다. 화면이 같은 장면은 다시 보내지 않아 " +
-                            "사용량과 배터리를 아낍니다.",
+                        "모드는 설정 → Gemini 직접 연결의 칩이나 Live 화면의 '📖 모드' 버튼에서 바꿉니다. " +
+                            "대화 중에 바꾸면 진행 중인 세션에도 새 모드 규칙이 바로 전달됩니다. " +
+                            "프레임 간격은 모드를 고르면 자동으로 맞춰집니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("1-1. 📖 초서 · 🌿 동행자 · 🎧 귓속말")
+                PluginSettingsCard {
+                    Text(
+                        "📖 초서 & 사색 짝꿍: 책·문서를 읽거나 생각을 말할 때 끊지 않고 듣고, 핵심 통찰이나 문맥 연결만 " +
+                            "2문장(50자 이내)으로 답합니다. \"여기 정리해 줘\", \"이 문장 어때?\"라고 하면 지금 보이는 " +
+                            "페이지의 글자를 우선으로 읽어 요지를 짚고, 단상에는 판단 대신 생각을 넓혀 줄 질문 1개를 던집니다. " +
+                            "\"초서 기록\", \"방금 문장 남겨줘\"로 W630_Memos에 저장하고, \"이 주제로 쇼츠 대본 짜줘\"라고 하면 " +
+                            "차분한 에세이 톤(calm)의 30초 나레이션 대본으로 쇼츠를 만듭니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "🌿 말없는 동행자: 걷는 동안에는 추임새 없이 완전히 침묵합니다. 폰 카메라(또는 안경)의 64×64 흑백 프레임 " +
+                            "차이를 앱 안에서 직접 계산해, 같은 장면이 3초 이상 유지되면 [GAZE_FIXED] 신호를 보내 한 번만 짧게 " +
+                            "해설합니다(2~3문장, 음성 15초 내외 — 생태·역사·관점 1가지). 화면 위에 '🌿 시선 고정 감지 · 해설 요청' " +
+                            "칩이 잠깐 뜨고, 다시 걷기 시작하면 해제되어 다음 멈춤에서 또 한 번 해설합니다. \"여기 풍경 남겨줘\"는 " +
+                            "daily_log 메모로, \"방금 풍경 쇼츠로 만들어 줘\"는 시네마틱 톤(cinematic) 30초 영상으로 저장됩니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "🎧 팩트체크·용어 귓속말: 회의·강의를 조용히 같이 들으면서, 생소한 전문 용어·외국어 약어·헷갈리는 " +
+                            "숫자·통계·확인이 필요한 주장이 나올 때만 25~40자 한 줄로 속삭입니다. 일상 대화에서는 완전히 침묵합니다. " +
+                            "Live 화면의 '🎧 용어/팩트' 버튼을 한 번 누르면 방금까지 들린 것 중 가장 낯선 하나를 바로 묻습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "🧷 분실물·위치 기억: 기본·초서 모드에서 열쇠·지갑·안경·리모컨 같은 물건을 특정 자리에 내려놓는 장면이 보이면 " +
+                            "말없이 자리와 시각을 기록합니다(그 순간의 사진 포함). \"내 열쇠 어디 뒀지?\"라고 물으면 " +
+                            "\"10분 전 현관 신발장 위 파란 트레이 옆에 두셨습니다\"처럼 경과 시간과 자리로 답합니다. " +
+                            "기록과 사진은 Documents/W630_Memos/ItemLocations 에만 저장되고 밖으로 나가지 않습니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -71,6 +118,14 @@ class W630HelpDestination : NavScreen() {
                 PluginSettingsCard {
                     HelpRow("\"점검 모드\"", "현장 관찰 모드로 바꿉니다")
                     Spacer(Modifier.height(6.dp))
+                    HelpRow("\"초서 모드\"", "📖 초서 & 사색 짝꿍으로 바꿉니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"말없는 동행자\"", "🌿 산책·탐방 해설사 모드로 바꿉니다(멈출 때만 말함)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"팩트체크 모드\"", "🎧 용어·팩트 귓속말 모드로 바꿉니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"내 열쇠 어디 뒀지?\"", "기록해 둔 가장 최근 자리를 경과 시간과 함께 알려 줍니다")
+                    Spacer(Modifier.height(6.dp))
                     HelpRow("\"조용히 해\"", "침묵 대기 모드. 다시 부를 때까지 말하지 않습니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"기본 모드\"", "일상 대화 모드로 돌아옵니다")
@@ -79,7 +134,11 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"메모해 줘\"", "지금 시야 사진과 요약을 메모 폴더에 저장합니다")
                     Spacer(Modifier.height(6.dp))
+                    HelpRow("\"초서 기록\"", "읽던 문장과 감상을 reading_note 메모로 남깁니다")
+                    Spacer(Modifier.height(6.dp))
                     HelpRow("\"쇼츠 만들어 줘\"", "최근 60초 장면으로 한국어 자막이 새겨진 세로 MP4를 만들어 저장합니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"방금 거 저장\"", "지난 30초 음성·스냅샷·위치·시각을 음성북마크로 저장합니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"영어 통역 시작\"", "마주보기 실시간 통역 화면으로 전환합니다(일본어·중국어·스페인어·베트남어·태국어도 같습니다)")
                     Spacer(Modifier.height(6.dp))
@@ -146,6 +205,22 @@ class W630HelpDestination : NavScreen() {
                             "통역기록 <날짜_시각>_통역기록.md(핵심 요약·주요 결정·약속·전체 대화 원문과 번역). " +
                             "요약은 개인 Gemini API 키로 만들고, 키가 없거나 오프라인이면 원문과 녹음만 남깁니다. " +
                             "설정 화면의 메모 타일에서 녹음을 눌러 앱 안에서 바로 들을 수 있습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("3-2. 🎙 음성 북마크")
+                PluginSettingsCard {
+                    Text(
+                        "\"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 순간부터 녹음을 시작하는 게 아니라, " +
+                            "이미 지나간 지난 30초를 되돌려 저장합니다. 마이크 소리(16 kHz 모노)는 앱 메모리에 30초만 돌려 두고, " +
+                            "북마크를 만들 때만 파일로 남깁니다.\n" +
+                            "· Documents/W630_Memos/북마크_<날짜_시각>.wav — 지난 30초 음성\n" +
+                            "· Documents/W630_Memos/북마크_<날짜_시각>.jpg — 그 순간의 시야 스냅샷\n" +
+                            "· Documents/W630_Memos/<날짜>_<시각>_음성북마크.md — 위치·시각·요약, 그리고 두 파일 임베드\n" +
+                            "요약은 방금 하신 말과 Gemini가 남긴 한 줄 메모로 앱 안에서 만들어, 인터넷이나 API 키가 없어도 바로 저장됩니다. " +
+                            "어떤 모드에서든 같은 말로 동작합니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

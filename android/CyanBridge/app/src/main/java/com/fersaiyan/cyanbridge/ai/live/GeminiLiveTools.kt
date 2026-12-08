@@ -13,10 +13,21 @@ internal object GeminiLiveTools {
     const val PHONE_TASK = "phone_task"
     const val PHONE_TASK_ARG = "task"
 
-    /** AI 비서관 모드: Phase 2 memo, Phase 3 shorts handoff, and switching its three modes by voice. */
+    /** AI 비서관 모드: Phase 2 memo, Phase 3 shorts handoff, and switching its modes by voice. */
     const val SAVE_MEMORY_LOG = "save_memory_log"
     const val TRIGGER_SHORTS = "trigger_shorts_pipeline"
     const val SET_ASSISTANT_MODE = "set_assistant_mode"
+
+    /** 🧷 분실물·위치 기억 (#1894): 조용히 색인하고, 물으면 경과 시간·자리로 답한다. */
+    const val SAVE_ITEM_LOCATION = "save_item_location"
+    const val FIND_ITEM_LOCATION = "find_item_location"
+    const val ITEM_NAME_ARG = "item_name"
+    const val ITEM_LOCATION_ARG = "location_description"
+    const val ITEM_QUERY_ARG = "query"
+
+    /** 🎙 음성 북마크 (#1931): "방금 거 저장" → 지난 30초 음성 + 스냅샷 + 위치. */
+    const val SAVE_VOICE_BOOKMARK = "save_voice_bookmark"
+    const val BOOKMARK_NOTE_ARG = "note"
 
     /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
     const val START_INTERPRETER = "start_interpreter_mode"
@@ -37,10 +48,19 @@ internal object GeminiLiveTools {
     const val SHORTS_TITLE = "title"
     const val SHORTS_SUMMARY = "highlight_summary"
     const val SHORTS_DURATION_SEC = "duration_sec"
+    /** 📖 초서(calm) / 🌿 동행자(cinematic) / 일반 쇼츠의 나레이션 톤. */
+    const val SHORTS_MOOD = "mood"
     const val ASSISTANT_MODE_ARG = "mode"
 
     /** The tools AI 비서관 모드 adds to a session ([AssistantSecretary]). */
-    val ASSISTANT_TOOLS: List<String> = listOf(SAVE_MEMORY_LOG, TRIGGER_SHORTS, SET_ASSISTANT_MODE)
+    val ASSISTANT_TOOLS: List<String> = listOf(
+        SAVE_MEMORY_LOG,
+        TRIGGER_SHORTS,
+        SET_ASSISTANT_MODE,
+        SAVE_ITEM_LOCATION,
+        FIND_ITEM_LOCATION,
+        SAVE_VOICE_BOOKMARK,
+    )
 
     /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
     val INTERPRETER_TOOLS: List<String> = listOf(START_INTERPRETER, STOP_INTERPRETER)
@@ -92,7 +112,8 @@ internal object GeminiLiveTools {
                 .put(
                     "description",
                     "Save a Markdown memo of what the user just showed or said, with the latest glasses frame and the time. " +
-                        "Call it when the user says 메모해 줘 / 기록해 둬 / 방금 내용 저장, or asks for a summary while showing " +
+                        "Call it when the user says 메모해 줘 / 기록해 둬 / 방금 내용 저장, asks to keep a passage or a scene " +
+                        "(초서 기록, 방금 문장 남겨줘, 여기 풍경 남겨줘), or asks for a summary while showing " +
                         "a book page, a document or an object. Never call it for ordinary questions.",
                 )
                 .put(
@@ -102,7 +123,7 @@ internal object GeminiLiveTools {
                         .put(
                             "properties",
                             JSONObject()
-                                .put(MEMO_SUMMARY, JSONObject().put("type", "STRING").put("description", "One or two Korean sentences: what this memo is about."))
+                                .put(MEMO_SUMMARY, JSONObject().put("type", "STRING").put("description", "One or two Korean sentences: what this memo is about. For 초서, keep the quoted passage and the user's own comment apart."))
                                 .put(
                                     MEMO_KEY_POINTS,
                                     JSONObject()
@@ -110,10 +131,96 @@ internal object GeminiLiveTools {
                                         .put("description", "The important points to keep, each a short Korean phrase.")
                                         .put("items", JSONObject().put("type", "STRING")),
                                 )
-                                .put(MEMO_CATEGORY, JSONObject().put("type", "STRING").put("description", "A short Korean category such as 작업 점검, 독서, 쇼핑, 아이디어."))
+                                .put(
+                                    MEMO_CATEGORY,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "A category id: reading_note (독서·문서), idea (산책·사색 단상), daily_log (풍경·장소·산책 기록), " +
+                                            "or a short Korean category such as 작업 점검, 쇼핑, 레시피.",
+                                    ),
+                                )
                                 .put(MEMO_USER_INTENT, JSONObject().put("type", "STRING").put("description", "What the user wanted from this moment, in their words.")),
                         )
                         .put("required", JSONArray().put(MEMO_SUMMARY)),
+                ),
+        )
+        if (SAVE_ITEM_LOCATION in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_ITEM_LOCATION)
+                .put(
+                    "description",
+                    "Quietly remember where the user put something down: the item, the spot in the latest camera view, " +
+                        "the time and that frame are stored on the phone. Call it by yourself when the frames clearly show " +
+                        "the user's hand leaving an everyday item (열쇠·차키, 지갑, 안경, 휴대전화, 리모컨, 공구, 문서, 가방) in a " +
+                        "specific place — and say nothing to the user afterwards. Also call it when the user asks to remember " +
+                        "(여기 열쇠 뒀다고 기록해 둬).",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(ITEM_NAME_ARG, JSONObject().put("type", "STRING").put("description", "The item in Korean, one or two words: 열쇠, 지갑, 안경, 리모컨."))
+                                .put(
+                                    ITEM_LOCATION_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "Where it went down, in Korean, as specifically as the frame shows: 현관 신발장 위 파란 트레이 옆, 거실 소파 오른쪽 팔걸이, 식탁 위 책상 서랍 두 번째 칸.",
+                                    ),
+                                ),
+                        )
+                        .put("required", JSONArray().put(ITEM_NAME_ARG).put(ITEM_LOCATION_ARG)),
+                ),
+        )
+        if (FIND_ITEM_LOCATION in names) functions.put(
+            JSONObject()
+                .put("name", FIND_ITEM_LOCATION)
+                .put(
+                    "description",
+                    "Look up where the user last left an item, from the placements this app remembered. Call it whenever " +
+                        "the user asks 내 OO 어디 뒀지? / OO 어디 놨더라? / OO 못 찾겠어. Then answer in one sentence with " +
+                        "the elapsed time and the exact spot from the newest record (\"10분 전 현관 신발장 위 파란 트레이 " +
+                        "옆에 두셨습니다\"). If nothing is remembered, say so in one sentence instead of guessing.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject().put(ITEM_QUERY_ARG, JSONObject().put("type", "STRING").put("description", "The item the user is asking about, in Korean: 열쇠, 지갑, 리모컨.")),
+                        )
+                        .put("required", JSONArray().put(ITEM_QUERY_ARG)),
+                ),
+        )
+        if (SAVE_VOICE_BOOKMARK in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_VOICE_BOOKMARK)
+                .put(
+                    "description",
+                    "Save a retrospective bookmark of the last ~30 seconds: the microphone audio already in the ring " +
+                        "buffer, the newest camera snapshot, the current location and the time, plus a one-line summary, " +
+                        "into Documents/W630_Memos. Call it the moment the user says 방금 거 저장 / 방금 내용 저장해 줘 / " +
+                        "하이라이트 저장 (also 방금 거 남겨 줘). Then reply with exactly one short line: " +
+                        "\"방금 30초 기록과 스냅샷을 북마크에 저장했습니다.\"",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                BOOKMARK_NOTE_ARG,
+                                JSONObject().put("type", "STRING").put(
+                                    "description",
+                                    "One short Korean line on why this moment matters (what was just said or seen). " +
+                                        "Leave it out when you have nothing to add — the app also keeps the recent transcript.",
+                                ),
+                            ),
+                        ),
                 ),
         )
         if (TRIGGER_SHORTS in names) functions.put(
@@ -134,7 +241,18 @@ internal object GeminiLiveTools {
                             JSONObject()
                                 .put(SHORTS_TITLE, JSONObject().put("type", "STRING").put("description", "A short Korean title for the clip."))
                                 .put(SHORTS_SUMMARY, JSONObject().put("type", "STRING").put("description", "What the highlight shows and why it is worth a clip."))
-                                .put(SHORTS_DURATION_SEC, JSONObject().put("type", "INTEGER").put("description", "Clip length in seconds, 5 to 30.")),
+                                .put(SHORTS_DURATION_SEC, JSONObject().put("type", "INTEGER").put("description", "Clip length in seconds, 5 to 30."))
+                                .put(
+                                    SHORTS_MOOD,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put(
+                                            "description",
+                                            "The narration tone: calm (📖 초서 — 차분한 1인칭 에세이, 30초 내외), cinematic " +
+                                                "(🌿 동행자 — 현장감 있는 다큐멘터리·브이로그), upbeat (경쾌한 브이로그), warm (따뜻한 일상 기록).",
+                                        )
+                                        .put("enum", JSONArray().put("calm").put("cinematic").put("upbeat").put("warm")),
+                                ),
                         )
                         .put("required", JSONArray().put(SHORTS_TITLE)),
                 ),
@@ -190,7 +308,8 @@ internal object GeminiLiveTools {
                 .put("name", SET_ASSISTANT_MODE)
                 .put(
                     "description",
-                    "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, or back to " +
+                    "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, " +
+                        "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, or back to " +
                         "기본 모드. Then say the one-sentence confirmation the prompt asks for.",
                 )
                 .put(
@@ -203,8 +322,16 @@ internal object GeminiLiveTools {
                                 ASSISTANT_MODE_ARG,
                                 JSONObject()
                                     .put("type", "STRING")
-                                    .put("description", "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기).")
-                                    .put("enum", JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")),
+                                    .put(
+                                        "description",
+                                        "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기), CHOSEO (📖 초서 & 사색 짝꿍), " +
+                                            "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말).",
+                                    )
+                                    .put(
+                                        "enum",
+                                        JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")
+                                            .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK"),
+                                    ),
                             ),
                         )
                         .put("required", JSONArray().put(ASSISTANT_MODE_ARG)),

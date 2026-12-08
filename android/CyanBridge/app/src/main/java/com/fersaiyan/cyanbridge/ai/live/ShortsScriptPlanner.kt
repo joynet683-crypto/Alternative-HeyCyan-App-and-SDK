@@ -21,6 +21,7 @@ object ShortsScriptPlanner {
         title: String,
         summary: String,
         durationSec: Int,
+        mood: ShortsMood? = null,
     ): ShortsScript {
         val seconds = durationSec.coerceIn(ShortsVideoRenderer.MIN_SEC, ShortsVideoRenderer.MAX_SEC)
         val fallbackTitle = title.trim().ifBlank { "W630 하이라이트" }
@@ -39,7 +40,7 @@ object ShortsScriptPlanner {
         val answer = runCatching {
             DirectGeminiClient.analyze(
                 context = context,
-                prompt = prompt(seconds, usable.size, summary),
+                prompt = prompt(seconds, usable.size, summary, mood),
                 images = usable,
                 systemInstruction = SYSTEM,
                 maxOutputTokens = 1400,
@@ -64,9 +65,12 @@ object ShortsScriptPlanner {
         )
     }
 
-    private fun prompt(durationSec: Int, frameCount: Int, summary: String): String = buildString {
+    private fun prompt(durationSec: Int, frameCount: Int, summary: String, mood: ShortsMood?): String = buildString {
         appendLine("아래 사진 ${frameCount}장은 스마트 안경(W630)이 방금 담은 장면을 처음부터 끝까지 순서대로 고른 것입니다.")
         appendLine("이 장면들로 만드는 세로 쇼츠(길이 ${durationSec}초)의 한국어 제목과 자막을 지어 주세요.")
+        if (mood != null) {
+            appendLine("나레이션 톤(${mood.label}): ${mood.tone}")
+        }
         if (summary.isNotBlank()) {
             appendLine("사용자가 남긴 맥락: ${summary.take(400)}")
         }

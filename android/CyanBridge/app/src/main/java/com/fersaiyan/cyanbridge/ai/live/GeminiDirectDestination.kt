@@ -203,17 +203,9 @@ class GeminiDirectDestination : NavScreen() {
         refresh()
     }
 
-    private fun shortModeLabel(mode: AssistantMode): String = when (mode) {
-        AssistantMode.DEFAULT -> "기본"
-        AssistantMode.INSPECTION -> "점검"
-        AssistantMode.PASSIVE -> "침묵"
-    }
+    private fun shortModeLabel(mode: AssistantMode): String = mode.shortLabel
 
-    private fun assistantModeHelp(mode: AssistantMode): String = when (mode) {
-        AssistantMode.DEFAULT -> "묻는 말에만 2문장으로 답합니다."
-        AssistantMode.INSPECTION -> "순서 누락·이상 징후·위험을 먼저 알립니다."
-        AssistantMode.PASSIVE -> "부를 때까지 말하지 않고 기록만 남깁니다."
-    }
+    private fun assistantModeHelp(mode: AssistantMode): String = mode.help
 
     /** Writes one real memo, so the Documents path can be checked before the glasses arrive. */
     private fun writeTestMemo() {
@@ -611,18 +603,34 @@ class GeminiDirectDestination : NavScreen() {
                 )
                 if (screen.assistantEnabled) {
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistantMode.values().forEach { mode ->
-                            PluginFilterChip(
-                                selected = screen.assistantModeId == mode.id,
-                                onClick = { setAssistantMode(mode) },
-                                label = shortModeLabel(mode),
-                            )
+                    // 6 modes: three chips per row, so a phone width never squeezes the labels.
+                    AssistantMode.values().toList().chunked(3).forEach { rowModes ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowModes.forEach { mode ->
+                                PluginFilterChip(
+                                    selected = screen.assistantModeId == mode.id,
+                                    onClick = { setAssistantMode(mode) },
+                                    label = shortModeLabel(mode),
+                                )
+                            }
                         }
+                        Spacer(Modifier.height(6.dp))
                     }
                     val mode = AssistantMode.fromId(screen.assistantModeId)
+                    val modeLine = buildString {
+                        append(assistantModeHelp(mode))
+                        append(" 프레임 자동 ")
+                        append(AssistantSecretary.frameGateDescription(applicationContext))
+                        append('.')
+                        if (mode == AssistantMode.SILENT_COMPANION) {
+                            append(" 3초 이상 같은 대상을 바라보면 🌿 시선 고정 감지로 한 번만 해설합니다.")
+                        }
+                        if (mode == AssistantMode.WHISPER_FACT_CHECK) {
+                            append(" Live 화면의 🎧 용어/팩트를 누르면 방금 들린 용어를 바로 묻습니다.")
+                        }
+                    }
                     Text(
-                        "${assistantModeHelp(mode)} 프레임 자동 ${AssistantSecretary.frameGateDescription(applicationContext)}.",
+                        modeLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

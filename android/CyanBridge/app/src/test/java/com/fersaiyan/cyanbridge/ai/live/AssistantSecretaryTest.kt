@@ -12,12 +12,15 @@ class AssistantSecretaryTest {
         val prompt = AssistantPrompt.build(AssistantMode.DEFAULT)
 
         assertTrue(prompt.contains("2문장(한국어 기준 40~50자) 이내"))
+        assertTrue(prompt.startsWith(AssistantPrompt.SYSTEM_PROMPT))
         assertTrue(prompt.contains("자세히"))
         assertTrue(prompt.contains("기본 모드"))
         assertTrue(prompt.contains("점검 모드"))
         assertTrue(prompt.contains("침묵 대기 모드"))
         assertTrue(prompt.contains("save_memory_log"))
         assertTrue(prompt.contains("trigger_shorts_pipeline"))
+        assertTrue(prompt.contains("save_item_location"))
+        assertTrue(prompt.contains("save_voice_bookmark"))
         assertTrue(prompt.endsWith(AssistantMode.DEFAULT.currentModeLine))
     }
 
@@ -28,11 +31,47 @@ class AssistantSecretaryTest {
     }
 
     @Test
+    fun `the specialized modes carry the user's own prompt text`() {
+        val choseo = AssistantPrompt.build(AssistantMode.CHOSEO)
+        assertTrue(choseo.contains("1인칭 초서(抄書) & 사색 비서관"))
+        assertTrue(choseo.contains("2문장(50자 이내)"))
+        assertTrue(choseo.contains("reading_note"))
+        assertTrue(choseo.contains("mood: \"calm\""))
+        assertTrue(choseo.endsWith(AssistantMode.CHOSEO.currentModeLine))
+
+        val companion = AssistantPrompt.build(AssistantMode.SILENT_COMPANION)
+        assertTrue(companion.contains("침묵 기반 산책·탐방 해설사"))
+        assertTrue(companion.contains("[GAZE_FIXED]"))
+        assertTrue(companion.contains("3초 이상"))
+        assertTrue(companion.contains("mood: \"cinematic\""))
+        assertTrue(companion.endsWith(AssistantMode.SILENT_COMPANION.currentModeLine))
+
+        val whisper = AssistantPrompt.build(AssistantMode.WHISPER_FACT_CHECK)
+        assertTrue(whisper.contains("1줄 귓속말 팩트체커 & 용어 통역사"))
+        assertTrue(whisper.contains("25~40자"))
+        assertTrue(whisper.contains("완전 침묵"))
+    }
+
+    @Test
+    fun `every mode answers the voice bookmark request the same way`() {
+        AssistantMode.values().forEach { mode ->
+            val prompt = AssistantPrompt.build(mode)
+            assertTrue("${mode.id} misses the bookmark rule", prompt.contains("save_voice_bookmark"))
+            assertTrue("${mode.id} misses the confirmation", prompt.contains("방금 30초 기록과 스냅샷을 북마크에 저장했습니다."))
+        }
+    }
+
+    @Test
     fun `mode ids round trip and unknown ids fall back to default`() {
         assertEquals(AssistantMode.INSPECTION, AssistantMode.fromId("inspection"))
         assertEquals(AssistantMode.PASSIVE, AssistantMode.fromId("침묵 대기"))
         assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId("nonsense"))
         assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId(null))
+        assertEquals(AssistantMode.CHOSEO, AssistantMode.fromId("CHOSEO_REFLECTION"))
+        assertEquals(AssistantMode.CHOSEO, AssistantMode.fromId("reading_note"))
+        assertEquals(AssistantMode.SILENT_COMPANION, AssistantMode.fromId("🌿 말없는 동행자"))
+        assertEquals(AssistantMode.WHISPER_FACT_CHECK, AssistantMode.fromId("whisper_fact_check"))
+        assertEquals(AssistantMode.WHISPER_FACT_CHECK, AssistantMode.fromId("귓속말"))
     }
 
     @Test
@@ -40,6 +79,9 @@ class AssistantSecretaryTest {
         assertEquals(4_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = false))
         assertEquals(2_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.INSPECTION, userSpeaking = false))
         assertEquals(5_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.PASSIVE, userSpeaking = false))
+        assertEquals(4_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.CHOSEO, userSpeaking = false))
+        assertEquals(3_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.SILENT_COMPANION, userSpeaking = false))
+        assertEquals(5_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.WHISPER_FACT_CHECK, userSpeaking = false))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = true))
         assertTrue(
             GeminiLiveFrameGate.isDue(
