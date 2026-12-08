@@ -318,14 +318,15 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P10 📖 초서 & 사색 · 🌿 말없는 동행자(64×64 시선 고정) · 🎧 팩트체크 귓속말 · 🧷 분실물 위치 · 🎙 음성 북마크, run 48007517476 / 커밋 `60e566a5`)
-- APK: `app-debug.apk`, **173,069,799 bytes (166 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명, versionCode **43**
+**현재 최신 빌드 결과** (2026-12-08, P11 📚 수학·영어 문제 풀이 — 2.5초 시선 고정 · `save_study_solution` · 과목별 날짜 노트, run 48019043836 / 커밋 `07c66bf5`)
+- APK: `app-debug.apk`, **173,119,067 bytes (166 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명, versionCode **44**
 - 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
-- SHA256: `b60421cdecf1386886753470f4c5cc55e5612907dda01c4848001d11a46710a9`
-- 빌드 시간: 워크플로 10분 14초 (07:04:41Z → 07:14:55Z, success), Gradle 9분 6초, 민감 권한 0건 확인
-- 병합 권한: 이전(P9)과 동일 — 녹음(RECORD_AUDIO)·카메라·위치·블루투스·알림만, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
-- 로컬 보관: `downloads/w630/app-debug-p10.apk`(= `app-debug.apk`)
-- 바로 아래 항목은 직전(P9) 빌드 기록입니다.
+- SHA256: `e105ec5bd8c942944b08d2efc598cf82db8e87ea8a93aba6140baac33dd9956f`
+- 빌드 시간: 워크플로 10분 36초 (08:23:00Z → 08:33:36Z, success), Gradle 9분 26초, 민감 권한 0건 확인
+- 병합 권한: 이전(P10)과 동일 — 녹음(RECORD_AUDIO)·카메라·위치·블루투스·알림만, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS·QUERY_ALL_PACKAGES 등) 0건
+- 로컬 보관: `downloads/w630/app-debug-p11.apk`(= `app-debug.apk`)
+- 바로 아래 항목은 직전(P10) 빌드 기록입니다.
+- APK: `app-debug.apk`, **173,069,799 bytes (166 MB)**, SHA256 `b60421cdecf1386886753470f4c5cc55e5612907dda01c4848001d11a46710a9` (P10, run 48007517476 / 커밋 `60e566a5`)
 - APK: `app-debug.apk`, **172,971,307 bytes (165 MB)**, SHA256 `c8ff49d3c1384be1f8cde0c3f977faf29e4eaf7b03030f5cfddfee31756ee270` (P9, run 48003940115 / 커밋 `b755bdce`)
 - APK: `app-debug.apk`, **172,873,003 bytes (165 MB)**, SHA256 `d3d4f09cd9880c08e27af56e5e6a17bbcb4c132756d2e4a6547982cfb42206ec` (P8, run 47995079766 / 커밋 `bb87ff00`)
 - APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, SHA256 `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204` (P2g, run 47980807502 / 커밋 `eafe496a`)
@@ -388,4 +389,10 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
    - **쇼츠 mood**: `trigger_shorts_pipeline` 에 `mood`(calm / cinematic / upbeat / warm)를 추가해 초서는 차분한 에세이, 동행자는 시네마틱 다큐 톤으로 대본을 씁니다(`script.md`·`shorts.json` 에 기록). `save_memory_log` 의 category 안내에 `reading_note`·`idea`·`daily_log` 를 명시했습니다.
    - 실기 확인 필요: ① 세로 화면에서 손으로 들고 서 있을 때 `🌿 시선 고정 감지`가 3초에 한 번만 뜨는지(걸을 때는 안 뜨는지) ② 멈춘 뒤 해설이 15초 안에 끝나는지 ③ “내 지갑 어디 뒀지?” 응답 자리·경과 시간 ④ “방금 거 저장” 후 .wav 재생·스냅샷·요약 ⑤ 귓속말 모드에서 일상 대화에 침묵하는지 ⑥ `📖 모드` 버튼으로 바꾼 모드가 대화에 바로 적용되는지.
    - 주의: 시선 고정은 앱 안에서만 판정합니다(프레임은 Gemini로 보내는 것과 별개로 로컬 계산). 안경이 라이브 비디오를 주지 않는 연결(턴별 스틸만)에서는 스틸이 올 때만 판정되므로 3초 유지가 어려울 수 있습니다 — 안경 수령 후 실측이 필요합니다.
+3-6. (완료, P11) 📚 수학·영어 문제 풀이 — 2.5초 시선 고정(`[GAZE_FIXED_STUDY]`) · `save_study_solution` · 과목별 날짜 노트 (요청 #2004)
+   - **모드 7종**: `AssistantMode.STUDY_TUTOR`(📚 수학·영어 풀이)를 추가했습니다. 사용자 제공 프롬프트 원문을 `SpecializedModePrompts.STUDY_TUTOR` 에 그대로 담아 systemInstruction 으로 쓰고, 끝에 `[앱 연결 규칙]`(모드 전환·음성 북마크)과 `현재 모드` 줄을 붙입니다. 대화 중 전환은 `set_assistant_mode` 도구와 Live 화면 `📖 모드` 목록이 `AssistantModeSwitch.instruction(mode)` 를 clientContent 턴으로 보냅니다.
+   - **2.5초 시선 고정**: `GazeFixDetector` 에 모드별 hold 를 넣었습니다 — 🌿 동행자 3,000 ms, 📚 풀이 **2,500 ms**(`GazeFixDetector.holdMsFor(mode)`), 세션 중 값이 바뀌면 유지 시간을 다시 셉니다. 판정은 동행자와 같은 가드(MAD ≤ 8 유지, MAD > 12가 1초 지속이면 재무장, 사용자 발화·Gemini 응답·통역 중이면 보류 후 재무장)이고, 트리거 직전에 최신 폰 카메라 프레임을 한 장 먼저 보내 문제 판독을 보장합니다. Live 화면 칩은 `📚 시선 고정 · 문제 풀이 요청`(6초), 풀이 모드에서만 나타나는 `📚 문제 풀이 · 2.5초 시선 고정` 버튼으로 같은 요청을 한 탭에 보낼 수 있습니다. 프레임 게이트는 풀이 모드 2초 유휴 / 말할 때 1 FPS 입니다.
+   - **`save_study_solution` → StudySolutionSaver.kt**: `subject`(enum 수학·영어)·`problem_summary`·`solution_steps`·`key_takeaways`(필수) + `answer`(선택)를 받아 `Documents/W630_Memos/StudyNotes/<수학|영어>/<YYYY-MM-DD>.md` 에 `## [HH:mm:ss] <문제 요약>` 섹션으로 덧붙입니다(같은 날 같은 과목은 한 파일에 누적, `W630DocumentStore.replaceIn/readTextIn` 으로 하위 폴더도 덮어쓰기 — MediaStore `(1).md` 사본 없음). 각 문제의 시야 스냅샷은 `study_<YYYYMMDD_HHmmss>.jpg` 로 같은 폴더에 저장·임베드되고, 응답은 `{ok, path, subject, date}` 라 Gemini가 “풀이를 과목별 날짜 노트에 저장했습니다.”로 바로 답합니다. 메모 타일(저장소)에서도 StudyNotes 아래 노트와 사진이 그대로 보입니다.
+   - **테스트**: `GazeFixDetectorTest`(2.5초 임계·모드별 hold·중간 전환·요청 문구), `StudySolutionSaverTest`(과목/파일명/섹션 누적/한 파일 rewrite·Robolectric), `AssistantSecretaryTest`(프롬프트 원문·도구 스키마 enum·게이트 2초). CI 가 `assembleDebug` 만 돌리므로 단위 테스트 실행은 PC 에서 `./gradlew :app:testDebugUnitTest --tests "*StudySolution*" --tests "*GazeFix*"` 로 확인하세요.
+   - 실기 확인 필요: ① 문제지를 2.5초 응시하면 칩이 한 번만 뜨고 2~3문장 요약 뒤 노트가 생기는지 ② 같은 날 두 번째 문제가 같은 .md 에 `[시각]` 제목으로 붙는지 ③ 흐린 화면에서 저장 없이 안내만 하는지 ④ “2단계 다시 설명해 줘” 꼬리 질문 ⑤ `📚 문제 풀이` 버튼 한 탭 동작.
 4. P3 한국어 모드 프리셋 3종
