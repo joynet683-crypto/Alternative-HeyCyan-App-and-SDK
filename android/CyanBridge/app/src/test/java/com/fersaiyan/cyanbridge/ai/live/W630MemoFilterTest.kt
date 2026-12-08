@@ -87,6 +87,16 @@ class W630MemoFilterTest {
     }
 
     @Test
+    fun `an art_docent memo stays a plain memo the 일반 메모 chip shows`() {
+        // 🎨 그림 도슨트 (P13): save_memory_log writes category "art_docent" as a normal memo_*.md in
+        // the memo folder, so it is neither hidden nor misfiled by the chips.
+        val docent = file("memo_20261209_140000.md", "Documents/W630_Memos/memo_20261209_140000.md")
+        assertEquals(W630MemoFilter.MEMO, W630MemoFilter.kindOf(docent))
+        assertTrue(W630MemoFilter.MEMO.matches(docent))
+        assertTrue(W630MemoFilter.ALL.matches(docent))
+    }
+
+    @Test
     fun `a memo folder with nothing of one kind filters to an empty list`() {
         assertEquals(
             emptyList<W630File>(),

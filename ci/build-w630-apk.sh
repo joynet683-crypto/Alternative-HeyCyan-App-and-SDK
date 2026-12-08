@@ -224,7 +224,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| 패키지 ID | \`com.joynet.w630gemini\` |"
     echo "| 민감 권한 점검 | 제거 대상 0건(없으면 빌드 실패) |"
     echo "| 서명 인증서 | 고정 디버그 키 \`$W630_DEBUG_CERT_SHA256\` |"
-    echo "| versionCode | 45 |"
+    echo "| versionCode | 46 |"
     echo "| SHA256 | \`$SHA\` |"
     echo ""
     echo "워크플로 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 에서 내려받아"

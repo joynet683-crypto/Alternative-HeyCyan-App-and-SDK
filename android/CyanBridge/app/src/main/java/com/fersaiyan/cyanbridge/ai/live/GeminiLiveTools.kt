@@ -148,6 +148,7 @@ internal object GeminiLiveTools {
                                     JSONObject().put("type", "STRING").put(
                                         "description",
                                         "A category id: reading_note (독서·문서), idea (산책·사색 단상), daily_log (풍경·장소·산책 기록), " +
+                                            "art_docent (🎨 그림·전시 작품 해설과 감상), " +
                                             "or a short Korean category such as 작업 점검, 쇼핑, 레시피.",
                                     ),
                                 )
@@ -421,8 +422,8 @@ internal object GeminiLiveTools {
                     "description",
                     "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, " +
                         "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, " +
-                        "문제 풀이 / 수학·영어 풀이 모드, or back to 기본 모드. Then say the one-sentence " +
-                        "confirmation the prompt asks for.",
+                        "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, or back to 기본 모드. Then say the " +
+                        "one-sentence confirmation the prompt asks for.",
                 )
                 .put(
                     "parameters",
@@ -438,13 +439,13 @@ internal object GeminiLiveTools {
                                         "description",
                                         "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기), CHOSEO (📖 초서 & 사색 짝꿍), " +
                                             "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말), " +
-                                            "STUDY_TUTOR (📚 수학·영어 풀이).",
+                                            "STUDY_TUTOR (📚 수학·영어 풀이), ART_DOCENT (🎨 그림 도슨트).",
                                     )
                                     .put(
                                         "enum",
                                         JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")
                                             .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK")
-                                            .put("STUDY_TUTOR"),
+                                            .put("STUDY_TUTOR").put("ART_DOCENT"),
                                     ),
                             ),
                         )

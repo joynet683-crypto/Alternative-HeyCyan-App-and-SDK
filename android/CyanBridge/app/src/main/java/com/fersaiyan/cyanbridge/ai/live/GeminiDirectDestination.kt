@@ -671,6 +671,10 @@ class GeminiDirectDestination : NavScreen() {
                             append(" 수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성으로 요약하고 " +
                                 "Documents/W630_Memos/StudyNotes/<과목>/<날짜>.md 에 저장합니다.")
                         }
+                        if (mode == AssistantMode.ART_DOCENT) {
+                            append(" 그림·전시물을 3초 이상 바라보면 작품 해설을 20~30초(3~4문장)로 들려주고, " +
+                                "\"도슨트 기록\"이라고 하면 art_docent 메모로 저장합니다.")
+                        }
                     }
                     Text(
                         modeLine,

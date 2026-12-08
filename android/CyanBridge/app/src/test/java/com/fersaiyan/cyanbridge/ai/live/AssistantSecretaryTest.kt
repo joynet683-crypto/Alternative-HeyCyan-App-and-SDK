@@ -82,6 +82,60 @@ class AssistantSecretaryTest {
         assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("📚 수학·영어 풀이"))
         assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("문제 풀이"))
         assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("TUTOR"))
+        // 🎨 그림 도슨트 (P13): the id, the label and the spoken names all land on it.
+        assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("art_docent"))
+        assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("🎨 그림 도슨트"))
+        assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("도슨트"))
+        assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("그림 도슨트"))
+        assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("DOCENT"))
+        assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("DOCENT_MODE"))
+        assertEquals("🎨 그림 도슨트", AssistantMode.ART_DOCENT.label)
+        assertEquals("🎨 도슨트", AssistantMode.ART_DOCENT.shortLabel)
+    }
+
+    @Test
+    fun `the art docent mode narrates the work and stores an art_docent memo`() {
+        val prompt = AssistantPrompt.build(AssistantMode.ART_DOCENT)
+
+        assertTrue(prompt.startsWith("당신은 스마트 글래스 카메라와 연동된 '미술관·전시 그림 도슨트'입니다."))
+        // The 3 s client-side hold sends this signal; walking stays silent.
+        assertTrue(prompt.contains("[GAZE_FIXED_DOCENT]"))
+        assertTrue(prompt.contains("3초 이상"))
+        assertTrue(prompt.contains("평소 침묵 유지"))
+        // 흐릴 때 추측하지 않고, 이름을 지어내지 않는다.
+        assertTrue(prompt.contains("가까이 비춰 주세요"))
+        assertTrue(prompt.contains("지어내지 말고"))
+        // 해설 ① 작품 소개 ② 감상 포인트 ③ 배경, 3~4문장 100~140자(20~30초).
+        assertTrue(prompt.contains("작품명·작가·사조"))
+        assertTrue(prompt.contains("감상 포인트 1~2가지"))
+        assertTrue(prompt.contains("배경·비하인드"))
+        assertTrue(prompt.contains("20~30초"))
+        assertTrue(prompt.contains("3~4문장 100~140자"))
+        assertTrue(prompt.contains("3~5문장"))
+        // 저장: art_docent 카테고리의 save_memory_log.
+        assertTrue(prompt.contains("save_memory_log"))
+        assertTrue(prompt.contains("art_docent"))
+        assertTrue(prompt.contains("🎨 도슨트 기록에 저장했습니다."))
+        // The standard footer keeps mode switching and the voice bookmark working in this mode too.
+        assertTrue(prompt.contains("ART_DOCENT=🎨 그림 도슨트"))
+        assertTrue(prompt.contains("save_voice_bookmark"))
+        assertTrue(prompt.endsWith(AssistantMode.ART_DOCENT.currentModeLine))
+        assertTrue(AssistantPrompt.build(AssistantMode.DEFAULT).contains("ART_DOCENT=🎨 그림 도슨트"))
+    }
+
+    @Test
+    fun `the set_assistant_mode tool offers the art docent mode`() {
+        val declarations = GeminiLiveTools.declarations(listOf(GeminiLiveTools.SET_ASSISTANT_MODE))
+        assertTrue(declarations != null)
+        val function = declarations!!.getJSONObject(0).getJSONArray("functionDeclarations").getJSONObject(0)
+        val modes = function.getJSONObject("parameters").getJSONObject("properties")
+            .getJSONObject("mode").getJSONArray("enum")
+        val ids = (0 until modes.length()).map { modes.getString(it) }
+        assertTrue(ids.contains("ART_DOCENT"))
+        assertTrue(
+            function.getJSONObject("parameters").getJSONObject("properties")
+                .getJSONObject("mode").getString("description").contains("ART_DOCENT (🎨 그림 도슨트)"),
+        )
     }
 
     @Test
@@ -188,6 +242,9 @@ class AssistantSecretaryTest {
         assertEquals(5_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.WHISPER_FACT_CHECK, userSpeaking = false))
         // 📚 문제 풀이 keeps a sharp frame every two seconds while the page is held.
         assertEquals(2_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.STUDY_TUTOR, userSpeaking = false))
+        // 🎨 그림 도슨트: a gallery walk refreshes every three seconds.
+        assertEquals(3_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.ART_DOCENT, userSpeaking = false))
+        assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.ART_DOCENT, userSpeaking = true))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.STUDY_TUTOR, userSpeaking = true))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = true))
         assertTrue(

@@ -51,7 +51,7 @@ class W630HelpDestination : NavScreen() {
                     ) { Text("Live 시작") }
                 }
 
-                PluginSettingsSectionTitle("1. AI 비서관 모드 7가지")
+                PluginSettingsSectionTitle("1. AI 비서관 모드 8가지")
                 PluginSettingsCard {
                     HelpRow("기본", "묻는 말에만 2문장으로 답합니다. 프레임 자동 " + cadence(AssistantMode.DEFAULT))
                     Spacer(Modifier.height(8.dp))
@@ -66,6 +66,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("🎧 귓속말", "회의·강의에서 낯선 용어·숫자·주장만 25~40자 한 줄로 속삭입니다. 프레임 자동 " + cadence(AssistantMode.WHISPER_FACT_CHECK))
                     Spacer(Modifier.height(8.dp))
                     HelpRow("📚 풀이", "수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성 요약하고 과목별 날짜 노트에 저장합니다. 프레임 자동 " + cadence(AssistantMode.STUDY_TUTOR))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("🎨 도슨트", "그림·전시물을 3초 이상 바라보면 작품 해설을 20~30초 들려주고 \"도슨트 기록\"으로 남깁니다. 프레임 자동 " + cadence(AssistantMode.ART_DOCENT))
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "모드는 설정 → Gemini 직접 연결의 칩이나 Live 화면의 '📖 모드' 버튼에서 바꿉니다. " +
@@ -137,7 +139,26 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("1-3. 📌 고정 모드 · 📝 메모 필터 · ⏱ 절전")
+                PluginSettingsSectionTitle("1-3. 🎨 그림 도슨트")
+                PluginSettingsCard {
+                    Text(
+                        "미술관·전시장에서 그림이나 전시물을 비추고 3초 이상 그대로 바라보면, 앱이 64×64 흑백 프레임 차이로 " +
+                            "'지금 한 작품을 응시 중'을 스스로 판단해 [GAZE_FIXED_DOCENT] 신호를 보냅니다. 걷는 동안(프레임이 계속 " +
+                            "바뀔 때)에는 먼저 말을 걸지 않고, 멈춰서 바라볼 때만 한 번 해설합니다.\n" +
+                            "· 해설은 음성 20~30초, 3~4문장(약 100~140자)입니다. ① 작품명·작가·사조 → ② 지금 눈으로 볼 감상 포인트 " +
+                            "1~2가지(빛·구도·색감·표정) → ③ 배경·비하인드 순서로 들려줍니다.\n" +
+                            "· 이름표가 보이지 않는 작품은 작품명을 지어내지 않고, 눈에 보이는 화풍·색감·구도·소재로 솔직하게 설명합니다.\n" +
+                            "· 화면이 흐리거나 작품이 잘려 보이면 추측하지 않고 \"작품이 조금 흐릿합니다. 가까이 비춰 주세요.\"라고만 안내합니다.\n" +
+                            "· \"더 자세히\", \"저 왼쪽 인물은 뭐야?\"라고 물으면 3~5문장으로 이어서 답합니다.\n" +
+                            "· \"이 그림 저장해 줘\", \"도슨트 기록 남겨 줘\"라고 하면 작품명·작가(모르면 묘사)와 핵심 해설을 " +
+                            "Documents/W630_Memos 에 art_docent 메모로 저장하고, 메모 목록의 일반 메모 칩에서 볼 수 있습니다.\n" +
+                            "· 3초를 채우기 어려울 때는 Live 화면의 '🎨 그림 도슨트 · 3초 시선 고정' 버튼을 한 번 누르면 같은 요청이 나갑니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("1-4. 📌 고정 모드 · 📝 메모 필터 · ⏱ 절전")
                 PluginSettingsCard {
                     HelpRow("📌 즐겨찾기 모드", "설정 → Gemini 직접 연결에서 최대 4개까지 고정하면, 설정 칩과 Live '📖 모드' 목록 맨 앞에 📌 로 나옵니다")
                     Spacer(Modifier.height(6.dp))
@@ -161,6 +182,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("\"팩트체크 모드\"", "🎧 용어·팩트 귓속말 모드로 바꿉니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"문제 풀이 모드\"", "📚 수학·영어 풀이 모드로 바꿉니다(2.5초 시선 고정으로 풀이)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"도슨트 모드\"", "🎨 그림 도슨트로 바꿉니다(3초 시선 고정으로 작품 해설)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"내 열쇠 어디 뒀지?\"", "기록해 둔 가장 최근 자리를 경과 시간과 함께 알려 줍니다")
                     Spacer(Modifier.height(6.dp))

@@ -29,6 +29,18 @@ object GazeFixText {
 
     /** The Live screen's chip while 📚 문제 풀이 reads the page. */
     const val STATUS_STUDY = "📚 시선 고정 · 문제 풀이 요청"
+
+    /**
+     * 🎨 그림 도슨트 (P13): the same client-side stillness check at 3 s, asking for the work in the newest
+     * frame to be narrated the way a museum docent would — never a made-up title.
+     */
+    const val REQUEST_DOCENT =
+        "[GAZE_FIXED_DOCENT] 사용자가 그림·전시물을 3초 이상 응시하고 있습니다. " +
+            "최신 카메라 프레임의 작품을 도슨트처럼 3~4문장(음성 20~30초)으로 해설하세요. " +
+            "확실하지 않은 작품명·작가는 지어내지 말고 보이는 화풍·색감·구도·소재로 솔직히 설명하세요."
+
+    /** The Live screen's chip while 🎨 그림 도슨트 narrates the work. */
+    const val STATUS_DOCENT = "🎨 시선 고정 · 그림 해설 요청"
 }
 
 /** How long the Live screen keeps 🌿 시선 고정 감지 · 해설 요청 on screen after a trigger. */
@@ -122,8 +134,8 @@ class GazeFixDetector(
     enum class Event { NONE, GAZE_FIXED, REARMED }
 
     /**
-     * How long the view must be held before the event fires: [HOLD_MS] (3 s) for 🌿 말없는 동행자,
-     * [STUDY_HOLD_MS] (2.5 s) for 📚 문제 풀이. Changing it mid-session restarts the hold.
+     * How long the view must be held before the event fires: [HOLD_MS] (3 s) for 🌿 말없는 동행자 and
+     * 🎨 그림 도슨트, [STUDY_HOLD_MS] (2.5 s) for 📚 문제 풀이. Changing it mid-session restarts the hold.
      */
     var holdMs: Long = holdMs
         set(value) {
@@ -238,9 +250,15 @@ class GazeFixDetector(
         /** 📚 수학·영어 문제 풀이: a problem is held briefly while the page is framed, so 2.5 s. */
         const val STUDY_HOLD_MS = 2_500L
 
+        /** 🎨 그림 도슨트: a work has to be framed calmly, so the narrator's 3 s hold applies. */
+        const val DOCENT_HOLD_MS = 3_000L
+
         /** The hold the selected mode needs before its signal goes out. */
-        fun holdMsFor(mode: AssistantMode): Long =
-            if (mode == AssistantMode.STUDY_TUTOR) STUDY_HOLD_MS else HOLD_MS
+        fun holdMsFor(mode: AssistantMode): Long = when (mode) {
+            AssistantMode.STUDY_TUTOR -> STUDY_HOLD_MS
+            AssistantMode.ART_DOCENT -> DOCENT_HOLD_MS
+            else -> HOLD_MS
+        }
 
         /** Movement must last this long before a new stop can trigger again. */
         const val RELEASE_MS = 1_000L

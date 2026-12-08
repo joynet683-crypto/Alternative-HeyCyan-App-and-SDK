@@ -11,7 +11,8 @@ import com.fersaiyan.cyanbridge.shared.prefs.set
  *
  * 세 가지 기본 모드(기본·점검·침묵)에 더해, 2026-12-08 요청(#1858·#1894·#2004)으로 다섯 가지 특화 모드가
  * 붙었습니다: 📖 초서 & 사색 짝꿍, 🌿 말없는 동행자(시선 고정 해설), 🎧 팩트체크·용어 귓속말,
- * 🧷 분실물 위치(도구로 동작)와 📚 수학·영어 문제 풀이(2.5초 시선 고정).
+ * 🧷 분실물 위치(도구로 동작)와 📚 수학·영어 문제 풀이(2.5초 시선 고정). 2026-12-09(P13)에는
+ * 🎨 그림 도슨트(3초 시선 고정 → 20~30초 작품 해설)가 여덟 번째 모드로 붙었습니다.
  */
 enum class AssistantMode(
     val id: String,
@@ -72,6 +73,13 @@ enum class AssistantMode(
         help = "수학·영어 문제를 2.5초 이상 응시하면 중위권 눈높이로 풀이를 안내하고 과목별 날짜 노트에 저장합니다.",
         currentModeLine = "현재 모드: 📚 수학·영어 문제 풀이. [GAZE_FIXED_STUDY] 신호나 2.5초 이상 시선 고정 전에는 먼저 풀이하지 않고, 풀이가 끝나면 반드시 save_study_solution으로 저장합니다.",
     ),
+    ART_DOCENT(
+        id = "ART_DOCENT",
+        label = "🎨 그림 도슨트",
+        shortLabel = "🎨 도슨트",
+        help = "그림·전시물을 3초 이상 바라보면 작품 해설을 20~30초로 들려주고, \"도슨트 기록\"으로 남깁니다.",
+        currentModeLine = "현재 모드: 🎨 그림 도슨트. [GAZE_FIXED_DOCENT] 신호나 3초 이상 시선 고정 전에는 먼저 해설하지 않고, 요청이 오면 작품명·작가·감상 포인트·배경을 3~4문장(20~30초)으로 들려줍니다.",
+    ),
     ;
 
     companion object {
@@ -102,6 +110,16 @@ enum class AssistantMode(
             "문제 풀이 모드" to STUDY_TUTOR,
             "수학" to STUDY_TUTOR,
             "영어" to STUDY_TUTOR,
+            "DOCENT" to ART_DOCENT,
+            "ART" to ART_DOCENT,
+            "DOCENT_MODE" to ART_DOCENT,
+            "ART_DOCENT_MODE" to ART_DOCENT,
+            "도슨트" to ART_DOCENT,
+            "그림 도슨트" to ART_DOCENT,
+            "도슨트 모드" to ART_DOCENT,
+            "미술 도슨트" to ART_DOCENT,
+            "작품 해설" to ART_DOCENT,
+            "그림 해설" to ART_DOCENT,
         )
 
         /** A stored or tool-supplied id; anything unknown is the default mode. */
@@ -154,7 +172,7 @@ object AssistantPrompt {
         "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 " +
         "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, " +
         "SILENT_COMPANION=🌿 말없는 동행자, WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, " +
-        "STUDY_TUTOR=📚 수학·영어 풀이). 도구가 성공하면 " +
+        "STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트). 도구가 성공하면 " +
         "위의 한 문장만 말하십시오.\n" +
         "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
@@ -166,7 +184,8 @@ object AssistantPrompt {
         "[앱 연결 규칙]\n" +
             "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 (mode: DEFAULT=기본, INSPECTION=점검, " +
             "PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, SILENT_COMPANION=🌿 말없는 동행자, " +
-            "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, STUDY_TUTOR=📚 수학·영어 풀이). 도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
+            "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트). " +
+            "도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
             "말하십시오.\n" +
             "- 사용자가 \"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 자리에서 즉시 " +
             "save_voice_bookmark를 호출하고, \"방금 30초 기록과 스냅샷을 북마크에 저장했습니다.\"라고 한 문장만 " +
@@ -176,13 +195,14 @@ object AssistantPrompt {
     /** The whole instruction for [mode], ending with the mode the app currently holds. */
     fun build(mode: AssistantMode): String = buildString {
         when (mode) {
-            // 📖 초서 & 사색 짝꿍 / 🌿 말없는 동행자 / 🎧 팩트체크·용어 귓속말 / 📚 수학·영어 풀이:
-            // the user's own prompt text for the mode replaces the secretary prompt instead of being
-            // appended to it.
+            // 📖 초서 & 사색 짝꿍 / 🌿 말없는 동행자 / 🎧 팩트체크·용어 귓속말 / 📚 수학·영어 풀이 /
+            // 🎨 그림 도슨트: the user's own prompt text for the mode replaces the secretary prompt
+            // instead of being appended to it.
             AssistantMode.CHOSEO -> append(SpecializedModePrompts.CHOSEO)
             AssistantMode.SILENT_COMPANION -> append(SpecializedModePrompts.SILENT_COMPANION)
             AssistantMode.WHISPER_FACT_CHECK -> append(SpecializedModePrompts.WHISPER_FACT_CHECK)
             AssistantMode.STUDY_TUTOR -> append(SpecializedModePrompts.STUDY_TUTOR)
+            AssistantMode.ART_DOCENT -> append(SpecializedModePrompts.ART_DOCENT)
             else -> {
                 append(SYSTEM_PROMPT)
                 append('\n')

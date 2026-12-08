@@ -142,6 +142,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var modeButton: MaterialButton
     private lateinit var whisperButton: MaterialButton
     private lateinit var studyButton: MaterialButton
+    private lateinit var docentButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
@@ -266,13 +267,15 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         findViewById<MaterialButton>(R.id.gemini_live_nav).setOnClickListener { askDestinationAndNavigate() }
         // 🍳 오늘의 레시피: 대화 중이면 바로 묻고, 아니면 Live를 시작하면서 첫 질문으로 보낸다.
         findViewById<MaterialButton>(R.id.gemini_live_recipe).setOnClickListener { askTodayRecipe() }
-        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이)와 🎧 용어/팩트·📚 문제 풀이 빠른 질문.
+        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이·도슨트)와 🎧 용어/팩트·📚 문제 풀이·🎨 도슨트 빠른 질문.
         modeButton = findViewById(R.id.gemini_live_mode)
         whisperButton = findViewById(R.id.gemini_live_whisper)
         studyButton = findViewById(R.id.gemini_live_study)
+        docentButton = findViewById(R.id.gemini_live_docent)
         modeButton.setOnClickListener { chooseAssistantMode() }
         whisperButton.setOnClickListener { askWhisperTerm() }
         studyButton.setOnClickListener { askStudySolution() }
+        docentButton.setOnClickListener { askDocentNarration() }
         updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
@@ -383,7 +386,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             .show()
     }
 
-    /** Shows the mode on the button, and reveals 🎧 in the whisper mode and 📚 in the study mode. */
+    /** Shows the mode on the button, and reveals 🎧 in the whisper mode, 📚 in the study mode, 🎨 in the docent mode. */
     private fun updateModeButtons() {
         if (!::modeButton.isInitialized) return
         val mode = AssistantSecretary.mode(this)
@@ -391,6 +394,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         whisperButton.visibility = if (mode == AssistantMode.WHISPER_FACT_CHECK) View.VISIBLE else View.GONE
         if (::studyButton.isInitialized) {
             studyButton.visibility = if (mode == AssistantMode.STUDY_TUTOR) View.VISIBLE else View.GONE
+        }
+        if (::docentButton.isInitialized) {
+            docentButton.visibility = if (mode == AssistantMode.ART_DOCENT) View.VISIBLE else View.GONE
         }
     }
 
@@ -413,6 +419,32 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
         running.pendingPrompt = prompt
         statusView.text = "📚 Live를 시작하고 문제를 풉니다"
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /**
+     * 🎨 그림 도슨트: one tap sends the same `[GAZE_FIXED_DOCENT]` request the 3 s gaze check sends, so a
+     * work can also be narrated on demand (or when it is held only briefly).
+     */
+    private fun askDocentNarration() {
+        val prompt = GazeFixText.REQUEST_DOCENT
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            GazeFixStatus.triggered(status = GazeFixText.STATUS_DOCENT)
+            statusView.text = GazeFixText.STATUS_DOCENT
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = "🎨 Live를 시작하고 작품을 해설합니다"
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             viewModel.onMicrophoneResult(granted = true)
         } else {
@@ -899,9 +931,9 @@ private class AndroidGeminiLiveSession(
 }
 
 /**
- * 🌿 시선 고정 감지 · 해설 요청 / 📚 시선 고정 · 문제 풀이 요청 — the subtle chip shown for a few
- * seconds when the client-side detector sends `[GAZE_FIXED]` (🌿 말없는 동행자) or
- * `[GAZE_FIXED_STUDY]` (📚 수학·영어 문제 풀이).
+ * 🌿 시선 고정 감지 · 해설 요청 / 📚 시선 고정 · 문제 풀이 요청 / 🎨 시선 고정 · 그림 해설 요청 — the
+ * subtle chip shown for a few seconds when the client-side detector sends `[GAZE_FIXED]` (🌿 말없는
+ * 동행자), `[GAZE_FIXED_STUDY]` (📚 수학·영어 문제 풀이) or `[GAZE_FIXED_DOCENT]` (🎨 그림 도슨트).
  */
 @Composable
 private fun GazeFixStatusChip() {

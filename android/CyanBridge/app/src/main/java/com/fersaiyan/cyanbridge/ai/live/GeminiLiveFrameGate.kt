@@ -42,6 +42,12 @@ object GeminiLiveFrameGate {
      */
     const val STUDY_IDLE_INTERVAL_MS = 2_000L
 
+    /**
+     * 🎨 그림 도슨트: the gallery walk changes the view quickly and a 3 s hold starts the narration, so
+     * a frame every 3 s keeps the work being described current in the session.
+     */
+    const val DOCENT_IDLE_INTERVAL_MS = 3_000L
+
     /** The automatic cadence for [mode]. */
     fun intervals(mode: AssistantMode): Intervals = when (mode) {
         AssistantMode.DEFAULT -> Intervals(DEFAULT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
@@ -51,6 +57,7 @@ object GeminiLiveFrameGate {
         AssistantMode.SILENT_COMPANION -> Intervals(COMPANION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.WHISPER_FACT_CHECK -> Intervals(WHISPER_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.STUDY_TUTOR -> Intervals(STUDY_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.ART_DOCENT -> Intervals(DOCENT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
 
     fun intervalMs(mode: AssistantMode, userSpeaking: Boolean): Long =

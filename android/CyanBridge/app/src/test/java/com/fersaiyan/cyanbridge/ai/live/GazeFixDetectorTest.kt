@@ -142,6 +142,7 @@ class GazeFixDetectorTest {
     fun `each mode asks for its own hold`() {
         assertEquals(2_500L, GazeFixDetector.holdMsFor(AssistantMode.STUDY_TUTOR))
         assertEquals(3_000L, GazeFixDetector.holdMsFor(AssistantMode.SILENT_COMPANION))
+        assertEquals(3_000L, GazeFixDetector.holdMsFor(AssistantMode.ART_DOCENT))
         assertEquals(3_000L, GazeFixDetector.holdMsFor(AssistantMode.DEFAULT))
     }
 
@@ -171,5 +172,34 @@ class GazeFixDetectorTest {
         assertTrue(GazeFixText.REQUEST_STUDY.contains("2.5초"))
         assertTrue(GazeFixText.REQUEST_STUDY.contains("save_study_solution"))
         assertEquals("📚 시선 고정 · 문제 풀이 요청", GazeFixText.STATUS_STUDY)
+    }
+
+    // ── 🎨 그림 도슨트 (P13): the same detector at the 3 s hold ─────────────────────────────
+
+    @Test
+    fun `the art docent triggers at three seconds and only once`() {
+        val detector = GazeFixDetector(holdMs = GazeFixDetector.holdMsFor(AssistantMode.ART_DOCENT))
+        var now = 1_000L
+        detector.onFrame(flat(120), now)
+
+        val events = mutableListOf<GazeFixDetector.Event>()
+        repeat(7) {
+            now += 500L
+            events += detector.onFrame(flat(120), now)
+        }
+        // 2.5 s of stillness does not fire the docent's 3 s hold; the 3 s frame does.
+        assertEquals(0, events.take(6).count { it == GazeFixDetector.Event.GAZE_FIXED })
+        assertEquals(1, events.count { it == GazeFixDetector.Event.GAZE_FIXED })
+        assertFalse(detector.armed)
+    }
+
+    @Test
+    fun `the docent request names the signal, the hold and the no-guess rule`() {
+        assertTrue(GazeFixText.REQUEST_DOCENT.startsWith("[GAZE_FIXED_DOCENT]"))
+        assertTrue(GazeFixText.REQUEST_DOCENT.contains("3초"))
+        assertTrue(GazeFixText.REQUEST_DOCENT.contains("도슨트"))
+        assertTrue(GazeFixText.REQUEST_DOCENT.contains("20~30초"))
+        assertTrue(GazeFixText.REQUEST_DOCENT.contains("지어내지 말고"))
+        assertEquals("🎨 시선 고정 · 그림 해설 요청", GazeFixText.STATUS_DOCENT)
     }
 }
