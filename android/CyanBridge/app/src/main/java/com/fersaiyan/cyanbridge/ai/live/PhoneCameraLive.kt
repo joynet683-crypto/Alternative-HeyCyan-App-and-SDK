@@ -32,6 +32,7 @@ import com.fersaiyan.cyanbridge.shared.prefs.set
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * "폰 카메라 Live": with no glasses connected, the phone's own camera stands in for the W630 camera,
@@ -134,6 +135,8 @@ class PhoneCameraSource(
         previewView = view
         view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                // The view owns the buffer now: give the SurfaceTexture the upright frame size the
+                // transform below is computed for, before the camera writes its first frame.
                 runCatching {
                     previewSurface?.release()
                     previewSurface = Surface(surfaceTexture)
@@ -330,28 +333,52 @@ class PhoneCameraSource(
     }
 
     /**
-     * Makes the hardware preview upright and edge-to-edge: rotate by the sensor/display angle, scale
-     * to fill the card (center crop — never stretched), and mirror a front camera like a mirror.
-     * Without this a Galaxy renders the landscape sensor buffer 90° sideways.
+     * Makes the hardware preview upright and edge-to-edge without stretching it.
+     *
+     * A [TextureView] already receives the camera preview turned to the display's orientation (the
+     * HAL gives a portrait buffer while the phone is upright) and stretches that buffer over the
+     * whole view by itself. The earlier version rotated this upright picture by `sensorOrientation`
+     * (90°) on top of that, which is exactly why the Galaxy showed the scene lying on its side.
+     *
+     * So the transform starts by taking the view's own stretch back, then scales uniformly to fill
+     * the card (center crop, nothing squashed), rotates only when the display itself is turned, and
+     * mirrors a front camera like a mirror. The sensor angle stays in [rotationDegrees] for the JPEG
+     * frames, because the [ImageReader] does receive the raw sensor buffer.
      */
     private fun applyPreviewTransform() {
         val view = previewView ?: return
+        val viewWidth = view.width
+        val viewHeight = view.height
+        if (viewWidth <= 0 || viewHeight <= 0) return
+        val rotation = displayRotation()
+        // The frame TextureView draws is the upright one — the camera's landscape stream turned for the
+        // display — so its content space is the same 720×1280 whatever the phone's rotation.
+        val bufferWidth = min(captureSize.width, captureSize.height)
+        val bufferHeight = max(captureSize.width, captureSize.height)
+        runCatching { view.surfaceTexture?.setDefaultBufferSize(bufferWidth, bufferHeight) }
+
+        val angle = when (rotation) {
+            Surface.ROTATION_90 -> -90f
+            Surface.ROTATION_270 -> 90f
+            Surface.ROTATION_180 -> 180f
+            else -> 0f
+        }
+        val turned = angle == -90f || angle == 90f
+        val shownWidth = if (turned) bufferHeight else bufferWidth
+        val shownHeight = if (turned) bufferWidth else bufferHeight
+        val scale = max(viewWidth.toFloat() / shownWidth, viewHeight.toFloat() / shownHeight)
+        val centerX = viewWidth / 2f
+        val centerY = viewHeight / 2f
         runCatching {
-            val viewWidth = view.width.toFloat()
-            val viewHeight = view.height.toFloat()
-            if (viewWidth <= 0f || viewHeight <= 0f) return
-            val bufferWidth = captureSize.width.toFloat()
-            val bufferHeight = captureSize.height.toFloat()
-            val rotation = rotationDegrees()
-            val swap = rotation % 180 != 0
-            val shownWidth = if (swap) bufferHeight else bufferWidth
-            val shownHeight = if (swap) bufferWidth else bufferHeight
-            val scale = max(viewWidth / shownWidth, viewHeight / shownHeight)
             val matrix = Matrix()
-            matrix.postRotate(rotation.toFloat(), bufferWidth / 2f, bufferHeight / 2f)
-            matrix.postScale(scale, scale, bufferWidth / 2f, bufferHeight / 2f)
-            matrix.postTranslate(viewWidth / 2f - bufferWidth / 2f, viewHeight / 2f - bufferHeight / 2f)
-            if (isFront) matrix.postScale(-1f, 1f, viewWidth / 2f, viewHeight / 2f)
+            // 1) Undo the stretch TextureView applies to the buffer by itself.
+            matrix.postScale(bufferWidth.toFloat() / viewWidth, bufferHeight.toFloat() / viewHeight)
+            // 2) Uniform center crop: fill the card, never squashed or letterboxed.
+            matrix.postScale(scale, scale, centerX, centerY)
+            // 3) A phone held sideways needs the quarter turn; upright portrait is already correct.
+            if (angle != 0f) matrix.postRotate(angle, centerX, centerY)
+            // 4) A front camera reads like a mirror.
+            if (isFront) matrix.postScale(-1f, 1f, centerX, centerY)
             view.setTransform(matrix)
         }.onFailure { Log.w(TAG, "Preview transform failed: ${it.javaClass.simpleName}") }
     }
@@ -397,8 +424,9 @@ class PhoneCameraSource(
         return ((sensorOrientation + signed) % 360 + 360) % 360
     }
 
-    private fun displayRotationDegrees(): Int = runCatching {
-        val rotation = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+    /** The display's own rotation constant ([Surface.ROTATION_0] while the phone stands upright). */
+    private fun displayRotation(): Int = runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             uiContext.display?.rotation ?: Surface.ROTATION_0
         } else {
             @Suppress("DEPRECATION")
@@ -406,13 +434,14 @@ class PhoneCameraSource(
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay.rotation
         }
-        when (rotation) {
-            Surface.ROTATION_90 -> 90
-            Surface.ROTATION_180 -> 180
-            Surface.ROTATION_270 -> 270
-            else -> 0
-        }
-    }.getOrDefault(0)
+    }.getOrDefault(Surface.ROTATION_0)
+
+    private fun displayRotationDegrees(): Int = when (displayRotation()) {
+        Surface.ROTATION_90 -> 90
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 270
+        else -> 0
+    }
 
     private fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
         val normalized = ((degrees % 360) + 360) % 360

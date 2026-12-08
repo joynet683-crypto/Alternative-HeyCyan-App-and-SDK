@@ -165,6 +165,31 @@
             android:text="🎬 숏츠" />
     </LinearLayout>
 
+    <!-- 🧭 길안내(지도 앱 + GPS·나침반 음성 안내) / 🍳 오늘의 레시피. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/gemini_live_nav"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="🧭 길안내" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/gemini_live_recipe"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="🍳 오늘의 레시피" />
+    </LinearLayout>
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

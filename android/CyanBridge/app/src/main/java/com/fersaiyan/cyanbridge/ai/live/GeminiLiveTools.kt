@@ -23,6 +23,13 @@ internal object GeminiLiveTools {
     const val STOP_INTERPRETER = "stop_interpreter_mode"
     const val INTERPRETER_LANGUAGE_ARG = "target_language"
 
+    /** 🧭 길안내: a map app for the route, plus live GPS·compass turns ([NavigationHelper], [NavigationMode]). */
+    const val NAVIGATE_TO_PLACE = "navigate_to_place"
+    const val GET_CURRENT_LOCATION = "get_current_location"
+    const val STOP_NAVIGATION = "stop_navigation"
+    const val NAV_DESTINATION_ARG = "destination"
+    const val NAV_MODE_ARG = "mode"
+
     const val MEMO_SUMMARY = "summary"
     const val MEMO_KEY_POINTS = "key_points"
     const val MEMO_CATEGORY = "category"
@@ -37,6 +44,9 @@ internal object GeminiLiveTools {
 
     /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
     val INTERPRETER_TOOLS: List<String> = listOf(START_INTERPRETER, STOP_INTERPRETER)
+
+    /** 🧭 길안내's tools; every Live session declares them, so asking for directions always works. */
+    val NAVIGATION_TOOLS: List<String> = listOf(NAVIGATE_TO_PLACE, GET_CURRENT_LOCATION, STOP_NAVIGATION)
 
     /** Query parameter / body field carrying the requested tool names. */
     const val REQUEST_FIELD = "tools"
@@ -198,6 +208,60 @@ internal object GeminiLiveTools {
                             ),
                         )
                         .put("required", JSONArray().put(ASSISTANT_MODE_ARG)),
+                ),
+        )
+        if (NAVIGATE_TO_PLACE in names) functions.put(
+            JSONObject()
+                .put("name", NAVIGATE_TO_PLACE)
+                .put(
+                    "description",
+                    "Open route guidance to a destination: picks the map app this phone has (네이버 지도, 카카오맵, 티맵, " +
+                        "구글 지도) and starts live GPS + compass guidance you then speak. Call it whenever the user asks how " +
+                        "to get somewhere, says ~까지 길 안내해 줘 / ~에 어떻게 가 / 집에 가는 길 알려 줘, or names a place " +
+                        "they want to walk, ride or drive to. Right after it succeeds, give your first one-sentence direction " +
+                        "using the GPS position and the camera picture.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    NAV_DESTINATION_ARG,
+                                    JSONObject().put("type", "STRING")
+                                        .put("description", "The place to go, in Korean, as the user named it (e.g. 사남면 우체국, 홈플러스 사천점, 집)."),
+                                )
+                                .put(
+                                    NAV_MODE_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "WALK (도보), TRANSIT (대중교통) or DRIVE (자동차). 걷기 좋은 짧은 거리면 WALK, 말이 없으면 TRANSIT.")
+                                        .put("enum", JSONArray().put("WALK").put("TRANSIT").put("DRIVE")),
+                                ),
+                        )
+                        .put("required", JSONArray().put(NAV_DESTINATION_ARG)),
+                ),
+        )
+        if (GET_CURRENT_LOCATION in names) functions.put(
+            JSONObject()
+                .put("name", GET_CURRENT_LOCATION)
+                .put(
+                    "description",
+                    "Read the user's live GPS position, accuracy, Korean address, the compass direction the camera faces and " +
+                        "the walking speed. Call it when you need to know where the user is (길을 잃었을 때, 근처 가게·버스 정류장을 " +
+                        "찾을 때, 지금 위치에서 어디로 가야 하는지 물을 때). During 🧭 길안내 the same position also arrives as " +
+                        "periodic [GPS 위치 업데이트] turns.",
+                ),
+        )
+        if (STOP_NAVIGATION in names) functions.put(
+            JSONObject()
+                .put("name", STOP_NAVIGATION)
+                .put(
+                    "description",
+                    "End 🧭 길안내 and stop the GPS turns. Call it only when the user says 길안내 그만, 다 왔어, 안내 끝, " +
+                        "or clearly asks to stop being guided.",
                 ),
         )
         return if (functions.length() == 0) null else JSONArray().put(JSONObject().put("functionDeclarations", functions))

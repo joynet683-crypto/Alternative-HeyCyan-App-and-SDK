@@ -82,7 +82,17 @@ object AssistantPrompt {
         "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
     /** The whole instruction for [mode], ending with the mode the app currently holds. */
-    fun build(mode: AssistantMode): String = SYSTEM_PROMPT + "\n" + mode.currentModeLine
+    fun build(mode: AssistantMode): String = buildString {
+        append(SYSTEM_PROMPT)
+        append('\n')
+        append(mode.currentModeLine)
+        // 🧭 길안내 and 🍳 쇼핑·요리: the tools are declared for every session, so the rules that keep
+        // their answers short and safe belong to the same instruction.
+        append('\n')
+        append(RecipeGuide.NAVIGATION_RULES)
+        append('\n')
+        append(RecipeGuide.SHOPPING_RULES)
+    }
 }
 
 /**

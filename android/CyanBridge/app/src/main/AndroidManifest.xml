@@ -25,6 +25,10 @@
     <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="33" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- 🧭 길안내 uses the location and a compass when the phone has one; neither is required. -->
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <!-- Implied by the Wi-Fi permissions. Optional so Google Play does not hide the app from devices
          without Wi-Fi; media sync and live preview check for it (network/DeviceWifi). -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
@@ -53,7 +57,7 @@
          피싱·뱅킹 트로이 목마의 대표 조합이라 남기지 않는다. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" tools:node="remove" />
 
-    <!-- Narrow package visibility replaces QUERY_ALL_PACKAGES. -->
+        <!-- Narrow package visibility replaces QUERY_ALL_PACKAGES. -->
     <queries>
         <package android:name="com.glasssutdio.wear" />
         <package android:name="net.dinglisch.android.taskerm" />
@@ -98,6 +102,29 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
+        </intent>
+        <!-- 🧭 길안내: Android 11+ hides other apps unless the scheme is named here, and then
+             intent.resolveActivity() returns null for a route link the phone can actually open.
+             These reveal nothing and grant no permission; they only let the app see the map apps. -->
+        <package android:name="com.nhn.android.nmap" />
+        <package android:name="net.daum.android.map" />
+        <package android:name="com.skt.tmap.ku" />
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="nmap" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="kakaomap" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tmap" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
         </intent>
     </queries>
 

@@ -42,7 +42,7 @@ import org.json.JSONObject
  * Other Pro models / local / tasker keep their existing AiQuestionForegroundService
  * 2 min path. Only Live uses this service.
  */
-class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
+class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, NavigationBridge {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var wakeLock: PowerManager.WakeLock
     private var client: GeminiLiveClient? = null
@@ -58,6 +58,12 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
             client?.sendTextTurn(InterpreterPrompt.exitInstruction())
         }
     }
+
+    /** 🧭 길안내 from the glasses button: the service has no screen, so the permission is asked once by the app. */
+    override fun startGpsGuidance(destination: String?): String =
+        if (NavigationMode.start(this, destination) { text -> client?.sendTextTurn(text) }) "started" else "needs_permission"
+
+    override fun stopGpsGuidance() = NavigationMode.stop()
     private var idleStopJob: Job? = null // Existing absolute maximum duration
     private var responseIdleJob: Job? = null // POST_RESPONSE_IDLE_MS after Gemini completes its response
     private var stopping = false
@@ -106,7 +112,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
             )
         }
         client = GeminiLiveClient(this, this, tokenProvider = GeminiLiveTokenRouter.providerFor(this))
-        assistantTools = AssistantToolRunner(this, interpreter = interpreterBridge)
+        assistantTools = AssistantToolRunner(this, interpreter = interpreterBridge, navigation = this)
         announcementTts = TtsSpeaker(applicationContext, TAG)
         visionController = GeminiLiveVisionController(this, client!!) { message ->
             visionStatus = message
@@ -331,6 +337,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
         tickerJob?.cancel()
         unregisterHardwareButton()
         visionController?.stop()
+        // 🧭 길안내's GPS turns belong to this session; nothing keeps tracking after it.
+        if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
         client?.stop()
         startedAtMs = 0L
         isListening = false
@@ -473,6 +481,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
         }
         // 🌐 마주보기 통역: the split screen is the phone's; the glasses session still interprets.
         addAll(GeminiLiveTools.INTERPRETER_TOOLS)
+        // 🧭 길안내: the map app opens on the phone and the GPS turns come into this session.
+        addAll(GeminiLiveTools.NAVIGATION_TOOLS)
         // AI 비서관: memos, shorts handoff and mode switching by voice.
         if (AssistantSecretary.isEnabled(this@GeminiLiveForegroundService)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
@@ -552,10 +562,17 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener {
     }
 
     override fun onSetupComplete() {
-        sendQuestionTurns(questionTurns.onSetupComplete())
+        val turns = questionTurns.onSetupComplete()
+        sendQuestionTurns(turns)
         // A session that begins while the interpreter is on: the instruction is its first turn.
         if (InterpreterMode.isActive()) {
             client?.sendTextTurn(InterpreterPrompt.instruction(InterpreterMode.language(this)))
+        }
+        // 🍳 오늘의 추천 레시피: once a day, before anything else is said — unless this session was
+        // started with a question of the user's own.
+        if (turns.isEmpty() && !InterpreterMode.isActive() && RecipeGuide.shouldAnnounceToday(this)) {
+            RecipeGuide.markAnnouncedToday(this)
+            client?.sendTextTurn(RecipeGuide.dailyPrompt(this))
         }
     }
 

@@ -2,6 +2,7 @@ package com.fersaiyan.cyanbridge.ai.live
 
 import com.fersaiyan.cyanbridge.ui.nav.NavScreen
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -11,15 +12,28 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fersaiyan.cyanbridge.ui.nav.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -58,7 +72,7 @@ import kotlinx.coroutines.withContext
  *
  * Opening/using other Pro models never starts this Activity or its audio/vision controllers.
  */
-class GeminiLiveDestination : NavScreen() {
+class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private val viewModel: GeminiLiveViewModel by viewModels {
         viewModelFactory {
             initializer {
@@ -93,6 +107,23 @@ class GeminiLiveDestination : NavScreen() {
             statusView.text = "폰 카메라: 카메라 권한이 없어 음성만 사용합니다"
         }
     }
+
+    /** 🧭 길안내: GPS·compass turns need the location permission; the map app alone does not. */
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            LiveLocationTracker.hasPermission(this)
+        val destination = pendingNavigationDestination
+        pendingNavigationDestination = null
+        if (granted) {
+            startGpsGuidanceNow(destination)
+        } else {
+            Toast.makeText(this, "위치 권한이 없어 지도 앱만 사용합니다", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** A destination waiting for the location permission answer. */
+    private var pendingNavigationDestination: String? = null
 
     private lateinit var cameraCard: View
     private lateinit var cameraPreview: TextureView
@@ -161,6 +192,16 @@ class GeminiLiveDestination : NavScreen() {
         setContent {
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
+                // 🧭 길안내 중에만 뜨는 위치 칩: "📍 사남면 · 북동쪽".
+                val navigationState by NavigationMode.state.collectAsState()
+                if (navigationState.active) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) { NavigationStatusChip(navigationState.line) }
+                }
                 val interpreterState by InterpreterMode.state.collectAsState()
                 InterpreterOverlay(
                     state = interpreterState,
@@ -197,6 +238,10 @@ class GeminiLiveDestination : NavScreen() {
         stopButton.setOnClickListener { viewModel.stop() }
         findViewById<MaterialButton>(R.id.gemini_live_interpreter).setOnClickListener { startInterpreterMode() }
         findViewById<MaterialButton>(R.id.gemini_live_shorts).setOnClickListener { buildShorts() }
+        // 🧭 길안내: 목적지를 적으면 지도 앱 + GPS·카메라 음성 안내가 같이 시작된다.
+        findViewById<MaterialButton>(R.id.gemini_live_nav).setOnClickListener { askDestinationAndNavigate() }
+        // 🍳 오늘의 레시피: 대화 중이면 바로 묻고, 아니면 Live를 시작하면서 첫 질문으로 보낸다.
+        findViewById<MaterialButton>(R.id.gemini_live_recipe).setOnClickListener { askTodayRecipe() }
         lifecycleScope.launch {
             viewModel.state.collect { state ->
                 state.status?.let { status.text = it }
@@ -275,9 +320,97 @@ class GeminiLiveDestination : NavScreen() {
         }
     }
 
+    /**
+     * 🧭 길안내 from the Live screen's own button: a destination and how the user travels, then the
+     * map app and the GPS turns.
+     */
+    private fun askDestinationAndNavigate() {
+        val input = EditText(this).apply {
+            hint = "목적지 (예: 사남면 우체국, 홈플러스 사천점)"
+            setSingleLine()
+        }
+        val modes = NavTravelMode.values()
+        val modeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@GeminiLiveDestination, android.R.layout.simple_spinner_dropdown_item, modes.map { it.label })
+            setSelection(modes.indexOf(NavTravelMode.TRANSIT).coerceAtLeast(0))
+        }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(56, 24, 56, 0)
+            addView(input)
+            addView(modeSpinner)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🧭 길안내")
+            .setMessage("목적지를 적으면 지도 앱을 열고, GPS와 카메라 화면으로 다음 행동을 음성으로 안내합니다.")
+            .setView(column)
+            .setPositiveButton("안내 시작") { _, _ ->
+                val destination = input.text.toString().trim()
+                if (destination.isBlank()) {
+                    Toast.makeText(this, "목적지를 적어 주세요", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val mode = modes.getOrElse(modeSpinner.selectedItemPosition) { NavTravelMode.TRANSIT }
+                val app = NavigationHelper.openRoute(applicationContext, destination, mode)
+                if (app != null) Toast.makeText(this, "$app 열었습니다", Toast.LENGTH_SHORT).show()
+                startGpsGuidance(destination)
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    /** 🍳 오늘의 레시피: an open session is asked at once, otherwise Live starts on that question. */
+    private fun askTodayRecipe() {
+        val prompt = RecipeGuide.quickPrompt()
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            statusView.text = "🍳 오늘의 레시피를 묻는 중"
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = "🍳 Live를 시작하고 오늘의 레시피를 묻습니다"
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /** The running session, even after a rotation recreated this screen (the ViewModel keeps it). */
+    private val session: AndroidGeminiLiveSession?
+        get() = liveSession ?: AndroidGeminiLiveSession.current
+
+    // ── 🧭 길안내 bridge (voice tools and [LiveNavigationControl]) ──────────────────────
+
+    override fun startGpsGuidance(destination: String?): String {
+        if (LiveLocationTracker.hasPermission(this)) {
+            startGpsGuidanceNow(destination)
+            return "started"
+        }
+        pendingNavigationDestination = destination
+        locationPermission.launch(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+        return "needs_permission"
+    }
+
+    override fun stopGpsGuidance() = NavigationMode.stop()
+
+    private fun startGpsGuidanceNow(destination: String?) {
+        val started = NavigationMode.start(this, destination) { text -> session?.sendPromptTurn(text) }
+        statusView.text = if (started) "📍 GPS·나침반 길안내" else "GPS를 시작하지 못했습니다(위치 서비스 확인)"
+        if (!started) Toast.makeText(this, "GPS를 시작하지 못했습니다. 위치 서비스가 켜져 있는지 확인하세요.", Toast.LENGTH_LONG).show()
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.onResume()
+        LiveNavigationControl.host = this
         // Returning to the screen while Live is still running brings the camera back.
         if (::cameraCard.isInitialized && sessionActive && PhoneCameraLive.shouldUse(this)) {
             startPhoneCamera()
@@ -295,6 +428,7 @@ class GeminiLiveDestination : NavScreen() {
             phoneCamera.stop()
             phoneCameraStarted = false
         }
+        if (LiveNavigationControl.host === this) LiveNavigationControl.host = null
         viewModel.onPause()
         super.onPause()
     }
@@ -324,14 +458,14 @@ private class AndroidGeminiLiveSession(
     private val initialImagePath: String?,
     private val initialPrompt: String?,
     tokenProvider: GeminiLiveTokenProvider? = null,
-) : GeminiLiveSession, GeminiLiveClient.Listener, InterpreterBridge {
+) : GeminiLiveSession, GeminiLiveClient.Listener, InterpreterBridge, NavigationBridge {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope: CoroutineScope = MainScope()
     private lateinit var viewModel: GeminiLiveViewModel
     private val client = GeminiLiveClient(this.context, this, tokenProvider = tokenProvider)
     private val assistantTools: AssistantToolRunner by lazy(LazyThreadSafetyMode.NONE) {
-        AssistantToolRunner(this.context, interpreter = this)
+        AssistantToolRunner(this.context, interpreter = this, navigation = this)
     }
     private val visionController = GeminiLiveVisionController(this.context, client) { message ->
         onMain { viewModel.onVisionStatus(message) }
@@ -414,10 +548,31 @@ private class AndroidGeminiLiveSession(
     /** One encoded frame from the Live screen's phone camera. */
     fun onPhoneFrame(jpeg: ByteArray, atMs: Long) = visionController.onPhoneCameraFrame(jpeg, atMs)
 
+    /** 🧭 길안내: one GPS/progress line from [NavigationMode] into the running session. */
+    fun sendPromptTurn(text: String) {
+        if (text.isNotBlank()) client.sendTextTurn(text)
+    }
+
+    /** A prompt the screen queued before the session finished its setup (🍳 오늘의 레시피). */
+    var pendingPrompt: String? = null
+
+    /**
+     * 🧭 길안내 from a voice tool: the screen asks for the location permission when it has to, and
+     * [NavigationMode] streams the GPS turns through [sendNavigationText].
+     */
+    override fun startGpsGuidance(destination: String?): String {
+        LiveNavigationControl.host?.let { return it.startGpsGuidance(destination) }
+        return if (NavigationMode.start(context, destination, ::sendPromptTurn)) "started" else "needs_permission"
+    }
+
+    override fun stopGpsGuidance() = NavigationMode.stop()
+
     override fun stop() {
         setupDone = false
         // The split screen belongs to the session: when it ends the ordinary Live screen returns.
         if (InterpreterMode.isActive()) InterpreterMode.deactivate(context)
+        // 🧭 길안내's GPS turns belong to the session too; nothing keeps tracking after it.
+        if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
         client.stop()
     }
     override fun startVision() = visionController.start()
@@ -451,6 +606,7 @@ private class AndroidGeminiLiveSession(
     }
 
     override fun close() {
+        if (current === this) current = null
         visionController.close()
         assistantTools.close()
         client.close()
@@ -471,6 +627,8 @@ private class AndroidGeminiLiveSession(
     override fun liveTools(): List<String> = buildList {
         add(GeminiLiveTools.END_SESSION)
         addAll(GeminiLiveTools.INTERPRETER_TOOLS)
+        // 🧭 길안내 works on every route, the map app and the GPS need no model cooperation.
+        addAll(GeminiLiveTools.NAVIGATION_TOOLS)
         if (AssistantSecretary.isEnabled(context)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
 
@@ -507,6 +665,17 @@ private class AndroidGeminiLiveSession(
         viewModel.onSetupComplete()
         // A session that begins while the interpreter is on: the instruction is its first turn.
         if (InterpreterMode.isActive()) sendInterpreterInstruction(InterpreterMode.language(context))
+        // A prompt the screen queued before the session was ready (🍳 오늘의 레시피).
+        val queued = pendingPrompt?.also { pendingPrompt = null }
+        queued?.let { client.sendTextTurn(it) }
+        // 🍳 오늘의 추천 레시피: once a day, the first thing the session says — unless the user
+        // already opened Live with a question of their own.
+        if (queued == null && initialPrompt.isNullOrBlank() && initialImagePath.isNullOrBlank() &&
+            !InterpreterMode.isActive() && RecipeGuide.shouldAnnounceToday(context)
+        ) {
+            RecipeGuide.markAnnouncedToday(context)
+            client.sendTextTurn(RecipeGuide.dailyPrompt(context))
+        }
     }
 
     override fun onUserSpeechActivity(active: Boolean) {
@@ -548,9 +717,37 @@ private class AndroidGeminiLiveSession(
         }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "GeminiLiveActivity"
         /** Same wait as GeminiLiveForegroundService: stop even if the goodbye never completes. */
         const val END_AFTER_REPLY_TIMEOUT_MS = 8_000L
+
+        /** The running screen session, so a screen recreated by rotation can still reach it. */
+        @Volatile
+        var current: AndroidGeminiLiveSession? = null
+    }
+
+    init {
+        current = this
+    }
+}
+
+/**
+ * 🧭 길안내 중의 한 줄 상태 칩: "📍 사천시 사남면 · 북동쪽". Compose only, so the XML Live layout keeps
+ * its shape and the chip is simply absent when no navigation is running.
+ */
+@Composable
+private fun NavigationStatusChip(line: String) {
+    Surface(
+        color = Color(0xCC0B0F14),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.padding(horizontal = 12.dp),
+    ) {
+        Text(
+            text = "📍 $line",
+            color = Color(0xFF35E0FF),
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }

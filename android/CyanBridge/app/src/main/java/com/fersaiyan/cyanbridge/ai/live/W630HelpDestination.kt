@@ -85,7 +85,35 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"통역 그만\"", "통역을 끝내고 AI 비서관으로 돌아갑니다")
                     Spacer(Modifier.height(6.dp))
+                    HelpRow("\"○○ 길 안내해 줘\"", "지도 앱을 열고 GPS·나침반으로 다음 행동을 음성 안내합니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"여기가 어디야\"", "현재 위치·주소·바라보는 방향을 알려 줍니다")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"이걸로 뭐 해 먹지\"", "보이는 식재료로 만들 수 있는 한국 가정식을 2~3가지 추천합니다")
+                    Spacer(Modifier.height(6.dp))
                     HelpRow("\"끝내자\"", "대화를 마칩니다")
+                }
+
+                PluginSettingsSectionTitle("3-1. 🧭 길안내 · 🍳 오늘의 레시피")
+                PluginSettingsCard {
+                    Text(
+                        "🧭 길안내: \"사남면 우체국 가는 길 알려 줘\"처럼 말하거나 Live 화면의 '🧭 길안내' 버튼에서 목적지를 적습니다. " +
+                            "네이버 지도 → 카카오맵 → 티맵 → 구글 지도 순서로 설치된 앱이 열리고, 같은 대화에서 GPS 위치·나침반·" +
+                            "카메라 화면을 함께 보며 다음 10~20미터에서 할 행동을 한 문장으로 안내합니다.\n" +
+                            "· 위치 권한을 한 번 허용해야 GPS 안내가 켜집니다(지도 앱만 쓰면 권한 없이도 됩니다).\n" +
+                            "· 화면 위에 '📍 사남면 · 북동쪽' 칩이 뜨고, 위치가 크게 바뀔 때만 짧게 말합니다.\n" +
+                            "· \"길안내 그만\", \"다 왔어\"라고 하면 끝납니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "🍳 오늘의 추천 레시피: 설정의 '🍳 요리 안내'가 켜져 있으면 하루 한 번, Live를 시작할 때 시간대·계절·" +
+                            "최근에 본 식재료에 맞는 레시피를 먼저 제안합니다. '🍳 오늘의 레시피' 버튼으로 언제든 다시 물을 수 있고, " +
+                            "마음에 드는 요리는 \"메모해 줘\"로 W630_Memos에 저장됩니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 PluginSettingsSectionTitle("3. 🌐 마주보기 실시간 통역")

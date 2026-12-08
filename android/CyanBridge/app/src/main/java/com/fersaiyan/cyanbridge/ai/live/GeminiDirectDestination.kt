@@ -100,6 +100,7 @@ class GeminiDirectDestination : NavScreen() {
         val assistantModeId: String = AssistantMode.DEFAULT.id,
         val assistantFeedback: Boolean = true,
         val phoneCameraLive: Boolean = true,
+        val autoRecipe: Boolean = true,
         val lastMemoPath: String = "",
         val folders: Map<W630Folder, FolderSummary> = emptyMap(),
         val foldersLoading: Boolean = true,
@@ -163,6 +164,7 @@ class GeminiDirectDestination : NavScreen() {
             assistantModeId = AssistantSecretary.mode(context).id,
             assistantFeedback = AssistantSecretary.feedbackEnabled(context),
             phoneCameraLive = PhoneCameraLive.isEnabled(context),
+            autoRecipe = RecipeGuide.autoEnabled(context),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
         )
         refreshFolders()
@@ -313,6 +315,23 @@ class GeminiDirectDestination : NavScreen() {
             AppRoute.GEMINI_LIVE.intent(this)
                 .putExtra(GeminiLiveDestination.EXTRA_AUTO_START, true)
                 .putExtra(GeminiLiveDestination.EXTRA_INTERPRETER, true),
+        )
+    }
+
+    /**
+     * 🍳 오늘의 레시피 보기: Live starts on that question, so the answer is spoken without typing.
+     * The daily automatic version (once a day) is the switch above it.
+     */
+    private fun startRecipeGuide() {
+        if (!GeminiDirectPrefs.hasKey(this)) {
+            Toast.makeText(this, "먼저 개인 Gemini API 키를 저장하세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!GeminiDirectPrefs.isEnabled(this)) setEnabled(true)
+        startActivity(
+            AppRoute.GEMINI_LIVE.intent(this)
+                .putExtra(GeminiLiveDestination.EXTRA_AUTO_START, true)
+                .putExtra(GeminiLiveDestination.EXTRA_INITIAL_PROMPT, RecipeGuide.quickPrompt()),
         )
     }
 
@@ -642,6 +661,39 @@ class GeminiDirectDestination : NavScreen() {
                         }
                     }
                 }
+            }
+
+            // ── 🍳 요리 안내 ──────────────────────────────────────────────────
+            PluginSettingsSectionTitle("🍳 요리 안내")
+            PluginSettingsCard {
+                PluginSwitchRow(
+                    label = "🍳 오늘의 추천 레시피 자동 안내",
+                    checked = screen.autoRecipe,
+                    onCheckedChange = {
+                        RecipeGuide.setAutoEnabled(applicationContext, it)
+                        refresh()
+                    },
+                )
+                Text(
+                    "Live를 시작할 때 하루 한 번, 시간대·계절·최근에 본 식재료에 맞는 오늘의 추천 레시피를 먼저 제안합니다. " +
+                        "지금은 ${RecipeGuide.timeSlot()}·${RecipeGuide.season()} 기준입니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "마트·냉장고의 재료를 비추면 보이는 재료로 바로 해 먹을 수 있는 한국 가정식 2~3가지를 추천하고, " +
+                        "부족한 기본 재료는 1~2개만 알려 줍니다. 마음에 드는 요리는 \"메모해 줘\"로 W630_Memos에 저장됩니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = ::startRecipeGuide,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("w630_today_recipe"),
+                ) { Text("🍳 오늘의 레시피 보기") }
             }
 
             // ── 3) 저장소 ───────────────────────────────────────────────────────

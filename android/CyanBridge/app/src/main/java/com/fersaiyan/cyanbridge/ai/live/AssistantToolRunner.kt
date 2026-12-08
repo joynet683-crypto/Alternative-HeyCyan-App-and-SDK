@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,13 +19,19 @@ import org.json.JSONObject
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
  *   change into the running session)
+ * - `navigate_to_place` / `get_current_location` / `stop_navigation` → [NavigationHelper] (the map
+ *   app) and [NavigationMode] (live GPS·compass turns, through [navigation])
  *
  * Both the Live screen and the Live foreground service share this, so a memo behaves the same in a
  * phone-only session and one running from the glasses button. Work runs on an IO scope and the
  * `toolResponse` is sent when it is done — Gemini's sentence ("기록했습니다") waits for the real result,
  * not a guess.
  */
-class AssistantToolRunner(context: Context, private val interpreter: InterpreterBridge? = null) {
+class AssistantToolRunner(
+    context: Context,
+    private val interpreter: InterpreterBridge? = null,
+    private val navigation: NavigationBridge? = null,
+) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -57,6 +64,25 @@ class AssistantToolRunner(context: Context, private val interpreter: Interpreter
                 InterpreterMode.deactivate(appContext)
                 respond(interpreterStopped())
                 interpreter?.sendInterpreterExitInstruction()
+                return true
+            }
+            GeminiLiveTools.NAVIGATE_TO_PLACE -> {
+                // On the main thread: the screen may have to raise the location permission dialog.
+                scope.launch { respond(withContext(Dispatchers.Main) { openNavigation(args) }) }
+                return true
+            }
+            GeminiLiveTools.GET_CURRENT_LOCATION -> {
+                respond(currentLocation())
+                return true
+            }
+            GeminiLiveTools.STOP_NAVIGATION -> {
+                // The answer goes first, then the closing instruction turn (as the interpreter does).
+                respond(
+                    JSONObject()
+                        .put("result", "navigation_stopped")
+                        .put("message", "길안내를 마쳤습니다. 이제부터는 평소처럼 짧게 답하십시오."),
+                )
+                if (navigation != null) navigation.stopGpsGuidance() else NavigationMode.stop()
                 return true
             }
         }
@@ -176,6 +202,62 @@ class AssistantToolRunner(context: Context, private val interpreter: Interpreter
     private fun interpreterStopped(): JSONObject = JSONObject()
         .put("result", "interpreter_stopped")
         .put("message", "통역을 마쳤습니다. 이제부터는 평소처럼 짧게 답하십시오.")
+
+    /**
+     * 🧭 길안내: opens the route in the map app the phone has, then starts live GPS·compass turns. The
+     * map app is only a launch (it can be left with Back), so this never commits the user to a route.
+     */
+    private fun openNavigation(args: JSONObject): JSONObject {
+        val destination = args.optString(GeminiLiveTools.NAV_DESTINATION_ARG).trim()
+        if (destination.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "목적지가 비어 있습니다. 어디로 가는지 한 문장으로 물어보세요.")
+        }
+        val mode = NavTravelMode.fromId(args.optString(GeminiLiveTools.NAV_MODE_ARG))
+        AssistantFeedback.working(appContext)
+        val app = NavigationHelper.openRoute(appContext, destination, mode)
+        val gps = navigation?.startGpsGuidance(destination) ?: "failed"
+        val parts = buildList {
+            if (app != null) add("$app 앱으로 '$destination' ${mode.label} 길안내를 열었습니다.")
+            else add("이 휴대전화에서 지도 앱을 찾지 못했습니다.")
+            when (gps) {
+                "started" -> add("GPS 위치와 나침반 안내도 시작했습니다. 카메라 화면과 함께 보아 다음 행동을 한 문장으로 안내하십시오.")
+                "needs_permission" -> add("위치 권한을 허용하면 GPS·카메라 안내를 시작합니다. 아직 위치를 모르므로 지금은 화면에 보이는 것으로만 안내하십시오.")
+                else -> add("GPS 위치를 시작하지 못했습니다. 화면에 보이는 표지판·건물로만 안내하십시오.")
+            }
+        }
+        return JSONObject()
+            .put("result", if (app != null) "opened" else "gps_only")
+            .put("app", app ?: "")
+            .put("destination", destination)
+            .put("mode", mode.id)
+            .put("gps_guidance", gps)
+            .put("message", parts.joinToString(" "))
+    }
+
+    /** `get_current_location`: where the user stands, which way the camera looks, and their address. */
+    private fun currentLocation(): JSONObject {
+        val fix = NavigationMode.currentFix(appContext)
+            ?: return JSONObject()
+                .put("result", "unavailable")
+                .put("message", "위치를 아직 알 수 없습니다(위치 권한이 꺼졌거나 GPS가 켜지지 않았습니다). " +
+                    "휴대전화 위치 권한을 허용해 달라고 한 문장으로 부탁하고, 지금은 카메라 화면으로만 답하십시오.")
+        return JSONObject()
+            .put("result", "ok")
+            .put("latitude", fix.latitude)
+            .put("longitude", fix.longitude)
+            .put("accuracy_m", fix.accuracyM.toDouble())
+            .put("address", fix.address)
+            .put("heading_compass", fix.headingDeg?.let { LiveLocationTracker.compassLabel(it) } ?: "")
+            .put("heading_degrees", fix.headingDeg ?: 0f)
+            .put("speed_mps", fix.speedMps ?: 0f)
+            .put("summary", fix.describe())
+            .put(
+                "message",
+                "현재 위치·방향·주소입니다. 카메라 화면과 함께 보아 다음 행동을 한 문장으로 안내하십시오.",
+            )
+    }
 
     /** Accepts an array of strings, or one string with line breaks or commas between points. */
     private fun stringList(value: Any?): List<String> = when (value) {
