@@ -1,9 +1,16 @@
 package com.fersaiyan.cyanbridge.ai.live
 
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.widget.MediaController
 import android.widget.Toast
+import android.widget.VideoView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,13 +42,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import com.fersaiyan.cyanbridge.plugins.settings.PluginFieldLabel
 import com.fersaiyan.cyanbridge.plugins.settings.PluginFilterChip
@@ -100,6 +111,23 @@ class GeminiDirectDestination : NavScreen() {
     private var viewerFolder by mutableStateOf<W630Folder?>(null)
     private var viewerFiles by mutableStateOf<List<W630File>>(emptyList())
     private var viewerLoading by mutableStateOf(false)
+
+    /** In-app viewers: a memo/subtitle/script reader, an image viewer and a video player. */
+    private data class TextSheet(
+        val file: W630File,
+        val body: String,
+        val loading: Boolean = false,
+    )
+
+    private data class ImageSheet(val file: W630File, val bitmap: Bitmap)
+
+    private var textSheet by mutableStateOf<TextSheet?>(null)
+    private var imageSheet by mutableStateOf<ImageSheet?>(null)
+    private var videoSheet by mutableStateOf<W630File?>(null)
+    private var videoViewRef: VideoView? = null
+
+    private var shortsBusy by mutableStateOf(false)
+    private var shortsMessage by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -311,13 +339,84 @@ class GeminiDirectDestination : NavScreen() {
     }
 
     private fun openFile(folder: W630Folder, file: W630File) {
+        openViewerFile(file)
+    }
+
+    private fun shareFile(file: W630File) {
+        val shared = W630StorageActions.shareFile(this, W630DocumentStore(applicationContext), file)
+        if (!shared) Toast.makeText(this, "${file.name}을(를) 공유할 수 없습니다", Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * A tap on any stored file opens it *inside* the app: text and subtitles in the reader, photos in
+     * the image viewer, videos in a player. No installed viewer app is needed, and each sheet still
+     * offers 공유 and "외부 앱으로 열기".
+     */
+    private fun openViewerFile(file: W630File) {
+        val store = W630DocumentStore(applicationContext)
+        when (W630StorageActions.kindOf(file.name)) {
+            W630FileKind.TEXT -> {
+                textSheet = TextSheet(file, "", loading = true)
+                lifecycleScope.launch {
+                    val body = withContext(Dispatchers.IO) {
+                        store.readText(file) ?: "이 파일을 읽지 못했습니다. '외부 앱'으로 열어 보세요."
+                    }
+                    textSheet = TextSheet(file, body)
+                }
+            }
+            W630FileKind.IMAGE -> lifecycleScope.launch {
+                val bitmap = withContext(Dispatchers.IO) { loadPreviewBitmap(store, file) }
+                if (bitmap == null) {
+                    Toast.makeText(this@GeminiDirectDestination, "${file.name}을(를) 열 수 없습니다", Toast.LENGTH_LONG).show()
+                } else {
+                    imageSheet = ImageSheet(file, bitmap)
+                }
+            }
+            W630FileKind.VIDEO -> videoSheet = file
+            W630FileKind.OTHER -> openExternal(file)
+        }
+    }
+
+    /** Decodes a stored image for the viewer, downsampled so a 12MP photo cannot exhaust memory. */
+    private fun loadPreviewBitmap(store: W630DocumentStore, file: W630File): Bitmap? {
+        val bytes = store.readBytes(file, maxBytes = 24 * 1024 * 1024) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds) }
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest > 0 && longest / (sample * 2) >= 1440) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
+    }
+
+    private fun openExternal(file: W630File) {
         val opened = W630StorageActions.openFile(this, W630DocumentStore(applicationContext), file)
         if (!opened) Toast.makeText(this, "${file.name}을(를) 열 수 있는 앱이 없습니다", Toast.LENGTH_LONG).show()
     }
 
-    private fun shareFile(folder: W630Folder, file: W630File) {
-        val shared = W630StorageActions.shareFile(this, W630DocumentStore(applicationContext), file)
-        if (!shared) Toast.makeText(this, "${file.name}을(를) 공유할 수 없습니다", Toast.LENGTH_LONG).show()
+    private fun closeVideo() {
+        runCatching { videoViewRef?.stopPlayback() }
+        videoViewRef = null
+        videoSheet = null
+    }
+
+    /** 🎬 숏츠 만들기: scenes → Gemini title/subtitles → MP4 with the captions burned in. */
+    private fun buildShorts() {
+        if (shortsBusy) return
+        shortsBusy = true
+        shortsMessage = "장면을 모으는 중…"
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                ShortsPipeline.build(applicationContext, durationSec = 15) { stage ->
+                    runOnUiThread { shortsMessage = stage }
+                }
+            }
+            shortsBusy = false
+            shortsMessage = outcome.message
+            Toast.makeText(this@GeminiDirectDestination, outcome.message, Toast.LENGTH_LONG).show()
+            refresh()
+            if (outcome.ok) openViewer(W630Folder.SHORTS)
+        }
     }
 
     @Composable
@@ -556,6 +655,38 @@ class GeminiDirectDestination : NavScreen() {
                 FolderTile(W630Folder.SHORTS, Modifier.weight(1f))
             }
 
+            // ── 🎬 숏츠 만들기 ────────────────────────────────────────────────
+            Spacer(Modifier.height(12.dp))
+            PluginSettingsCard {
+                Text(
+                    "🎬 숏츠 만들기",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "최근 60초 장면(없으면 저장한 폰 사진)에 AI가 제목·한국어 자막을 붙여 9:16 MP4로 만듭니다. " +
+                        "갤러리 W630_Shorts 폴더에 저장되고 자막이 화면에 새겨집니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = ::buildShorts,
+                    enabled = !shortsBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("w630_make_shorts"),
+                ) { Text(if (shortsBusy) "만드는 중…" else "🎬 숏츠 만들기") }
+                if (shortsMessage.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        shortsMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             TextButton(onClick = { showAdvanced = !showAdvanced }) {
                 Text(if (showAdvanced) "고급 설정 닫기" else "고급 설정 · 모델과 지연")
             }
@@ -630,7 +761,7 @@ class GeminiDirectDestination : NavScreen() {
                 loading = viewerLoading,
                 onClose = { viewerFolder = null },
                 onOpenFile = { openFile(folder, it) },
-                onShareFile = { shareFile(folder, it) },
+                onShareFile = { shareFile(it) },
                 onOpenSystemFolder = {
                     if (W630StorageActions.openFolder(this, folder)) {
                         Toast.makeText(this, "파일 앱에서 열었습니다", Toast.LENGTH_SHORT).show()
@@ -640,6 +771,125 @@ class GeminiDirectDestination : NavScreen() {
                 },
             )
         }
+
+        textSheet?.let { sheet -> TextReaderDialog(sheet) }
+        imageSheet?.let { sheet -> ImageViewerDialog(sheet) }
+        videoSheet?.let { file -> VideoPlayerDialog(file) }
+    }
+
+    /** A memo, subtitle, script or JSON, read inside the app: no Markdown viewer app needed. */
+    @Composable
+    private fun TextReaderDialog(sheet: TextSheet) {
+        AlertDialog(
+            onDismissRequest = { textSheet = null },
+            title = { Text(sheet.file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (sheet.loading) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("여는 중…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text(
+                            sheet.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { shareFile(sheet.file) }) { Text("공유") }
+                    TextButton(onClick = { openExternal(sheet.file) }) { Text("외부 앱") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { textSheet = null }) { Text("닫기") }
+            },
+        )
+    }
+
+    /** A saved photo or a shorts thumbnail, shown inside the app with a Gallery shortcut. */
+    @Composable
+    private fun ImageViewerDialog(sheet: ImageSheet) {
+        AlertDialog(
+            onDismissRequest = { imageSheet = null },
+            title = { Text(sheet.file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Image(
+                    bitmap = sheet.bitmap.asImageBitmap(),
+                    contentDescription = sheet.file.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { openExternal(sheet.file) }) { Text("갤러리로 열기") }
+                    TextButton(onClick = { shareFile(sheet.file) }) { Text("공유") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { imageSheet = null }) { Text("닫기") }
+            },
+        )
+    }
+
+    /** Plays a stored MP4 right here, so a clip always plays in one tap. */
+    @Composable
+    private fun VideoPlayerDialog(file: W630File) {
+        val uri = remember(file.pathLabel) { W630DocumentStore(applicationContext).openUri(file) }
+        AlertDialog(
+            onDismissRequest = { closeVideo() },
+            title = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                if (uri == null) {
+                    Text(
+                        "이 영상의 위치를 찾지 못했습니다. '외부 앱'으로 열어 보세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                videoViewRef = this
+                                setVideoURI(uri)
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    start()
+                                }
+                                setOnErrorListener { _, _, _ ->
+                                    Toast.makeText(ctx, "이 영상을 재생할 수 없습니다", Toast.LENGTH_SHORT).show()
+                                    true
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { openExternal(file) }) { Text("외부 앱으로") }
+            },
+            dismissButton = {
+                TextButton(onClick = { closeVideo() }) { Text("닫기") }
+            },
+        )
     }
 
     /** One folder of the 2×2 grid: name, item count, path, and a tap that opens it. */
@@ -702,7 +952,7 @@ class GeminiDirectDestination : NavScreen() {
     ) {
         AlertDialog(
             onDismissRequest = onClose,
-            title = { Text("${folder.title} · ${folder.pathLabel}") },
+            title = { Text("${folder.title} · ${folder.pathLabels.firstOrNull() ?: folder.pathLabel}") },
             text = {
                 Column {
                     if (loading) {
@@ -713,7 +963,8 @@ class GeminiDirectDestination : NavScreen() {
                         }
                     } else if (files.isEmpty()) {
                         Text(
-                            "아직 저장된 파일이 없습니다.\nLive 대화에서 \"메모해 줘\" 또는 Live 화면의 \"사진 저장\"으로 만들면 이 폴더에 쌓입니다.",
+                            "아직 저장된 파일이 없습니다.\nLive 대화에서 \"메모해 줘\", Live 화면의 \"사진 저장\", " +
+                                "또는 설정의 \"🎬 숏츠 만들기\"로 만들면 이 폴더에 쌓입니다.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -735,7 +986,7 @@ class GeminiDirectDestination : NavScreen() {
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            "${formatSize(file.sizeBytes)} · ${formatDate(file.modifiedMs)}",
+                                            "${kindLabel(file)} · ${formatSize(file.sizeBytes)} · ${formatDate(file.modifiedMs)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -754,6 +1005,14 @@ class GeminiDirectDestination : NavScreen() {
                 TextButton(onClick = onClose) { Text("닫기") }
             },
         )
+    }
+
+    /** The tap hint in the list: what opens when the file is touched. */
+    private fun kindLabel(file: W630File): String = when (W630StorageActions.kindOf(file.name)) {
+        W630FileKind.VIDEO -> "영상 · 앱에서 재생"
+        W630FileKind.IMAGE -> "사진 · 앱에서 보기"
+        W630FileKind.TEXT -> "글 · 앱에서 읽기"
+        W630FileKind.OTHER -> "파일"
     }
 
     private fun formatSize(bytes: Long): String = when {

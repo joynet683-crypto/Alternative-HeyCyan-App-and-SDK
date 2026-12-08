@@ -65,6 +65,40 @@
         <package android:name="com.google.android.apps.bard" />
         <package android:name="com.openai.chatgpt" />
         <package android:name="com.anthropic.claude" />
+        <!-- Android 11+: a package-visibility rule is needed or intent.resolveActivity() returns null.
+             Without these ACTION_VIEW entries every "파일 앱에서 열기" / "갤러리로 열기" tap on the
+             storage tiles looked unsupported on the Galaxy phone. They grant no permission and
+             reveal nothing: they only let the app see apps that already open these types. -->
+        <package android:name="com.sec.android.app.myfiles" />
+        <package android:name="com.google.android.documentsui" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.document/directory" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="text/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/x-subrip" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/json" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
     </queries>
 
     <application

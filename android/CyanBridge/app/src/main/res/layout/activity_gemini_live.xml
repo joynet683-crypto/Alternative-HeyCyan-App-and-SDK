@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 화면이 작은 폰에서도 미리보기 카드·버튼이 잘리지 않도록 스크롤 안에 둡니다. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/bg_dark"
+    android:fillViewport="true">
+
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:background="@color/bg_dark"
     android:gravity="center_horizontal"
     android:orientation="vertical"
@@ -34,14 +41,14 @@
 
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="200dp">
+                android:layout_height="230dp"
+                android:background="@color/bg_dark">
 
-                <ImageView
+                <!-- 하드웨어 미리보기: 카메라가 이 SurfaceTexture에 직접 그립니다(CPU 변환 없음, 30fps). -->
+                <TextureView
                     android:id="@+id/gemini_live_camera_preview"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription="@string/app_name"
-                    android:scaleType="centerCrop" />
+                    android:layout_height="match_parent" />
 
                 <TextView
                     android:id="@+id/gemini_live_camera_label"
@@ -52,7 +59,7 @@
                     android:background="@color/bg_dark"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="3dp"
-                    android:text="폰 카메라 · 후면"
+                    android:text="폰 카메라 · 후면 · 안경 미연결"
                     android:textColor="@color/cyan_accent"
                     android:textSize="12sp" />
             </FrameLayout>
@@ -133,14 +140,30 @@
         android:layout_marginTop="12dp"
         android:text="Stop" />
 
-    <!-- 🌐 마주보기 실시간 통역: 목소리로 "통역 시작"이라고 해도 같은 화면이 열립니다. -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_interpreter"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+    <!-- 🌐 마주보기 실시간 통역 / 🎬 숏츠: 목소리로 "통역 시작"·"쇼츠 만들어 줘"라고 해도 같은 동작입니다. -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:text="🌐 실시간 통역" />
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/gemini_live_interpreter"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="🌐 실시간 통역" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/gemini_live_shorts"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="🎬 숏츠" />
+    </LinearLayout>
 
     <TextView
         android:layout_width="match_parent"
@@ -150,3 +173,4 @@
         android:textColor="@color/text_secondary"
         android:textSize="13sp" />
 </LinearLayout>
+</ScrollView>

@@ -254,6 +254,45 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 - **남은 한계**: 통역은 Live 오디오 세션 하나로 처리하므로 두 사람이 동시에 말하면 한쪽이 끊김(서버 VAD). 폰 카메라 프레임은 통역 중에도 모드 게이트 주기대로 계속 전송됨(비전 끄기 옵션은 다음 단계)
 - **빌드**: run `47975309787`(커밋 `8b37b136`, Gradle 9분 7초 / 워크플로 10분, success) → `app-debug.apk` **172,609,835 bytes (165 MB)**, `arm64-v8a`, 패키지 `com.joynet.w630gemini`, 라벨 `W630 제미나이`/`W630 Gemini`, SHA256 `b5287253d8024bd9766ce9613e12c034fb2c2a69492213df53c0295cd1a855b7`, 민감 권한 0건. 로컬 보관 `downloads/w630/app-debug-p6.apk`(= `app-debug.apk`)
 
+### P2g. 🎬 쇼츠 MP4 + AI 자동 자막 · 저장 폴더 파일 열기 · 폰 카메라 미리보기 (완료 — 2026-12-08)
+
+사용자 실기 피드백 3건을 한 번에 반영했습니다: ① "쇼츠 만들어 줘"가 프레임·문서만 남기고 **MP4도 자막도 없었다** ② 저장소 타일에서 **파일·폴더 열기가 갤럭시에서 안 됐다** ③ (추가 요청) 폰 카메라 Live 미리보기가 **안경 시점처럼 돌아가 보였다**.
+
+- [x] **진짜 MP4 (MediaCodec H.264 + MediaMuxer)** — `ShortsVideoRenderer`
+  - **720×1280 세로 9:16**, 15 fps, 5 Mbps, 1초 I-프레임. 프레임마다 PTS를 직접 넣으므로 15초 클립이 정확히 15초로 재생됨(인코더 Surface+Canvas는 벽시계 타임스탬프라 빨리 감기처럼 재생되는 문제가 있어 쓰지 않음)
+  - 색상 포맷은 폰의 AVC 인코더가 실제로 광고하는 것 중에서 고름: **NV12(semi-planar) → I420(planar) → YUV420Flexible(Image, stride 처리)**
+  - 장면 JPEG는 9:16으로 중앙 크롭(늘어남 없음), 각 장면은 계산된 간격만큼 유지되어 10~30초 클립이 부드럽게 이어짐
+- [x] **한국어 자막을 화면에 새김** — 하단에 둥근 검정 판(알파 70%) + 흰 굵은 글씨, 최대 2줄 자동 줄바꿈, 하단 그라데이션으로 어떤 장면에서도 읽힘. 갤러리에서 바로 보임
+- [x] **Gemini 자동 제목·해시태그·자막** — `ShortsScriptPlanner` → `DirectGeminiClient.analyze()`(사진 최대 8장 + JSON 지시 프롬프트, 전용 systemInstruction, 120초 타임아웃)
+  - 응답은 `{"title":…, "hashtags":[…], "subtitles":[{"start":0,"end":2.4,"text":"…"}]}` 하나만 요구하고, 코드블록·앞뒤 설명이 섞여도 첫 `{`~마지막 `}`를 파싱
+  - 자막은 겹침·역순·길이 초과를 정리(`ShortsScript.normalize`)하고 0~길이 안으로 클램프
+  - **키 없음/오프라인/형식 오류 → 기본 대본**(요약 문장 분배 또는 고정 3줄)으로 폴백해 **MP4 생성은 절대 막히지 않음**
+- [x] **저장 위치(한 클립 = 한 폴더)**
+  - `Movies/W630_Shorts/<시각>_<제목>/<시각>_<제목>.mp4` — 삼성 갤러리에서 바로 재생(자막 새겨짐)
+  - `Documents/W630_Shorts/<시각>_<제목>/` — `subtitles.srt`(진짜 SubRip) · `script.md`(제목·해시태그·자막표·장면목록·올리는 법) · `shorts.json` · `thumbnail.jpg`
+  - `W630Folder.SHORTS`가 **Documents와 Movies 두 위치를 모두** 목록화(`baseDirs`) → 타일 하나에서 mp4·srt·md·json·jpg가 다 보임. MP4 실패 시에만 원본 프레임을 `frames/`에 보관
+- [x] **버튼·음성**
+  - 설정 → Gemini 직접 연결 → `🎬 숏츠 만들기`(진행률 문구 표시, 끝나면 쇼츠 폴더 목록 자동 열기)
+  - Live 화면 → `🎬 숏츠`(🌐 실시간 통역과 한 줄 2버튼)
+  - 음성 "쇼츠 만들어 줘" → `trigger_shorts_pipeline`의 toolResponse가 이제 **실제 저장 결과**(영상 경로·자막 줄수)를 돌려줌
+  - 입력 장면: Live 60초 프레임 → 없으면 `Pictures/W630_Photos`의 폰 사진 → 그것도 없으면 샘플 장면 3장(버튼만으로 전체 경로 검증 가능)
+- [x] **저장 폴더 파일/폴더 열기 (갤럭시)**
+  - 원인: Android 11+에서 `<queries>`에 `ACTION_VIEW`를 선언하지 않으면 `intent.resolveActivity()`가 **항상 null** → "열 수 있는 앱이 없습니다"
+  - `AndroidManifest.xml` `<queries>`에 `ACTION_VIEW` + `vnd.android.document/directory`, `text/*`, `application/json`, `application/x-subrip`, `image/*`, `video/*`, `*/*` intent와 `com.sec.android.app.myfiles`·DocumentsUI 패키지 추가(권한 아님, 민감 권한 0건 유지)
+  - `W630StorageActions.openFile`: 정확한 MIME → `text/plain` → `*/*` 순 폴백, 폴더는 문서 URI → `*/*` → 내 파일 명시 순 시도
+  - **앱 내 뷰어(설치된 뷰어 앱 불필요)**: .md/.srt/.json/.txt는 **읽기 창**(공유·외부 앱), .jpg/.png는 **이미지 창**(갤러리로 열기·공유), .mp4는 **VideoView 재생 창**(MediaController·반복 재생·외부 앱)
+- [x] **폰 카메라 라이브 화면: 하드웨어 TextureView 미리보기 (느린 화면·흐린 화질 개선)** (`PhoneCameraLive`, `activity_gemini_live.xml`)
+  - 이전: 2 FPS JPEG를 CPU로 디코드해 `ImageView`에 넣어서 **미리보기가 느리고 흐렸음**
+  - 지금: 같은 `TEMPLATE_PREVIEW` 세션에 **`TextureView` Surface를 두 번째 타깃**으로 넣어 카메라가 **센서 원본 30fps를 직접 그림**(CPU 변환 0). `ImageReader`는 그대로 두 번째 출력으로 남아 Gemini·메모·쇼츠 프레임을 만듬
+  - `ImageReader`는 **1280×720**(없으면 960×720 → 640×480) · JPEG **88%→85%** 로 선명하게, 변환은 카메라 스레드에서만 실행
+  - `TextureView.setTransform()`: `SENSOR_ORIENTATION` + **디스플레이 회전**으로 회전 → **center-crop 스케일**(늘어남 없음) → 전면은 **좌우 반전**. 카드가 숨았다 보이면 세션을 자동 재구성
+  - Gemini로 보내는 프레임과 `W630_Photos`/쇼츠 장면도 **정방향**(미반전)으로 회전됨
+  - 라벨: "폰 카메라 · 후면 · 안경 미연결", 상태 문구 "휴대전화 카메라로 봅니다(안경 미연결)"
+- **구현 파일**: `ai/live/ShortsVideoRenderer.kt`(신규) · `ShortsScript.kt`(신규) · `ShortsScriptPlanner.kt`(신규) · `ShortsPipeline.kt`(신규) · `ShortsHandoffWriter.kt`(재작성) · `ai/direct/DirectGeminiClient.kt`(`analyze()`) · `W630DocumentStore.kt` · `W630StorageActions.kt` · `GeminiDirectDestination.kt` · `GeminiLiveDestination.kt` · `GeminiLiveTools.kt` · `AssistantToolRunner.kt` · `AssistantSecretary.kt` · `GeminiLiveVisionController.kt` · `PhoneCameraLive.kt` · `W630HelpDestination.kt` · `AndroidManifest.xml` · `res/layout/activity_gemini_live.xml` · `app/src/test/.../ShortsScriptTest.kt`(신규)
+- **단위 테스트**: `ShortsScriptTest` — `.srt` 시계/번호, 코드펜스 JSON 파싱, 겹치는 자막 정리, 자막 없는 응답 거부, 기본 대본 배분
+- **실기에서 확인할 것**: ① `🎬 숏츠 만들기` 후 갤러리 `W630_Shorts`에서 세로 영상이 실제로 재생되는지(검은 화면/0초면 인코더 포맷 문제 — logcat `ShortsVideoRenderer`) ② 자막이 화면에 새겨져 읽히는지 ③ 타일에서 mp4 탭 → 앱 안 재생, md/srt 탭 → 앱 안 읽기 창 ④ 타일 탭 → 삼성 '내 파일'이 폴더를 여는지 ⑤ 폰 카메라 미리보기가 정방향·전체 화면인지, 전면이 거울처럼 보이는지
+- **남은 한계**: 오디오 없음(장면 JPEG 링 버퍼 기반), 장면 사이 전환은 하드 컷(페이드 없음), 안경 실기 영상 버퍼는 P6에서. 자막 줄바꿈은 글자 폭 기준이라 아주 긴 영문은 2줄에서 말줄임 처리
+
 ### P3. 한국어 모드 프리셋 3종
 - [ ] ① 마트·쇼핑(가격 비교·성분·와인 추천) ② 여행·메뉴판(의역 번역·주문 문장) ③ 현장 작업(부품·공구 식별)
 - [ ] 각 모드: 시스템 프롬프트 + 이미지 질문 프롬프트 + 답변 길이 상한(스피커용 2~3문장)

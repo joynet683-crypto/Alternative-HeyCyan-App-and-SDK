@@ -9,28 +9,41 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 /**
  * The four storage folders the W630 app writes to, each in the public collection Android's own apps
  * read: memos where Obsidian can open them, photos in the Gallery, videos in the Gallery/player, and
- * the shorts queue in Documents so `.md`, `.json`, `.jpg` and `.mp4` all save without MediaStore
- * rejecting a MIME type.
+ * the shorts in Documents (script, subtitles, thumbnail) plus Movies (the MP4 itself, so it opens in
+ * Samsung Gallery). [baseDirs] is what the folder tile lists, so one tap shows every file of a clip.
  */
 enum class W630Folder(
     val folder: String,
-    val baseDir: String,
+    val baseDirs: List<String>,
     val title: String,
     val hint: String,
 ) {
-    MEMOS("W630_Memos", Environment.DIRECTORY_DOCUMENTS, "메모", "옵시디언"),
-    PHOTOS("W630_Photos", Environment.DIRECTORY_PICTURES, "사진", "갤러리"),
-    VIDEOS("W630_Videos", Environment.DIRECTORY_MOVIES, "일반 영상", "갤러리·플레이어"),
-    SHORTS("W630_Shorts", Environment.DIRECTORY_DOCUMENTS, "쇼츠", "편집 대기열"),
+    MEMOS("W630_Memos", listOf(Environment.DIRECTORY_DOCUMENTS), "메모", "옵시디언"),
+    PHOTOS("W630_Photos", listOf(Environment.DIRECTORY_PICTURES), "사진", "갤러리"),
+    VIDEOS("W630_Videos", listOf(Environment.DIRECTORY_MOVIES), "일반 영상", "갤러리·플레이어"),
+    SHORTS(
+        "W630_Shorts",
+        listOf(Environment.DIRECTORY_DOCUMENTS, Environment.DIRECTORY_MOVIES),
+        "쇼츠",
+        "영상·자막",
+    ),
     ;
+
+    /** The folder the app writes a new file into by default. */
+    val baseDir: String get() = baseDirs.first()
 
     /** "Documents/W630_Memos", the path a file manager and Obsidian show. */
     val pathLabel: String get() = "$baseDir/$folder"
+
+    /** Every place this folder lives (the shorts folder is in both Documents and Movies). */
+    val pathLabels: List<String> get() = baseDirs.map { "$it/$folder" }
 }
 
 /** One stored file, either a MediaStore row or a file in the app's own fallback folder. */
@@ -64,7 +77,7 @@ class W630DocumentStore(context: Context) {
 
     fun pathLabel(folder: W630Folder): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            folder.pathLabel
+            folder.pathLabels.joinToString(" · ")
         } else {
             appFolder(folder.folder).absolutePath
         }
@@ -188,7 +201,19 @@ class W630DocumentStore(context: Context) {
     fun count(folder: W630Folder): Int = files(folder).size
 
     private fun queryMediaStore(folder: W630Folder): List<W630File> {
-        val prefix = "${folder.baseDir}/${folder.folder}"
+        val rows = mutableListOf<W630File>()
+        folder.baseDirs.forEach { baseDir ->
+            runCatching { queryMediaStoreBase(folder, baseDir) }
+                .onSuccess { rows += it }
+                .onFailure { error ->
+                    Log.w(TAG, "MediaStore listing failed for $baseDir/${folder.folder}: ${error.javaClass.simpleName}")
+                }
+        }
+        return rows
+    }
+
+    private fun queryMediaStoreBase(folder: W630Folder, baseDir: String): List<W630File> {
+        val prefix = "$baseDir/${folder.folder}"
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
@@ -275,8 +300,42 @@ class W630DocumentStore(context: Context) {
         name.endsWith(".jpg", ignoreCase = true) || name.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
         name.endsWith(".png", ignoreCase = true) -> "image/png"
         name.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+        name.endsWith(".srt", ignoreCase = true) -> "application/x-subrip"
         name.endsWith(".txt", ignoreCase = true) -> "text/plain"
         else -> "application/octet-stream"
+    }
+
+    /** The type a file manager/player should use for [name]; the in-app viewer reads it too. */
+    fun mimeTypeFor(name: String): String = guessMimeType(name)
+
+    /** Reads a stored file back (MediaStore row or app-folder file), or null when it is gone. */
+    fun readBytes(file: W630File, maxBytes: Int = MAX_READ_BYTES): ByteArray? = runCatching {
+        val uri = file.contentUri
+        if (uri != null) {
+            appContext.contentResolver.openInputStream(uri)?.use { it.readCapped(maxBytes) }
+        } else {
+            val path = file.filePath ?: return@runCatching null
+            val stored = File(path)
+            if (!stored.isFile) return@runCatching null
+            stored.inputStream().use { it.readCapped(maxBytes) }
+        }
+    }.onFailure { Log.w(TAG, "Read failed for ${file.name}: ${it.javaClass.simpleName}") }.getOrNull()
+
+    /** The text of a memo, subtitle, script or JSON file, for the in-app reader. */
+    fun readText(file: W630File, maxBytes: Int = MAX_TEXT_BYTES): String? =
+        readBytes(file, maxBytes)?.toString(Charsets.UTF_8)?.removePrefix("\uFEFF")
+
+    private fun InputStream.readCapped(maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (total < maxBytes) {
+            val read = read(buffer)
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+            total += read
+        }
+        return out.toByteArray()
     }
 
     companion object {
@@ -286,5 +345,7 @@ class W630DocumentStore(context: Context) {
         const val VIDEO_FOLDER = "W630_Videos"
         const val SHORTS_FOLDER = "W630_Shorts"
         private const val MAX_FALLBACK_FILES = 500
+        private const val MAX_READ_BYTES = 48 * 1024 * 1024
+        private const val MAX_TEXT_BYTES = 512 * 1024
     }
 }

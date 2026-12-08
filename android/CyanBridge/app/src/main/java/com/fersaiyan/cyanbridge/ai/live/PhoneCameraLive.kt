@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.SurfaceTexture
 import android.graphics.YuvImage
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -20,6 +21,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.util.Size
+import android.view.Surface
+import android.view.TextureView
 import androidx.core.content.ContextCompat
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.shared.devices.DeviceClass
@@ -75,20 +78,27 @@ object PhoneCameraLive {
 }
 
 /**
- * A small Camera2 session for the phone-as-camera Live mode: a repeating YUV preview stream, turned
- * into upright JPEG frames at ~2 FPS. Each frame is handed to [onFrame] (the Live vision gate decides
- * when one goes to Gemini) and, throttled, to [onPreview] as a bitmap for the Live screen's card.
+ * A small Camera2 session for the phone-as-camera Live mode.
  *
- * CameraX is not part of this app, and a camera preview does not justify a new dependency here:
- * Camera2 + ImageReader keeps the build as it is. Every callback runs on this class's own thread;
- * [onPreview] must post to the main thread itself.
+ * Two outputs share one `TEMPLATE_PREVIEW` repeating request:
+ * - a hardware [TextureView] preview — the camera renders straight into the view's surface, so the
+ *   picture is the sensor's own 30 fps stream at full sharpness with no CPU work at all;
+ * - an [ImageReader] (1280×720 when the phone has it) that becomes upright JPEG frames at ~2 FPS for
+ *   the Live vision gate, memos and the Shorts buffer.
+ *
+ * The earlier version converted every frame to a bitmap and set it on an `ImageView`, which is why
+ * the preview looked slow and soft. Nothing in the preview path touches the CPU now.
+ *
+ * CameraX is not part of this app, and a preview does not justify a new dependency: Camera2 keeps
+ * the build as it is. [onFrame] runs on this class's own thread.
  */
 class PhoneCameraSource(
     context: Context,
     private val onFrame: (jpeg: ByteArray, atMs: Long) -> Unit,
-    private val onPreview: (bitmap: Bitmap, label: String) -> Unit,
     private val onStatus: (String) -> Unit,
 ) {
+    /** The Activity context: [android.view.Display] rotation is read from it (the app context has none). */
+    private val uiContext: Context = context
     private val appContext = context.applicationContext
     private val manager: CameraManager? =
         appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -99,8 +109,12 @@ class PhoneCameraSource(
     private var session: CameraCaptureSession? = null
     private var reader: ImageReader? = null
     private var sensorOrientation = 90
+    private var captureSize: Size = Size(TARGET_WIDTH, TARGET_HEIGHT)
     private var lastFrameAtMs = 0L
-    private var lastPreviewAtMs = 0L
+
+    /** The hardware preview: the camera draws into this view's surface directly. */
+    private var previewView: TextureView? = null
+    private var previewSurface: Surface? = null
 
     @Volatile private var facing = CameraCharacteristics.LENS_FACING_BACK
     @Volatile private var running = false
@@ -111,6 +125,53 @@ class PhoneCameraSource(
         private set
 
     val isFront: Boolean get() = facing == CameraCharacteristics.LENS_FACING_FRONT
+
+    /**
+     * Hands the [TextureView] that shows the live picture. The session is rebuilt with the view's
+     * surface as a second target as soon as the surface exists (and again if the card is hidden).
+     */
+    fun bindPreview(view: TextureView) {
+        previewView = view
+        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                runCatching {
+                    previewSurface?.release()
+                    previewSurface = Surface(surfaceTexture)
+                }
+                applyPreviewTransform()
+                handler.post { restartSession() }
+            }
+
+            override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                applyPreviewTransform()
+            }
+
+            override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                handler.post {
+                    closeSession()
+                    runCatching { previewSurface?.release() }
+                    previewSurface = null
+                    restartSession()
+                }
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+        }
+        if (view.isAvailable && view.surfaceTexture != null) {
+            runCatching {
+                previewSurface?.release()
+                previewSurface = Surface(view.surfaceTexture!!)
+            }
+            applyPreviewTransform()
+        }
+    }
+
+    fun unbindPreview(view: TextureView) {
+        if (previewView === view) previewView = null
+        runCatching { previewSurface?.release() }
+        previewSurface = null
+    }
 
     fun start(): Boolean {
         if (!PhoneCameraLive.hasPermission(appContext)) {
@@ -172,15 +233,16 @@ class PhoneCameraSource(
             val sizes = characteristics
                 .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 ?.getOutputSizes(ImageFormat.YUV_420_888)
-            val size = chooseSize(sizes, TARGET_WIDTH, TARGET_HEIGHT)
-            val imageReader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
+            val size = chooseCaptureSize(sizes)
+            captureSize = size
+            val imageReader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 3)
             reader = imageReader
             imageReader.setOnImageAvailableListener({ source -> onImageAvailable(source) }, handler)
             manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     opening = false
                     device = camera
-                    startSession(camera, imageReader.surface)
+                    startSession(camera)
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
@@ -206,20 +268,32 @@ class PhoneCameraSource(
         }
     }
 
-    private fun startSession(camera: CameraDevice, surface: android.view.Surface) {
+    /** Rebuilds the repeating session around the outputs that exist right now. */
+    private fun startSession(camera: CameraDevice) {
+        val readerSurface = reader?.surface ?: return
+        val preview = previewSurface
+        val targets = mutableListOf(readerSurface)
+        if (preview != null && preview.isValid) targets += preview
         val request = runCatching {
             camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                addTarget(surface)
+                targets.forEach { addTarget(it) }
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
             }.build()
         }.getOrNull() ?: return
         runCatching {
-            camera.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+            camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(configured: CameraCaptureSession) {
                     session = configured
                     runCatching { configured.setRepeatingRequest(request, null, handler) }
-                    onStatus("폰 카메라 Live: ${PhoneCameraLive.lensLabel(isFront)} 카메라로 시야를 봅니다")
+                    applyPreviewTransform()
+                    onStatus(
+                        if (targets.size > 1) {
+                            "폰 카메라 Live: ${PhoneCameraLive.lensLabel(isFront)} 카메라 · ${captureSize.width}×${captureSize.height}"
+                        } else {
+                            "폰 카메라 Live: ${PhoneCameraLive.lensLabel(isFront)} 카메라 준비 중"
+                        },
+                    )
                 }
 
                 override fun onConfigureFailed(configured: CameraCaptureSession) {
@@ -232,14 +306,53 @@ class PhoneCameraSource(
         }
     }
 
-    private fun closeCamera() {
+    /** Session rebuild after the preview surface appeared or went away. */
+    private fun restartSession() {
+        val camera = device ?: return
+        if (!running) return
+        closeSession()
+        startSession(camera)
+    }
+
+    private fun closeSession() {
         runCatching { session?.stopRepeating() }
         runCatching { session?.close() }
         session = null
+    }
+
+    private fun closeCamera() {
+        closeSession()
         runCatching { reader?.close() }
         reader = null
         runCatching { device?.close() }
         device = null
+    }
+
+    /**
+     * Makes the hardware preview upright and edge-to-edge: rotate by the sensor/display angle, scale
+     * to fill the card (center crop — never stretched), and mirror a front camera like a mirror.
+     * Without this a Galaxy renders the landscape sensor buffer 90° sideways.
+     */
+    private fun applyPreviewTransform() {
+        val view = previewView ?: return
+        runCatching {
+            val viewWidth = view.width.toFloat()
+            val viewHeight = view.height.toFloat()
+            if (viewWidth <= 0f || viewHeight <= 0f) return
+            val bufferWidth = captureSize.width.toFloat()
+            val bufferHeight = captureSize.height.toFloat()
+            val rotation = rotationDegrees()
+            val swap = rotation % 180 != 0
+            val shownWidth = if (swap) bufferHeight else bufferWidth
+            val shownHeight = if (swap) bufferWidth else bufferHeight
+            val scale = max(viewWidth / shownWidth, viewHeight / shownHeight)
+            val matrix = Matrix()
+            matrix.postRotate(rotation.toFloat(), bufferWidth / 2f, bufferHeight / 2f)
+            matrix.postScale(scale, scale, bufferWidth / 2f, bufferHeight / 2f)
+            matrix.postTranslate(viewWidth / 2f - bufferWidth / 2f, viewHeight / 2f - bufferHeight / 2f)
+            if (isFront) matrix.postScale(-1f, 1f, viewWidth / 2f, viewHeight / 2f)
+            view.setTransform(matrix)
+        }.onFailure { Log.w(TAG, "Preview transform failed: ${it.javaClass.simpleName}") }
     }
 
     private fun onImageAvailable(source: ImageReader) {
@@ -257,23 +370,48 @@ class PhoneCameraSource(
                 output.toByteArray()
             }
             val decoded = runCatching { BitmapFactory.decodeByteArray(raw, 0, raw.size) }.getOrNull() ?: return
-            val upright = rotate(decoded, sensorOrientation)
+            // Samsung Galaxy cameras deliver a landscape sensor buffer; the frames sent to Gemini and
+            // kept in W630_Photos must be upright too, not just the preview.
+            val upright = rotate(decoded, rotationDegrees())
             val jpeg = ByteArrayOutputStream().use { output ->
                 upright.compress(Bitmap.CompressFormat.JPEG, LIVE_JPEG_QUALITY, output)
                 output.toByteArray()
             }
             latestJpeg = jpeg
             onFrame(jpeg, now)
-            if (now - lastPreviewAtMs >= PREVIEW_GAP_MS) {
-                lastPreviewAtMs = now
-                onPreview(upright, PhoneCameraLive.lensLabel(isFront))
-            }
         } catch (error: Exception) {
             Log.w(TAG, "Phone camera frame dropped: ${error.javaClass.simpleName}")
         } finally {
             runCatching { image.close() }
         }
     }
+
+    /**
+     * The clockwise angle that makes this frame upright: `sensorOrientation` corrected by the display
+     * rotation, negated for the front camera exactly as Camera2's own JPEG-orientation helper does.
+     */
+    private fun rotationDegrees(): Int {
+        val displayDegrees = displayRotationDegrees()
+        val signed = if (isFront) -displayDegrees else displayDegrees
+        return ((sensorOrientation + signed) % 360 + 360) % 360
+    }
+
+    private fun displayRotationDegrees(): Int = runCatching {
+        val rotation = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            uiContext.display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            val windowManager = uiContext.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+        when (rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+    }.getOrDefault(0)
 
     private fun rotate(bitmap: Bitmap, degrees: Int): Bitmap {
         val normalized = ((degrees % 360) + 360) % 360
@@ -293,10 +431,21 @@ class PhoneCameraSource(
         } ?: ids.firstOrNull()
     }.getOrNull()
 
-    private fun chooseSize(sizes: Array<Size>?, targetWidth: Int, targetHeight: Int): Size {
-        val available = sizes?.takeIf { it.isNotEmpty() } ?: return Size(targetWidth, targetHeight)
-        return available.minByOrNull { abs(it.width - targetWidth) + abs(it.height - targetHeight) }
-            ?: Size(targetWidth, targetHeight)
+    /** 720p when the phone has it (sharp enough for Gemini and Shorts), else the closest size. */
+    private fun chooseCaptureSize(sizes: Array<Size>?): Size {
+        val available = sizes?.takeIf { it.isNotEmpty() } ?: return Size(TARGET_WIDTH, TARGET_HEIGHT)
+        listOf(Size(1280, 720), Size(960, 720), Size(640, 480)).forEach { preferred ->
+            val match = available.firstOrNull {
+                it.width == preferred.width && it.height == preferred.height
+            }
+            if (match != null) return match
+            val swapped = available.firstOrNull {
+                it.width == preferred.height && it.height == preferred.width
+            }
+            if (swapped != null) return swapped
+        }
+        return available.minByOrNull { abs(it.width - TARGET_WIDTH) + abs(it.height - TARGET_HEIGHT) }
+            ?: Size(TARGET_WIDTH, TARGET_HEIGHT)
     }
 
     /** YUV_420_888 → NV21, the layout [YuvImage] wants; strides are honoured per plane. */
@@ -332,12 +481,11 @@ class PhoneCameraSource(
 
     private companion object {
         const val TAG = "PhoneCameraLive"
-        const val TARGET_WIDTH = 640
-        const val TARGET_HEIGHT = 480
+        const val TARGET_WIDTH = 1280
+        const val TARGET_HEIGHT = 720
         /** 2 FPS: enough for the 1 FPS speech cadence and cheap on battery. */
         const val FRAME_GAP_MS = 500L
-        const val PREVIEW_GAP_MS = 400L
-        const val RAW_JPEG_QUALITY = 80
-        const val LIVE_JPEG_QUALITY = 75
+        const val RAW_JPEG_QUALITY = 88
+        const val LIVE_JPEG_QUALITY = 85
     }
 }

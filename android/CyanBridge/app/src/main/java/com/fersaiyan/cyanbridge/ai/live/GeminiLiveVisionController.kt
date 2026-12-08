@@ -332,7 +332,7 @@ class GeminiLiveVisionController(
         phoneCameraActive = true
         lastGatedFrameMs = 0L
         lastSentSignature = null
-        onStatus("폰 카메라 Live: 휴대전화 카메라를 시야로 씁니다 (${AssistantSecretary.frameGateDescription(appContext)})")
+        onStatus("폰 카메라 Live: 휴대전화 카메라로 봅니다 (안경 미연결, ${AssistantSecretary.frameGateDescription(appContext)})")
         startAssistantGating(always = true)
     }
 

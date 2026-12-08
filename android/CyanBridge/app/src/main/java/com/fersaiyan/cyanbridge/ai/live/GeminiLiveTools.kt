@@ -111,7 +111,8 @@ internal object GeminiLiveTools {
                 .put("name", TRIGGER_SHORTS)
                 .put(
                     "description",
-                    "Queue the last 30~60 seconds of the glasses view for the two-stage shorts editor. Call it when the user " +
+                    "Make a real vertical MP4 Short (9:16, Korean subtitles burned in) from the last 30~60 seconds of what the " +
+                        "camera saw, and save it to the phone's gallery/shorts folder. Call it when the user " +
                         "says 쇼츠 만들어 줘 / 방금 장면 영상으로 남겨 / 클립 저장, or clearly asks to keep an impressive moment as a clip.",
                 )
                 .put(
@@ -123,7 +124,7 @@ internal object GeminiLiveTools {
                             JSONObject()
                                 .put(SHORTS_TITLE, JSONObject().put("type", "STRING").put("description", "A short Korean title for the clip."))
                                 .put(SHORTS_SUMMARY, JSONObject().put("type", "STRING").put("description", "What the highlight shows and why it is worth a clip."))
-                                .put(SHORTS_DURATION_SEC, JSONObject().put("type", "INTEGER").put("description", "Intended clip length in seconds, 10 to 60.")),
+                                .put(SHORTS_DURATION_SEC, JSONObject().put("type", "INTEGER").put("description", "Clip length in seconds, 5 to 30.")),
                         )
                         .put("required", JSONArray().put(SHORTS_TITLE)),
                 ),

@@ -33,6 +33,7 @@ object DirectGeminiClient {
 
     private const val TAG = "GeminiDirect"
     private const val DEFAULT_MAX_OUTPUT_TOKENS = 700
+    private const val MAX_ANALYZE_IMAGES = 10
 
     /** The relay backend the caller asked for, if any; a non-Gemini backend keeps its own path. */
     fun shouldHandle(context: Context, backendOverride: CliRelayBackend?): Boolean =
@@ -123,6 +124,53 @@ object DirectGeminiClient {
         }
     }
 
+    /**
+     * A question about several photos at once (the Shorts script writer): every JPEG travels as one
+     * `inlineData` part, the instruction comes last, and the answer is collected as a whole. Uses the
+     * same key, host and SSE stream as [image]; the caller decides what to do with unreadable text.
+     */
+    suspend fun analyze(
+        context: Context,
+        prompt: String,
+        images: List<ByteArray>,
+        mimeType: String = "image/jpeg",
+        systemInstruction: String? = null,
+        maxOutputTokens: Int = 1_200,
+        modelOverride: String? = null,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val key = requireKey(context)
+            require(images.isNotEmpty()) { "No image to analyze" }
+            val parts = JSONArray()
+            images.take(MAX_ANALYZE_IMAGES).forEach { jpeg ->
+                if (jpeg.isEmpty()) return@forEach
+                parts.put(
+                    JSONObject().put(
+                        "inlineData",
+                        JSONObject()
+                            .put("mimeType", mimeType)
+                            .put("data", encode(jpeg)),
+                    ),
+                )
+            }
+            parts.put(JSONObject().put("text", prompt.take(8_000)))
+            stream(
+                context = context,
+                apiKey = key,
+                model = resolveModel(context, modelOverride),
+                body = requestBody(
+                    context = context,
+                    parts = parts,
+                    history = emptyList(),
+                    maxOutputTokens = maxOutputTokens,
+                    systemInstruction = systemInstruction,
+                ),
+                onDelta = null,
+                callTimeoutSec = 120,
+            )
+        }
+    }
+
     private fun requireKey(context: Context): String {
         val key = GeminiDirectPrefs.apiKey(context)
         check(GeminiDirectPrefs.isKeyPlausible(key)) { "Personal Gemini API key is not set" }
@@ -143,9 +191,10 @@ object DirectGeminiClient {
         parts: JSONArray,
         history: List<RelayTurn>,
         maxOutputTokens: Int,
+        systemInstruction: String? = null,
     ): String {
         val root = JSONObject()
-        systemPrompt(context)?.let { prompt ->
+        (systemInstruction?.trim()?.takeIf { it.isNotBlank() } ?: systemPrompt(context))?.let { prompt ->
             root.put(
                 "systemInstruction",
                 JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))),
@@ -193,6 +242,7 @@ object DirectGeminiClient {
         model: String,
         body: String,
         onDelta: ((String) -> Unit)?,
+        callTimeoutSec: Long = 90,
     ): String {
         val url = "${GeminiDirectHost.REST_BASE}/models/$model:streamGenerateContent?alt=sse"
         val request = Request.Builder()
@@ -203,7 +253,7 @@ object DirectGeminiClient {
         val client: OkHttpClient = GeminiLiveHttp.client(context).newBuilder()
             // The Live client reads with no timeout (a live socket is never "idle"); a question must end.
             .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(callTimeoutSec, java.util.concurrent.TimeUnit.SECONDS)
             .build()
         val started = System.currentTimeMillis()
         var firstFragmentAt = 0L

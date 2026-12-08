@@ -9,8 +9,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
+import android.view.TextureView
 import android.view.View
-import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -95,24 +95,17 @@ class GeminiLiveDestination : NavScreen() {
     }
 
     private lateinit var cameraCard: View
-    private lateinit var cameraPreview: ImageView
+    private lateinit var cameraPreview: TextureView
     private lateinit var cameraLabel: TextView
     private lateinit var statusView: TextView
     private var phoneCameraStarted = false
     private var sessionActive = false
+    private var shortsBusy = false
     /** The camera behind the preview card; it hands its frames to the Live session's vision gate. */
     private val phoneCamera: PhoneCameraSource by lazy {
         PhoneCameraSource(
             context = applicationContext,
             onFrame = { jpeg, atMs -> liveSession?.onPhoneFrame(jpeg, atMs) },
-            onPreview = { bitmap, label ->
-                runOnUiThread {
-                    if (!isFinishing) {
-                        cameraPreview.setImageBitmap(bitmap)
-                        cameraLabel.text = "폰 카메라 · $label"
-                    }
-                }
-            },
             onStatus = { message -> runOnUiThread { if (!isFinishing) statusView.text = message } },
         )
     }
@@ -191,12 +184,19 @@ class GeminiLiveDestination : NavScreen() {
         cameraCard = findViewById(R.id.gemini_live_camera_card)
         cameraPreview = findViewById(R.id.gemini_live_camera_preview)
         cameraLabel = findViewById(R.id.gemini_live_camera_label)
-        findViewById<View>(R.id.gemini_live_camera_switch).setOnClickListener { phoneCamera.switchLens() }
+        // The view's surface is the camera's own output: bind it now, the session rebuilds when the
+        // card becomes visible. Nothing is decoded or scaled on the CPU for the preview any more.
+        phoneCamera.bindPreview(cameraPreview)
+        findViewById<View>(R.id.gemini_live_camera_switch).setOnClickListener {
+            phoneCamera.switchLens()
+            cameraLabel.text = "폰 카메라 · ${PhoneCameraLive.lensLabel(phoneCamera.isFront)} · 안경 미연결"
+        }
         findViewById<View>(R.id.gemini_live_camera_shot).setOnClickListener { savePhoneCameraStill() }
 
         startButton.setOnClickListener { viewModel.requestStart() }
         stopButton.setOnClickListener { viewModel.stop() }
         findViewById<MaterialButton>(R.id.gemini_live_interpreter).setOnClickListener { startInterpreterMode() }
+        findViewById<MaterialButton>(R.id.gemini_live_shorts).setOnClickListener { buildShorts() }
         lifecycleScope.launch {
             viewModel.state.collect { state ->
                 state.status?.let { status.text = it }
@@ -252,6 +252,29 @@ class GeminiLiveDestination : NavScreen() {
         }
     }
 
+    /**
+     * 🎬 숏츠 만들기 from the Live screen: the last minute of gated frames (phone camera included)
+     * becomes a 9:16 MP4 with Korean subtitles, saved where the 쇼츠 tile lists it.
+     */
+    private fun buildShorts() {
+        if (shortsBusy) {
+            Toast.makeText(this, "이미 숏츠를 만드는 중입니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        shortsBusy = true
+        statusView.text = "🎬 숏츠 만드는 중…"
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                ShortsPipeline.build(applicationContext, durationSec = 15) { stage ->
+                    runOnUiThread { if (!isFinishing) statusView.text = "🎬 $stage" }
+                }
+            }
+            shortsBusy = false
+            statusView.text = if (outcome.ok) "🎬 쇼츠 저장됨 · ${outcome.subtitleCount}줄 자막" else "🎬 쇼츠 실패"
+            Toast.makeText(this@GeminiLiveDestination, outcome.message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.onResume()
@@ -277,7 +300,10 @@ class GeminiLiveDestination : NavScreen() {
     }
 
     override fun onDestroy() {
-        if (::cameraCard.isInitialized) runCatching { phoneCamera.close() }
+        if (::cameraCard.isInitialized) {
+            if (::cameraPreview.isInitialized) phoneCamera.unbindPreview(cameraPreview)
+            runCatching { phoneCamera.close() }
+        }
         super.onDestroy()
     }
 

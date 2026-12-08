@@ -35,7 +35,7 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "안경(또는 안경이 없을 때는 휴대전화 카메라)의 시야와 음성을 Gemini Live로 보내 " +
-                            "2문장 안으로 답하는 실시간 비서관입니다. 메모와 쇼츠 대기열은 휴대전화 저장소에 바로 쌓입니다.",
+                            "2문장 안으로 답하는 실시간 비서관입니다. 메모와 쇼츠 영상은 휴대전화 저장소에 바로 쌓입니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -79,7 +79,7 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"메모해 줘\"", "지금 시야 사진과 요약을 메모 폴더에 저장합니다")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("\"쇼츠 만들어 줘\"", "최근 60초 프레임을 쇼츠 대기열로 묶습니다")
+                    HelpRow("\"쇼츠 만들어 줘\"", "최근 60초 장면으로 한국어 자막이 새겨진 세로 MP4를 만들어 저장합니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"영어 통역 시작\"", "마주보기 실시간 통역 화면으로 전환합니다(일본어·중국어·스페인어·베트남어·태국어도 같습니다)")
                     Spacer(Modifier.height(6.dp))
@@ -121,6 +121,8 @@ class W630HelpDestination : NavScreen() {
                         "· W630 안경이 블루투스로 연결되어 있으면 안경 카메라가 시야가 됩니다.\n" +
                             "· 연결되지 않았으면 휴대전화 카메라가 대신합니다(기본 켜짐). Live 화면의 미리보기 카드에서 " +
                             "전·후면을 바꾸고 '사진 저장'으로 Pictures/W630_Photos에 남길 수 있습니다.\n" +
+                            "· 미리보기는 카메라 하드웨어가 직접 그리는 화면이라 빠르고 선명합니다. 폰을 세로로 들어도 가로로 돌려도 정방향이고, " +
+                            "전면 카메라는 거울처럼 좌우가 바뀝니다(Gemini에 보내는 사진은 좌우를 바꾸지 않습니다).\n" +
                             "· 카메라 권한을 한 번 허용해야 하며, 거부하면 음성만으로 대화합니다.\n" +
                             "· 화면이 꺼지거나 앱이 뒤로 가면 카메라는 잠시 꺼지고, 돌아오면 다시 켜집니다.",
                         style = MaterialTheme.typography.bodySmall,
@@ -136,11 +138,13 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("일반 영상", "Movies/W630_Videos — 갤러리·플레이어가 읽는 영상 폴더")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("쇼츠", "Documents/W630_Shorts — 대본·프레임·handoff.json 대기열")
+                    HelpRow("쇼츠", "Movies/W630_Shorts — 영상(.mp4) · Documents/W630_Shorts — 대본(.md)·자막(.srt)·썬네일")
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "설정 화면의 저장소 타일을 누르면 파일 앱에서 그 폴더가 열리고, " +
-                            "파일 앱이 폴더 열기를 지원하지 않으면 앱 안의 파일 목록이 대신 열립니다.",
+                            "파일 앱이 폴더 열기를 지원하지 않으면 앱 안의 파일 목록이 대신 열립니다. " +
+                            "목록에서 파일을 누르면 메모·자막은 앱 안 읽기 창, 사진은 앱 안 이미지 창, 영상은 앱 안 재생 창이 바로 열립니다(공유·외부 앱 열기 버튼 포함).\n" +
+                            "설정의 '🎬 숏츠 만들기'를 누르면 최근 장면으로 영상을 만듭니다. 자막은 화면에 새겨져 갤러리에서 바로 보입니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

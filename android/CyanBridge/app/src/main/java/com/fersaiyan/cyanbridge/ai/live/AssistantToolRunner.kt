@@ -14,7 +14,7 @@ import org.json.JSONObject
  * Answers the AI 비서관 function calls that are not a conversation concern:
  *
  * - `save_memory_log` → [MemoryLogWriter] (`Documents/W630_Memos`)
- * - `trigger_shorts_pipeline` → [ShortsHandoffWriter] (`Documents/W630_ShortsQueue`)
+ * - `trigger_shorts_pipeline` → [ShortsPipeline] (`Movies/W630_Shorts` MP4 + `Documents/W630_Shorts` `.srt`/`.md`)
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
  *   change into the running session)
@@ -101,29 +101,39 @@ class AssistantToolRunner(context: Context, private val interpreter: Interpreter
     private suspend fun queueShorts(args: JSONObject): JSONObject {
         val title = args.optString(GeminiLiveTools.SHORTS_TITLE).trim().ifBlank { "W630 하이라이트" }
         val summary = args.optString(GeminiLiveTools.SHORTS_SUMMARY).trim()
-        val duration = args.optInt(GeminiLiveTools.SHORTS_DURATION_SEC, DEFAULT_SHORTS_SEC).coerceIn(5, 90)
+        val duration = args.optInt(GeminiLiveTools.SHORTS_DURATION_SEC, DEFAULT_SHORTS_SEC).coerceIn(5, 30)
+        AssistantFeedback.working(appContext)
         return runCatching {
-            val queued = ShortsHandoffWriter(appContext).write(
+            val made = ShortsHandoffWriter(appContext).write(
                 title = title,
                 highlightSummary = summary,
                 durationSec = duration,
             )
-            AssistantSecretary.recordShortsQueued(appContext, queued.folderPath)
+            if (!made.ok) {
+                return@runCatching JSONObject()
+                    .put("result", "error")
+                    .put("message", made.message.ifBlank { "쇼츠를 만들지 못했습니다." })
+            }
+            AssistantSecretary.recordShortsQueued(appContext, made.folderPath)
+            AssistantFeedback.memoStored(appContext)
             JSONObject()
-                .put("result", "started")
-                .put("message", "영상 제작을 시작합니다.")
-                .put("queue", queued.folderPath)
-                .put("frames", queued.frameCount)
+                .put("result", "saved")
+                .put("message", "쇼츠를 만들어 저장했습니다. ${made.subtitleCount}줄 자막을 화면에 새겼습니다.")
+                .put("title", made.title)
+                .put("path", made.folderPath)
+                .put("video", made.mp4Label)
+                .put("subtitles", made.subtitleCount)
+                .put("frames", made.frameCount)
                 .put(
                     "note",
-                    if (queued.frameCount == 0) "최근 시야 프레임이 없어 대본·설정만 대기열에 넣었습니다."
-                    else "최근 ${queued.frameCount}장의 시야 프레임과 대본을 대기열에 넣었습니다.",
+                    if (made.frameCount == 0) "최근 시야 장면이 없어 샘플 장면으로 만들었습니다."
+                    else "최근 시야 ${made.frameCount}장으로 ${duration}초 세로 영상을 만들었습니다. 갤러리의 W630_Shorts 폴더에서 재생됩니다.",
                 )
         }.getOrElse { error ->
             Log.w(TAG, "trigger_shorts_pipeline failed: ${error.javaClass.simpleName}")
             JSONObject()
                 .put("result", "error")
-                .put("message", "쇼츠 대기열에 넣지 못했습니다.")
+                .put("message", "쇼츠를 만들지 못했습니다.")
         }
     }
 
