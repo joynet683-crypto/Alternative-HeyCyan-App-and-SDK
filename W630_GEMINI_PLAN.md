@@ -318,15 +318,15 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
 
 ## 4. APK 받아서 설치하는 방법
 
-**현재 최신 빌드 결과** (2026-12-08, P9 🌐 통역 녹음·기록·요약 — 통역 음성 WAV · 전체 대화 MD · Gemini 요약(5분 자동 저장·종료 시 요약), run 48003940115 / 커밋 `b755bdce`)
-- APK: `app-debug.apk`, **172,971,307 bytes (165 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명
-- 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini (versionCode 42)
-- SHA256: `c8ff49d3c1384be1f8cde0c3f977faf29e4eaf7b03030f5cfddfee31756ee270`
-- 빌드 시간: 워크플로 11분 34초 (06:38:51Z → 06:50:25Z, success), 민감 권한 0건 확인
-- 병합 권한: 이전(P8)과 동일 — 녹음(RECORD_AUDIO)·카메라·위치·블루투스만, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
-- 로컬 보관: `downloads/w630/app-debug-p9.apk`(= `app-debug.apk`)
-- 같은 P9 첫 빌드(자동 저장 전, run 48002406410 / 커밋 `1040da93`): 172,954,923 bytes, SHA256 `5ddc39d302a999a2a17adc6402e53c9b1da355870ea03d1b005dd15f9f9411c4`, 8분 50초
-- 바로 아래 항목은 직전(P8) 빌드 기록입니다.
+**현재 최신 빌드 결과** (2026-12-08, P10 📖 초서 & 사색 · 🌿 말없는 동행자(64×64 시선 고정) · 🎧 팩트체크 귓속말 · 🧷 분실물 위치 · 🎙 음성 북마크, run 48007517476 / 커밋 `60e566a5`)
+- APK: `app-debug.apk`, **173,069,799 bytes (166 MB)**, arm64-v8a 전용, 디버그 키(v2/v3) 서명, versionCode **43**
+- 패키지 ID: `com.joynet.w630gemini` · 앱 이름: W630 제미나이 / W630 Gemini
+- SHA256: `b60421cdecf1386886753470f4c5cc55e5612907dda01c4848001d11a46710a9`
+- 빌드 시간: 워크플로 10분 14초 (07:04:41Z → 07:14:55Z, success), Gradle 9분 6초, 민감 권한 0건 확인
+- 병합 권한: 이전(P9)과 동일 — 녹음(RECORD_AUDIO)·카메라·위치·블루투스·알림만, 제거 대상(SYSTEM_ALERT_WINDOW·READ_SMS·CALL_PHONE·ANSWER_PHONE_CALLS 등) 0건
+- 로컬 보관: `downloads/w630/app-debug-p10.apk`(= `app-debug.apk`)
+- 바로 아래 항목은 직전(P9) 빌드 기록입니다.
+- APK: `app-debug.apk`, **172,971,307 bytes (165 MB)**, SHA256 `c8ff49d3c1384be1f8cde0c3f977faf29e4eaf7b03030f5cfddfee31756ee270` (P9, run 48003940115 / 커밋 `b755bdce`)
 - APK: `app-debug.apk`, **172,873,003 bytes (165 MB)**, SHA256 `d3d4f09cd9880c08e27af56e5e6a17bbcb4c132756d2e4a6547982cfb42206ec` (P8, run 47995079766 / 커밋 `bb87ff00`)
 - APK: `app-debug.apk`, **172,790,555 bytes (165 MB)**, SHA256 `b5ebcad3437c4e9e5a8579c4f648ecabd508cc94881cd19e381b4fa0a634f204` (P2g, run 47980807502 / 커밋 `eafe496a`)
 - 이전 P2g 1차 빌드(컴파일 확인용): run 47979188730 / 커밋 `8f09da5f`, success
@@ -380,4 +380,12 @@ GitHub Actions 로 자동 생성됩니다. 빌드 로직은 `ci/build-w630-apk.s
    - 요약은 `DirectGeminiClient.text(..., systemInstruction=…)` 로 보냅니다(이미지가 필요한 `analyze()` 대신). 개인 키가 없거나 오프라인이면 원문·녹음만 저장하고 .md 에 이유를 적습니다.
    - 녹음 크기는 약 2 MB/분(16 kHz 모노 WAV)입니다. 1시간 통역이면 약 115 MB 이므로 자주 쓰면 메모 폴더를 비워 주세요.
    - 5분마다 원문·음성을 자동 저장하고(요약은 토큰을 쓰지 않도록 만들지 않음), 통역이 끝나거나 `📝 요약 저장`을 누를 때만 Gemini 요약을 만듭니다. 앱이 도중에 종료되어 앱 캐시에만 남은 녹음은 다음 통역 시작 때 `Documents/W630_Memos` 로 복구합니다.
+3-5. (완료, P10) 📖 초서 & 사색 짝꿍 · 🌿 말없는 동행자(64×64 `[GAZE_FIXED]`) · 🎧 팩트체크·용어 귓속말 · 🧷 분실물 위치 기억 · 🎙 음성 북마크 (요청 #1858 · #1894 · #1931)
+   - **모드 6종**: `AssistantMode` 에 `CHOSEO`(📖 초서 & 사색 짝꿍)·`SILENT_COMPANION`(🌿 말없는 동행자)·`WHISPER_FACT_CHECK`(🎧 팩트체크·용어 귓속말)을 추가했습니다. 세 특화 모드는 `SpecializedModePrompts` 의 **사용자 제공 프롬프트 원문**을 systemInstruction 으로 쓰고(비서관의 2문장 규칙을 덮어쓰지 않도록 별도 조립), 모든 모드 끝에 `[앱 연결 규칙]`(모드 전환·음성 북마크·실패 처리)과 `현재 모드` 줄이 붙습니다. 대화 중 모드를 바꾸면 `set_assistant_mode` 도구와 Live 화면의 `📖 모드` 버튼이 `AssistantModeSwitch.instruction(mode)` 를 clientContent 턴으로 보내, 진행 중인 세션에도 새 규칙이 즉시 적용됩니다.
+   - **GazeFixDetector.kt**: 폰 카메라 JPEG·안경 비디오 프레임·턴별 스틸을 0.5초 간격으로 64×64 흑백(4,096바이트)으로 줄여 MAD(0..255)를 계산합니다. `MAD ≤ 8`이 **3,000 ms** 지속되면 `[GAZE_FIXED] 사용자가 걸음을 멈추고 눈앞의 대상을 바라보고 있습니다. 짧게 해설해 주세요.` 를 `turnComplete=true` clientContent 턴 1회로 보내고 **armed=false**(같은 대상으로 재발화 없음), `MAD > 12`가 **1,000 ms** 지속되면 재무장합니다. 프레임 간격이 1.5초를 넘으면 연속성이 끊긴 것으로 보아 유지 시간을 다시 셉니다. 사용자가 말하는 중·Gemini가 답하는 중·통역 중·세션 미준비면 보내지 않고 재무장합니다. Live 화면에는 `🌿 시선 고정 감지 · 해설 요청` 칩이 6초간 뜹니다.
+   - **ItemLocationTracker.kt**: `save_item_location(item_name, location_description)` 는 비프·진동 없이 조용히 기록하고(최신 프레임 스냅샷 포함), `find_item_location(query)` 는 이름·자리 퍼지 매칭으로 최신 기록부터 돌려줍니다. 저장은 앱 prefs + `Documents/W630_Memos/ItemLocations/item_locations.json` + `item_<시각>_<이름>.jpg`. 프롬프트 규칙은 기본·초서 모드에 넣어 “내 열쇠 어디 뒀지?” → “10분 전 현관 신발장 위 파란 트레이 옆에 두셨습니다”로 답합니다.
+   - **VoiceBookmark.kt**: 모든 마이크 경로(폰 `AudioRecord`, Mentra PCM, EyeVue BLE)가 `VoiceBookmarkRing` 에 16 kHz 모노 PCM16 을 30초(약 960 KB) 링으로 돌려 둡니다. “방금 거 저장” → `save_voice_bookmark(note)` 가 `북마크_<YYYYMMDD_HHmmss>.wav` + `북마크_….jpg` + `<YYYY-MM-DD_HHmmss>_음성북마크.md`(위치·시각·요약·임베드)를 만듭니다. 요약은 기기 안에서 `note` + 최근 사용자 발화로 만들어 네트워크·API 키 없이도 즉시 끝나고, 세션이 끝나면 링을 비웁니다.
+   - **쇼츠 mood**: `trigger_shorts_pipeline` 에 `mood`(calm / cinematic / upbeat / warm)를 추가해 초서는 차분한 에세이, 동행자는 시네마틱 다큐 톤으로 대본을 씁니다(`script.md`·`shorts.json` 에 기록). `save_memory_log` 의 category 안내에 `reading_note`·`idea`·`daily_log` 를 명시했습니다.
+   - 실기 확인 필요: ① 세로 화면에서 손으로 들고 서 있을 때 `🌿 시선 고정 감지`가 3초에 한 번만 뜨는지(걸을 때는 안 뜨는지) ② 멈춘 뒤 해설이 15초 안에 끝나는지 ③ “내 지갑 어디 뒀지?” 응답 자리·경과 시간 ④ “방금 거 저장” 후 .wav 재생·스냅샷·요약 ⑤ 귓속말 모드에서 일상 대화에 침묵하는지 ⑥ `📖 모드` 버튼으로 바꾼 모드가 대화에 바로 적용되는지.
+   - 주의: 시선 고정은 앱 안에서만 판정합니다(프레임은 Gemini로 보내는 것과 별개로 로컬 계산). 안경이 라이브 비디오를 주지 않는 연결(턴별 스틸만)에서는 스틸이 올 때만 판정되므로 3초 유지가 어려울 수 있습니다 — 안경 수령 후 실측이 필요합니다.
 4. P3 한국어 모드 프리셋 3종
