@@ -278,9 +278,12 @@ object AssistantSecretary {
     // ── 🔋 무발화 자동 절전 (#2098) ────────────────────────────────────────────
 
     /** The idle minutes the user chose: 0 (끔), 3 or 5. Anything else becomes the 3-minute default. */
-    fun idleSleepMinutes(context: Context): Int = runCatching {
-        AssistantPrefs.AssistantSecretary.idleSleepMinutes[context.applicationContext]
-    }.getOrDefault(LiveIdleSleep.DEFAULT_MINUTES).let(LiveIdleSleep.sanitize)
+    fun idleSleepMinutes(context: Context): Int {
+        val stored = runCatching {
+            AssistantPrefs.AssistantSecretary.idleSleepMinutes[context.applicationContext]
+        }.getOrDefault(LiveIdleSleep.DEFAULT_MINUTES)
+        return LiveIdleSleep.sanitize(stored)
+    }
 
     fun setIdleSleepMinutes(context: Context, minutes: Int) {
         runCatching {

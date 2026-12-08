@@ -107,8 +107,8 @@ object StudySolutionDocument {
         appendLine("### 문제 요약")
         appendLine(summary)
         appendLine()
-        appendSection(HEADING_INTENT, questionIntent)
-        appendSection(HEADING_FOCUS, thinkingFocus)
+        appendLine(sectionBlock(HEADING_INTENT, questionIntent))
+        appendLine(sectionBlock(HEADING_FOCUS, thinkingFocus))
         appendLine("### $HEADING_MISS")
         appendLine(formatOrPlaceholder(mustNotMiss) { formatList(it) })
         appendLine()
@@ -129,12 +129,9 @@ object StudySolutionDocument {
         appendLine()
     }
 
-    /** A prose section, or a place marker when the model left it empty. */
-    private fun StringBuilder.appendSection(heading: String, body: String) {
-        appendLine("### $heading")
-        appendLine(formatOrPlaceholder(body) { it.trim() })
-        appendLine()
-    }
+    /** A prose section (`### heading`, body, blank line) or a place marker when it is empty. */
+    private fun sectionBlock(heading: String, body: String): String =
+        "### $heading\n${formatOrPlaceholder(body) { it.trim() }}\n"
 
     private fun formatOrPlaceholder(raw: String, format: (String) -> String): String {
         val text = raw.trim()
