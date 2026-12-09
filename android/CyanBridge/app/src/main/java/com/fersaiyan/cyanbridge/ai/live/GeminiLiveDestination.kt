@@ -199,6 +199,16 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         super.onCreate(savedInstanceState)
         // Warm DNS + TLS for the direct host before the user presses Start (no-op on the relay route).
         GeminiDirectWarmup.warm(applicationContext)
+        // 🌐 통역 화면(InterpreterMode)은 프로세스 공용 객체라, 이전에 이 화면을 백으로 닫거나
+        // 폰 카메라 Live 로 다시 들어오면 active=true 가 남아 전체 화면 통역이 모든 조작을 가로챈다.
+        // 통역을 요청해 열지 않았고 안경 Live 서비스도 돌고 있지 않다면, 새로 연 화면에서 지운다.
+        // (회전처럼 상태를 복원해 다시 만든 경우에는 진행 중인 통역을 건드리지 않는다.)
+        val openedForInterpreter = intent.getBooleanExtra(EXTRA_INTERPRETER, false)
+        val liveServiceRunning =
+            GeminiLiveForegroundService.sessionRunning || GeminiLiveForegroundService.isRunning(this)
+        if (savedInstanceState == null && !openedForInterpreter && !liveServiceRunning && InterpreterMode.isActive()) {
+            InterpreterMode.deactivate(this)
+        }
         // 화면이 보이기 전에 저장된 통역 언어·토글을 읽어 칩이 실제 값으로 뜨게 한다.
         InterpreterMode.refreshFromStore(this)
         val layout = LayoutInflater.from(this).inflate(R.layout.activity_gemini_live, null, false)
@@ -228,14 +238,35 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                     contentAlignment = Alignment.TopEnd,
                 ) { LiveTelemetryBadge() }
                 val interpreterState by InterpreterMode.state.collectAsState()
+                // 통역 조작은 [session] (이 화면의 세션, 회전으로 다시 만들었으면 살아 있는 세션)을 쓰고,
+                // 세션이 없으면 InterpreterMode 로 직접 처리한다: 그래야 세션이 끝났거나 화면이 다시
+                // 만들어진 뒤에도 '통역 종료'가 화면을 반드시 닫는다.
                 InterpreterOverlay(
                     state = interpreterState,
-                    onSelectLanguage = { language -> liveSession?.enterInterpreter(language) },
+                    onSelectLanguage = { language ->
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.enterInterpreter(language) else InterpreterMode.activate(this@GeminiLiveDestination, language)
+                    },
                     onToggleRotation = { InterpreterMode.togglePartnerRotation(this@GeminiLiveDestination) },
-                    onTogglePhoneMic = { liveSession?.toggleInterpreterPhoneMic() },
-                    onToggleQuiet = { liveSession?.toggleInterpreterQuiet() },
-                    onSaveSummary = { liveSession?.saveInterpreterSummary() },
-                    onExit = { liveSession?.exitInterpreter() },
+                    onTogglePhoneMic = {
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.toggleInterpreterPhoneMic()
+                        else InterpreterMode.setPhoneMicFirst(this@GeminiLiveDestination, !interpreterState.phoneMicFirst)
+                    },
+                    onToggleQuiet = {
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.toggleInterpreterQuiet()
+                        else InterpreterMode.setQuiet(this@GeminiLiveDestination, !interpreterState.quiet)
+                    },
+                    onToggleRecording = { InterpreterMode.toggleRecording(this@GeminiLiveDestination) },
+                    onSaveSummary = {
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.saveInterpreterSummary() else InterpreterMode.saveSummary(this@GeminiLiveDestination)
+                    },
+                    onExit = {
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.exitInterpreter() else InterpreterMode.deactivate(this@GeminiLiveDestination)
+                    },
                 )
             }
         }
@@ -644,6 +675,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     }
 
     override fun onDestroy() {
+        // 화면을 완전히 닫을 때(백 버튼·다른 화면으로 교체): 남은 통역 상태와 세션을 정리한다. 그러지
+        // 않으면 다시 들어왔을 때 전체 화면 통역 오버레이가 다른 조작을 모두 가로챈다.
+        if (isFinishing) {
+            if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
+            if (sessionActive) runCatching { viewModel.stop() }
+        }
         if (::cameraCard.isInitialized) {
             if (::cameraPreview.isInitialized) phoneCamera.unbindPreview(cameraPreview)
             runCatching { phoneCamera.close() }

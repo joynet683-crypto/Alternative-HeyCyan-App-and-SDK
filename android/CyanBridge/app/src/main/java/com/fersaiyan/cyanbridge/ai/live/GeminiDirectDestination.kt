@@ -113,6 +113,8 @@ class GeminiDirectDestination : NavScreen() {
         val pinnedModes: List<String> = emptyList(),
         val idleSleepMinutes: Int = LiveIdleSleep.DEFAULT_MINUTES,
         val phoneCameraLive: Boolean = true,
+        /** 🌐 통역 시 음성·대화 자동 저장(기본 꺼짐): 통역을 시작할 때부터 저장할지. */
+        val interpreterAutoSave: Boolean = false,
         val autoRecipe: Boolean = true,
         val lastMemoPath: String = "",
         val folders: Map<W630Folder, FolderSummary> = emptyMap(),
@@ -182,6 +184,7 @@ class GeminiDirectDestination : NavScreen() {
             pinnedModes = AssistantSecretary.pinnedModes(context).map { it.id },
             idleSleepMinutes = AssistantSecretary.idleSleepMinutes(context),
             phoneCameraLive = PhoneCameraLive.isEnabled(context),
+            interpreterAutoSave = InterpreterMode.autoSave(context),
             autoRecipe = RecipeGuide.autoEnabled(context),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
         )
@@ -622,6 +625,26 @@ class GeminiDirectDestination : NavScreen() {
                         .fillMaxWidth()
                         .testTag("gemini_direct_interpreter"),
                 ) { Text("🌐 실시간 통역 시작") }
+                Spacer(Modifier.height(6.dp))
+                // 🌐 통역 저장은 필요할 때만(기본 꺼짐): 켜 두면 통역이 시작될 때부터 음성·대화를 남긴다.
+                // P14 의 정리된 배치를 지키려고 한 줄 짜리 스위치만 두고, 자세한 설명은 아래 한 줄로 끝낸다.
+                PluginSwitchRow(
+                    label = "통역 시 음성·대화 자동 저장",
+                    checked = screen.interpreterAutoSave,
+                    onCheckedChange = {
+                        InterpreterMode.setAutoSavePref(applicationContext, it)
+                        refresh()
+                    },
+                )
+                Text(
+                    if (screen.interpreterAutoSave) {
+                        "통역을 시작하면 W630_Memos 에 음성(.wav)과 대화 기록(.md)이 바로 쌓입니다."
+                    } else {
+                        "끔: 통역 화면의 '🎙 저장'을 켤 때만 녹음·기록합니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (screen.testMessage.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Text(

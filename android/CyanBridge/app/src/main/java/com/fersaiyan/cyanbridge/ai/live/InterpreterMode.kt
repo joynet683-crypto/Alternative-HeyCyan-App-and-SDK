@@ -329,17 +329,70 @@ object InterpreterMode {
         quietOutput = quiet(context)
         phoneMicFirstOutput = phoneMicFirst(context)
         turns.reset()
+        // 🎙 저장은 필요할 때만: 저장을 켜지 않았으면 녹음(.wav)도 기록(.md)도 만들지 않는다.
+        val recording = if (wasActive) _state.value.recording else autoSave(context)
         if (wasActive) {
-            InterpreterRecording.updateLanguage(language)
-        } else {
-            // 🎙 통역이 시작되면 그 순간부터 음성과 대화를 저장한다(끝나면 .wav·.md 로 남는다).
+            if (recording) InterpreterRecording.updateLanguage(language)
+        } else if (recording) {
+            // 저장이 켜져 있으면 통역이 시작되는 순간부터 음성과 대화를 저장한다(끝나면 .wav·.md 로 남는다).
             InterpreterRecording.start(context, language)
         }
         publish(
             active = true,
-            recording = true,
-            recordingStartedAtMs = if (wasActive) _state.value.recordingStartedAtMs else System.currentTimeMillis(),
+            recording = recording,
+            // 지난 통역의 저장 안내가 새 통역 화면에 남지 않게 비운다.
+            notice = "",
+            recordingStartedAtMs = when {
+                !recording -> 0L
+                wasActive -> _state.value.recordingStartedAtMs
+                else -> System.currentTimeMillis()
+            },
         )
+    }
+
+    /** 🎙 통역 저장 설정(기본 꺼짐): 통역을 시작할 때부터 녹음·기록할지. */
+    fun autoSave(context: Context): Boolean = runCatching {
+        AssistantPrefs.Interpreter.autoSave[context.applicationContext]
+    }.getOrDefault(false)
+
+    /** 통역 화면을 열기 전에 고르는 설정: 다음 통역부터 음성·대화를 저장할지. */
+    fun setAutoSavePref(context: Context, enabled: Boolean) {
+        runCatching { AssistantPrefs.Interpreter.autoSave[context.applicationContext] = enabled }
+    }
+
+    /** 🎙 저장 칩: 통역 중에 바로 켜고 끈다. 고른 값은 다음 통역에도 기억된다. */
+    fun toggleRecording(context: Context) = setRecordingEnabled(context, !_state.value.recording)
+
+    /**
+     * 🎙 저장: 통역 중에 켜면 지금부터 음성·기록을 남기고, 도중에 끄면 그때까지의 기록을 저장하고 멈춘다.
+     */
+    fun setRecordingEnabled(context: Context, enabled: Boolean) {
+        setAutoSavePref(context, enabled)
+        if (!active) {
+            // 통역 화면 밖에서 바꾼 경우: 다음 통역을 위한 설정만 남긴다.
+            publish(recording = false, recordingStartedAtMs = 0L)
+            return
+        }
+        val wasRecording = _state.value.recording
+        when {
+            enabled && !wasRecording -> {
+                InterpreterRecording.start(context, language(context))
+                publish(
+                    recording = true,
+                    recordingStartedAtMs = System.currentTimeMillis(),
+                    notice = "🎙 녹음·기록을 시작합니다. 통역을 마치면 W630_Memos 에 저장됩니다.",
+                )
+            }
+            !enabled && wasRecording -> {
+                val snapshot = turns.snapshot()
+                InterpreterRecording.finish(context, snapshot.korean, snapshot.foreign, snapshot.speaker)
+                publish(
+                    recording = false,
+                    recordingStartedAtMs = 0L,
+                    notice = "🎙 녹음·기록을 마쳤습니다. 지금까지의 음성·대화를 저장했습니다.",
+                )
+            }
+        }
     }
 
     fun deactivate(context: Context) {
@@ -354,6 +407,11 @@ object InterpreterMode {
     /** 📝 요약 저장: 세션을 끝내지 않고 지금까지의 기록·음성·요약을 Documents/W630_Memos 에 남긴다. */
     fun saveSummary(context: Context) {
         if (!active) return
+        if (!_state.value.recording) {
+            // 저장을 켜지 않고 통역했다면 남길 음성이 없다: 저장할 것이 있다면 턴을 안내한다.
+            notice("먼저 '🎙 저장'을 켜면 녹음과 기록이 저장됩니다")
+            return
+        }
         InterpreterRecording.saveNow(context)
     }
 

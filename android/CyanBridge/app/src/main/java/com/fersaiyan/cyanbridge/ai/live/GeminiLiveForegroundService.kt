@@ -227,6 +227,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         client?.close()
         announcementTts?.shutdown()
         announcementTts = null
+        // 서비스가 통지 없이 사라져도 남은 통역 상태가 다음 Live 화면을 덮지 않게 한다.
+        if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
         if (wakeLock.isHeld) wakeLock.release()
         serviceScope.cancel()
         super.onDestroy()
@@ -347,6 +349,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         visionController?.stop()
         // 🧭 길안내's GPS turns belong to this session; nothing keeps tracking after it.
         if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
+        // 🌐 통역 모드도 이 세션에 속한다: 서비스가 끝나면 화면의 통역 오버레이도 함께 닫는다.
+        if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
         client?.stop()
         startedAtMs = 0L
         isListening = false

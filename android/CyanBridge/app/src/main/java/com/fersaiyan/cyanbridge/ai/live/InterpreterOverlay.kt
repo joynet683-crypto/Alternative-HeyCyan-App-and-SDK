@@ -1,5 +1,6 @@
 package com.fersaiyan.cyanbridge.ai.live
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -45,9 +46,10 @@ import kotlinx.coroutines.delay
  * Top half is the partner's side, rotated 180° by default so the phone can lie flat on a table with
  * the person across reading it upright; the 🔄 chip in the middle bar flips it back for sitting
  * side by side. Bottom half is the user's own side in Korean, upright. The control bar keeps the
- * language chips, the phone-microphone priority, 조용한 통역 (text only), 📝 요약 저장 and the exit
- * button. While the mode is on, the middle bar carries `● 녹음·기록 중` with the session clock: the
- * microphone audio and every turn are being saved to `Documents/W630_Memos`.
+ * language chips, the phone-microphone priority, 조용한 통역 (text only), 🎙 저장 (recording, off by
+ * default), 📝 요약 저장 and the exit button. While saving is on, the middle bar carries
+ * `● 녹음·기록 중` with the session clock: the microphone audio and every turn are being saved to
+ * `Documents/W630_Memos`. Android Back ends the interpreter instead of leaving it switched on.
  *
  * Draws nothing while the mode is off, so the ordinary Live screen is untouched.
  */
@@ -58,10 +60,15 @@ fun InterpreterOverlay(
     onToggleRotation: () -> Unit,
     onTogglePhoneMic: () -> Unit,
     onToggleQuiet: () -> Unit,
+    onToggleRecording: () -> Unit,
     onSaveSummary: () -> Unit,
     onExit: () -> Unit,
 ) {
     if (!state.active) return
+
+    // 안드로이드 뒤로 가기: 통역을 끝내고 평소 Live 화면으로 돌아간다. 통역을 켜 둔 채 화면만
+    // 닫히면 다음 Live 화면을 전체 화면 통역이 덮어 버리므로, 뒤로 가기는 항상 '통역 종료'다.
+    BackHandler(enabled = state.active) { onExit() }
 
     // The newest exchange stays big until the next one starts: after a turn completes the pair moves
     // to history, so the last turn stands in for the empty live text.
@@ -205,6 +212,22 @@ fun InterpreterOverlay(
                         selectedContainerColor = InterpreterColors.ChipOn,
                     ),
                 )
+                // 🎙 저장: 필요할 때만 녹음·기록을 남긴다(기본 꺼짐). 켜면 지금부터 저장한다.
+                FilterChip(
+                    selected = state.recording,
+                    onClick = onToggleRecording,
+                    label = {
+                        Text(
+                            if (state.recording) "🎙 저장 중" else "🎙 저장",
+                            fontSize = 12.sp,
+                            color = InterpreterColors.MyText,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = InterpreterColors.ChipOff,
+                        selectedContainerColor = InterpreterColors.ChipRecordingOn,
+                    ),
+                )
                 Spacer(Modifier.width(4.dp))
                 TextButton(onClick = onSaveSummary) {
                     Text("📝 요약 저장", fontSize = 13.sp, color = InterpreterColors.Accent, fontWeight = FontWeight.Bold)
@@ -319,5 +342,7 @@ private object InterpreterColors {
     val Recording = Color(0xFFFF6B6B)
     val ChipOn = Color(0xFF1F4F5C)
     val ChipOff = Color(0xFF1A2029)
+    /** 🎙 저장 중 칩: 어두운 적색 바탕 위 흰 글씨라 360dp 화면에서도 또렷하다. */
+    val ChipRecordingOn = Color(0xFF8A2530)
     val Exit = Color(0xFF7A2530)
 }

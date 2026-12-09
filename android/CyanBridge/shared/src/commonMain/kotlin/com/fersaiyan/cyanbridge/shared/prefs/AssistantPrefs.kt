@@ -95,6 +95,11 @@ object AssistantPrefs {
         val phoneMicFirst = boolean("phone_mic_first", true)
         /** 조용한 통역: 통역 음성을 내보내지 않고 화면 글자만 보여준다. */
         val quiet = boolean("quiet", false)
+        /**
+         * 🎙 통역 저장: 켜 두면 통역을 시작할 때부터 음성(.wav)과 대화 기록(.md)을 남긴다.
+         * 기본 꺼짐 — 필요할 때만 저장한다(통역 화면의 🎙 칩으로도 켜고 끌 수 있다).
+         */
+        val autoSave = boolean("auto_save", false)
     }
 
     /**
