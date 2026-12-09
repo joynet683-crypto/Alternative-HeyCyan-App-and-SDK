@@ -1,13 +1,17 @@
 package com.fersaiyan.cyanbridge.ai.live
 
+import android.app.Activity
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.MediaController
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,8 +23,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -129,6 +135,26 @@ class GeminiDirectDestination : NavScreen() {
     private var viewerLoading by mutableStateOf(false)
     /** 📝 메모 보기의 종류 필터 (#2098): 전체 / 일반 / 🎙️ / 🔍 / 📚. */
     private var memoFilter by mutableStateOf(W630MemoFilter.ALL)
+
+    /** A 🗑 waiting for the user's answer: one file, or every file the open list shows (목록 비우기). */
+    private data class PendingDelete(
+        val files: List<W630File>,
+        val scope: String,
+        val single: Boolean,
+    )
+
+    private var pendingDelete by mutableStateOf<PendingDelete?>(null)
+    private var deleteBusy by mutableStateOf(false)
+    /** Files Android stopped at (a row the app did not write), retried once the user confirms. */
+    private var awaitingConfirmation by mutableStateOf<List<W630File>>(emptyList())
+
+    /**
+     * Android's own one-tap permission for deleting a file the app did not write: Android 11+ deletes
+     * the rows itself when the user agrees, Android 10 only opens the door for our retry.
+     */
+    private val deleteConfirmation = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result -> onDeleteConfirmed(result.resultCode == Activity.RESULT_OK) }
 
     /** In-app viewers: a memo/subtitle/script reader, an image viewer and a video player. */
     private data class TextSheet(
@@ -524,6 +550,113 @@ class GeminiDirectDestination : NavScreen() {
         runCatching { videoViewRef?.stopPlayback() }
         videoViewRef = null
         videoSheet = null
+    }
+
+    /** 🗑 on one file in the list: ask first, then delete just that file. */
+    private fun requestDeleteFile(file: W630File) {
+        if (deleteBusy) return
+        pendingDelete = PendingDelete(listOf(file), file.name, single = true)
+    }
+
+    /** 🗑 목록 비우기: the files the list shows right now — the chosen 메모 filter, or the whole folder. */
+    private fun requestClearList(files: List<W630File>, scope: String) {
+        if (deleteBusy || files.isEmpty()) return
+        pendingDelete = PendingDelete(files.toList(), scope, single = false)
+    }
+
+    private fun cancelDelete() {
+        if (!deleteBusy) pendingDelete = null
+    }
+
+    private fun performDelete(plan: PendingDelete) {
+        if (deleteBusy) return
+        deleteBusy = true
+        val store = W630DocumentStore(applicationContext)
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) { store.deleteFiles(plan.files) }
+            deleteBusy = false
+            pendingDelete = null
+            refreshAfterDelete(plan.files)
+            // When Android wants its own confirmation first, the count is announced after that answer.
+            if (outcome.deleted > 0 || outcome.confirmation == null) {
+                announceDelete(plan.files, outcome.deleted, outcome.failed)
+            }
+            val request = outcome.confirmation
+            if (request != null) {
+                awaitingConfirmation = plan.files.filter { it.contentUri != null }
+                val launched = runCatching {
+                    deleteConfirmation.launch(IntentSenderRequest.Builder(request).build())
+                }.isSuccess
+                if (!launched) {
+                    awaitingConfirmation = emptyList()
+                    Toast.makeText(this@GeminiDirectDestination, "삭제 확인 창을 열 수 없습니다", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** The user answered Android's own delete request: the list and the tile counts are what is stale. */
+    private fun onDeleteConfirmed(confirmed: Boolean) {
+        val files = awaitingConfirmation
+        awaitingConfirmation = emptyList()
+        if (!confirmed) {
+            Toast.makeText(this, "삭제를 취소했습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Android 10's permission only opens the door; the delete itself is still ours to repeat.
+        val retry = Build.VERSION.SDK_INT < Build.VERSION_CODES.R && files.isNotEmpty()
+        lifecycleScope.launch {
+            val again = if (retry) {
+                withContext(Dispatchers.IO) {
+                    W630DocumentStore(applicationContext).deleteFiles(files)
+                }
+            } else {
+                W630DeleteResult(deleted = files.size)
+            }
+            refreshAfterDelete(files)
+            announceDelete(files, again.deleted, again.failed)
+        }
+    }
+
+    private fun refreshAfterDelete(files: List<W630File>) {
+        closeDeletedSheets(files)
+        refreshFolders()
+        reloadViewerFiles()
+    }
+
+    private fun announceDelete(files: List<W630File>, deleted: Int, failed: Int) {
+        val text = when {
+            files.size == 1 && deleted == 1 -> "\"${files.first().name}\" 파일을 삭제했습니다"
+            deleted > 0 && failed > 0 -> "${deleted}개 파일을 삭제했습니다 · ${failed}개는 남았습니다"
+            deleted > 0 -> "${deleted}개 파일을 삭제했습니다"
+            else -> "파일을 삭제하지 못했습니다"
+        }
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    /** A viewer left open on a file that has just been deleted is closed instead of showing a ghost. */
+    private fun closeDeletedSheets(files: List<W630File>) {
+        if (files.isEmpty()) return
+        val paths = files.map { it.pathLabel }.toSet()
+        fun gone(file: W630File?): Boolean = file != null && file.pathLabel in paths
+        if (gone(textSheet?.file)) textSheet = null
+        if (gone(imageSheet?.file)) imageSheet = null
+        if (gone(videoSheet)) closeVideo()
+        if (gone(audioSheet)) audioSheet = null
+    }
+
+    /** Re-reads the open folder so a deleted file leaves the list without reopening the dialog. */
+    private fun reloadViewerFiles() {
+        val folder = viewerFolder ?: return
+        lifecycleScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                runCatching { W630DocumentStore(applicationContext).files(folder) }.getOrDefault(emptyList())
+            }
+            if (viewerFolder == folder) {
+                viewerFiles = files
+                viewerLoading = false
+            }
+        }
     }
 
     /** 🎬 숏츠 만들기: scenes → Gemini title/subtitles → MP4 with the captions burned in. */
@@ -1007,12 +1140,64 @@ class GeminiDirectDestination : NavScreen() {
                 onClose = { viewerFolder = null },
                 onOpenFile = { openFile(folder, it) },
                 onShareFile = { shareFile(it) },
+                onDeleteFile = { requestDeleteFile(it) },
+                onClearList = { files, scope -> requestClearList(files, scope) },
+                busy = deleteBusy,
                 onOpenSystemFolder = {
                     if (W630StorageActions.openFolder(this, folder)) {
                         Toast.makeText(this, "파일 앱에서 열었습니다", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, "이 휴대전화의 파일 앱이 폴더 열기를 지원하지 않습니다", Toast.LENGTH_LONG).show()
                     }
+                },
+            )
+        }
+
+        // Deletion always asks once, and says exactly what will go: one named file, or the shown list.
+        pendingDelete?.let { plan ->
+            AlertDialog(
+                onDismissRequest = { cancelDelete() },
+                title = { Text(if (plan.single) "이 파일을 삭제할까요?" else "목록을 비울까요?") },
+                text = {
+                    Column {
+                        if (plan.single) {
+                            Text(
+                                plan.files.first().name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                plan.files.first().pathLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "되돌릴 수 없습니다.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                "현재 목록(${plan.scope})의 파일 ${plan.files.size}개를 모두 삭제할까요? (되돌릴 수 없습니다)",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { performDelete(plan) }, enabled = !deleteBusy) {
+                        Text(
+                            if (deleteBusy) "삭제 중…" else "삭제",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { cancelDelete() }, enabled = !deleteBusy) { Text("취소") }
                 },
             )
         }
@@ -1291,7 +1476,7 @@ class GeminiDirectDestination : NavScreen() {
         }
     }
 
-    /** The in-app fallback: what the folder holds, tap to open, share per file. */
+    /** The in-app fallback: what the folder holds, tap to open, share or 🗑 per file, or 비우기 the list. */
     @Composable
     private fun FolderViewerDialog(
         folder: W630Folder,
@@ -1303,6 +1488,9 @@ class GeminiDirectDestination : NavScreen() {
         onOpenSystemFolder: () -> Unit,
         filter: W630MemoFilter = W630MemoFilter.ALL,
         onFilterChange: (W630MemoFilter) -> Unit = {},
+        onDeleteFile: (W630File) -> Unit = {},
+        onClearList: (List<W630File>, String) -> Unit = { _, _ -> },
+        busy: Boolean = false,
     ) {
         // 📝 메모만 종류가 섮여 있다: 음성 북마크·분실물·풀이노트를 한 번에 골라 본다.
         val showFilters = folder == W630Folder.MEMOS
@@ -1364,9 +1552,49 @@ class GeminiDirectDestination : NavScreen() {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    TextButton(onClick = { onShareFile(file) }) { Text("공유") }
+                                    TextButton(
+                                        onClick = { onDeleteFile(file) },
+                                        enabled = !busy,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        modifier = Modifier.defaultMinSize(minWidth = 34.dp, minHeight = 32.dp),
+                                    ) { Text("🗑️", style = MaterialTheme.typography.labelLarge) }
+                                    TextButton(
+                                        onClick = { onShareFile(file) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        modifier = Modifier.defaultMinSize(minWidth = 34.dp, minHeight = 32.dp),
+                                    ) { Text("공유", style = MaterialTheme.typography.labelMedium) }
                                 }
                             }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    // 목록 비우기 empties exactly what is on screen: the chosen 메모 filter, or the folder.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (loading) "" else "${shown.size}개",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val canClear = shown.isNotEmpty() && !loading && !busy
+                        TextButton(
+                            onClick = { onClearList(shown, if (showFilters) filter.label else "전체") },
+                            enabled = canClear,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 34.dp, minHeight = 32.dp),
+                        ) {
+                            Text(
+                                "🗑️ 목록 비우기",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (canClear) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
                         }
                     }
                 }

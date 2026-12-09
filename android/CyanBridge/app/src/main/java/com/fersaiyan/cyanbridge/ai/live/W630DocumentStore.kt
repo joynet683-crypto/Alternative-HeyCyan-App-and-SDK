@@ -1,8 +1,10 @@
 package com.fersaiyan.cyanbridge.ai.live
 
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -55,6 +57,18 @@ data class W630File(
     val mimeType: String,
     val contentUri: Uri?,
     val filePath: String?,
+)
+
+/**
+ * What one 🗑 delete actually did: how many files are gone now, how many Android would not remove, and
+ * — when the phone wants the owner's one-time permission for a file the app did not write — the
+ * confirmation the screen launches next.
+ */
+data class W630DeleteResult(
+    val deleted: Int = 0,
+    val failed: Int = 0,
+    /** Launch this for the user's one confirmation; MediaStore then deletes those rows itself. */
+    val confirmation: IntentSender? = null,
 )
 
 /**
@@ -356,6 +370,111 @@ class W630DocumentStore(context: Context) {
     }
 
     fun count(folder: W630Folder): Int = files(folder).size
+
+    /**
+     * Deletes one stored file (🗑 in the in-app folder list); true once it is really gone.
+     *
+     * A MediaStore row is removed through the resolver — the app wrote these files, so on Android 10
+     * to 15 it may delete them without any storage permission. A file in the app's fallback folder is
+     * deleted from disk. A file another app put inside the folder (a memo Obsidian saved there) can
+     * only be removed with the owner's confirmation, which [deleteFiles] hands back instead.
+     */
+    fun deleteFile(file: W630File): Boolean = deleteFiles(listOf(file)).deleted == 1
+
+    /**
+     * Deletes every file in [files] this app may remove, and reports what happened.
+     *
+     * Files Android refuses (not app-owned rows) come back as `failed` together with one
+     * [W630DeleteResult.confirmation]: on Android 11+ that is `MediaStore.createDeleteRequest`, which
+     * deletes the rows itself once the user taps 허용, and on Android 10 it is the
+     * `RecoverableSecurityException` action, after which the caller retries the same delete.
+     */
+    fun deleteFiles(files: Collection<W630File>): W630DeleteResult {
+        var deleted = 0
+        val blocked = mutableListOf<W630File>()
+        val recoveries = mutableListOf<IntentSender>()
+        files.forEach { file ->
+            when (deleteOne(file, recoveries)) {
+                DeleteOutcome.DELETED -> deleted++
+                DeleteOutcome.RETRY_LATER -> blocked += file
+            }
+        }
+        if (blocked.isEmpty()) return W630DeleteResult(deleted = deleted)
+        val confirmation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val uris = blocked.mapNotNull { it.contentUri }
+            if (uris.isEmpty()) {
+                null
+            } else {
+                runCatching {
+                    MediaStore.createDeleteRequest(appContext.contentResolver, uris).intentSender
+                }.onFailure { error ->
+                    Log.w(TAG, "Delete request failed: ${error.javaClass.simpleName}")
+                }.getOrNull()
+            }
+        } else {
+            recoveries.firstOrNull()
+        }
+        return W630DeleteResult(
+            deleted = deleted,
+            failed = blocked.size,
+            confirmation = confirmation,
+        )
+    }
+
+    /** How a single delete ended: gone now, or waiting for the user's confirmation / a refusal. */
+    private enum class DeleteOutcome { DELETED, RETRY_LATER }
+
+    private fun deleteOne(file: W630File, recoveries: MutableList<IntentSender>): DeleteOutcome {
+        val uri = file.contentUri
+        if (uri != null) {
+            val removed = runCatching { appContext.contentResolver.delete(uri, null, null) > 0 }
+                .onSuccess { gone -> if (!gone) Log.w(TAG, "MediaStore delete removed no row: $uri") }
+                .onFailure { error ->
+                    // Android 10 hands back a one-tap permission for a row the app does not own;
+                    // Android 11+ answers the same case with createDeleteRequest() in [deleteFiles].
+                    (error as? RecoverableSecurityException)?.userAction?.actionIntent?.intentSender
+                        ?.let { recoveries += it }
+                    Log.i(TAG, "MediaStore delete needs confirmation: $uri (${error.javaClass.simpleName})")
+                }
+                .getOrDefault(false)
+            if (removed) pruneEmptyParent(file.pathLabel)
+            return if (removed) DeleteOutcome.DELETED else DeleteOutcome.RETRY_LATER
+        }
+        val path = file.filePath ?: return DeleteOutcome.RETRY_LATER
+        val stored = File(path)
+        val removed = runCatching { !stored.exists() || stored.delete() }
+            .onFailure { error -> Log.w(TAG, "File delete refused: $path (${error.javaClass.simpleName})") }
+            .getOrDefault(false)
+        if (removed) pruneEmptyParent(path)
+        return if (removed) DeleteOutcome.DELETED else DeleteOutcome.RETRY_LATER
+    }
+
+    /**
+     * Tidies up the folder a deleted file leaves behind: `W630_Memos/StudyNotes/수학` disappears with
+     * its last note, while `W630_Memos` itself always stays. Best effort — an empty folder Android
+     * will not let the app remove simply stays empty, which costs nothing.
+     */
+    @Suppress("DEPRECATION")
+    private fun pruneEmptyParent(pathLabel: String) {
+        val parentPath = pathLabel.replace('\\', '/').trimEnd('/').substringBeforeLast('/', "")
+        if (parentPath.isEmpty()) return
+        val parent = if (parentPath.startsWith("/")) {
+            File(parentPath)
+        } else {
+            File(Environment.getExternalStorageDirectory(), parentPath)
+        }
+        val roots = W630Folder.entries.flatMap { folder ->
+            folder.pathLabels.map { label -> File(Environment.getExternalStorageDirectory(), label) } +
+                appFolder(folder.folder)
+        }
+        val root = roots.firstOrNull { parent.path.startsWith(it.path + "/") } ?: return
+        var dir = parent
+        while (dir.path.length > root.path.length && dir.isDirectory) {
+            if (dir.list()?.isNotEmpty() == true) return
+            if (!dir.delete()) return
+            dir = dir.parentFile ?: return
+        }
+    }
 
     private fun queryMediaStore(folder: W630Folder): List<W630File> {
         val rows = mutableListOf<W630File>()
