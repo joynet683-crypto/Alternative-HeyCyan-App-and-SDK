@@ -91,6 +91,17 @@ class AssistantSecretaryTest {
         assertEquals(AssistantMode.ART_DOCENT, AssistantMode.fromId("DOCENT_MODE"))
         assertEquals("🎨 그림 도슨트", AssistantMode.ART_DOCENT.label)
         assertEquals("🎨 도슨트", AssistantMode.ART_DOCENT.shortLabel)
+        // 🎓 고등학생 1:1 과외 (P15): the id, the label and the spoken names all land on it.
+        assertEquals(AssistantMode.TUTOR_COACH, AssistantMode.fromId("TUTOR_COACH"))
+        assertEquals(AssistantMode.TUTOR_COACH, AssistantMode.fromId("tutor_coach"))
+        assertEquals(AssistantMode.TUTOR_COACH, AssistantMode.fromId("🎓 고등학생 1:1 과외"))
+        assertEquals(AssistantMode.TUTOR_COACH, AssistantMode.fromId("과외"))
+        assertEquals(AssistantMode.TUTOR_COACH, AssistantMode.fromId("과외 모드"))
+        assertEquals(AssistantMode.TUTOR_COACH, AssistantMode.fromId("고등학생 과외"))
+        assertEquals("🎓 고등학생 1:1 과외", AssistantMode.TUTOR_COACH.label)
+        assertEquals("🎓 과외", AssistantMode.TUTOR_COACH.shortLabel)
+        // The older spoken name for the problem-solving mode still lands where it used to.
+        assertEquals(AssistantMode.STUDY_TUTOR, AssistantMode.fromId("TUTOR"))
     }
 
     @Test
@@ -191,6 +202,71 @@ class AssistantSecretaryTest {
     }
 
     @Test
+    fun `the tutor mode explains a marked word or sentence and leads math with hints`() {
+        val prompt = AssistantPrompt.build(AssistantMode.TUTOR_COACH)
+
+        assertTrue(prompt.startsWith("당신은 스마트 글래스 카메라와 연동된 '고등학생 1:1 과외 선생님'입니다."))
+        assertTrue(prompt.contains("고등학생"))
+        // The two client signals the mode answers to.
+        assertTrue(prompt.contains("[TUTOR_MARK_CHECK]"))
+        assertTrue(prompt.contains("[PEN_DOUBLE_TAP]"))
+        // 영어 단어: 문맥 속 핵심 뜻 + 발음 + 품사 + 유의어/반의어/파생어 1개, 10초 내외.
+        assertTrue(prompt.contains("핵심 뜻 1~2개"))
+        assertTrue(prompt.contains("발음"))
+        assertTrue(prompt.contains("파생어"))
+        assertTrue(prompt.contains("10초 내외"))
+        // 영어 문장: 끊어 읽기 + 핵심 구문 + 전체 해석, 20초 내외.
+        assertTrue(prompt.contains("직독직해"))
+        assertTrue(prompt.contains("분사구문"))
+        assertTrue(prompt.contains("전체 해석"))
+        assertTrue(prompt.contains("20초 내외"))
+        // 수학: 정답을 바로 말하지 않는 3단계 힌트, 틀린 줄 짚기, 이해도 확인 한 줄.
+        assertTrue(prompt.contains("3단계 소크라테스 힌트"))
+        assertTrue(prompt.contains("바로 정답을 말하지"))
+        assertTrue(prompt.contains("왜 이 식을 썼는지 한 줄로 말해볼래?"))
+        // 중복 방지와 저장 도구.
+        assertTrue(prompt.contains("이미 설명한 같은 단어·문장은 반복하지 않습니다"))
+        assertTrue(prompt.contains("save_tutor_note"))
+        assertTrue(prompt.contains("과외 노트에 저장했어."))
+        // The standard footer keeps mode switching and the voice bookmark working in this mode too.
+        assertTrue(prompt.contains("TUTOR_COACH=🎓 고등학생 1:1 과외"))
+        assertTrue(prompt.contains("save_voice_bookmark"))
+        assertTrue(prompt.endsWith(AssistantMode.TUTOR_COACH.currentModeLine))
+    }
+
+    @Test
+    fun `the tutor note tool is declared with its subject and kind enums`() {
+        val declarations = GeminiLiveTools.declarations(listOf(GeminiLiveTools.SAVE_TUTOR_NOTE))
+        assertTrue(declarations != null)
+        val functions = declarations!!.getJSONObject(0).getJSONArray("functionDeclarations")
+        assertEquals(1, functions.length())
+        val function = functions.getJSONObject(0)
+        assertEquals("save_tutor_note", function.getString("name"))
+        val parameters = function.getJSONObject("parameters")
+        val required = parameters.getJSONArray("required")
+        val requiredNames = (0 until required.length()).map { required.getString(it) }
+        assertEquals(listOf("subject", "kind", "term", "content"), requiredNames)
+        val properties = parameters.getJSONObject("properties")
+        val subjects = properties.getJSONObject("subject").getJSONArray("enum")
+        assertEquals("영어", subjects.getString(0))
+        assertEquals("수학", subjects.getString(1))
+        val kinds = properties.getJSONObject("kind").getJSONArray("enum")
+        assertEquals(listOf("단어", "구문", "오답코칭"), (0 until kinds.length()).map { kinds.getString(it) })
+        assertTrue(GeminiLiveTools.ASSISTANT_TOOLS.contains(GeminiLiveTools.SAVE_TUTOR_NOTE))
+    }
+
+    @Test
+    fun `the set_assistant_mode tool offers the tutor mode`() {
+        val declarations = GeminiLiveTools.declarations(listOf(GeminiLiveTools.SET_ASSISTANT_MODE))
+        assertTrue(declarations != null)
+        val function = declarations!!.getJSONObject(0).getJSONArray("functionDeclarations").getJSONObject(0)
+        val mode = function.getJSONObject("parameters").getJSONObject("properties").getJSONObject("mode")
+        val ids = (0 until mode.getJSONArray("enum").length()).map { mode.getJSONArray("enum").getString(it) }
+        assertTrue(ids.contains("TUTOR_COACH"))
+        assertTrue(mode.getString("description").contains("TUTOR_COACH (🎓 고등학생 1:1 과외)"))
+    }
+
+    @Test
     fun `pinned modes move to the front and stay inside the pin limit`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val defaultPinned = AssistantSecretary.pinnedModes(context)
@@ -244,6 +320,12 @@ class AssistantSecretaryTest {
         assertEquals(2_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.STUDY_TUTOR, userSpeaking = false))
         // 🎨 그림 도슨트: a gallery walk refreshes every three seconds.
         assertEquals(3_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.ART_DOCENT, userSpeaking = false))
+        // 🎓 과외: the pen stops for a moment after a mark, so a fresh frame every 1.5 s.
+        assertEquals(1_500L, GeminiLiveFrameGate.intervalMs(AssistantMode.TUTOR_COACH, userSpeaking = false))
+        assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.TUTOR_COACH, userSpeaking = true))
+        // The half second is said out loud, not rounded down to "1초".
+        assertEquals("평소 1.5초 · 말할 때 1초", GeminiLiveFrameGate.describe(AssistantMode.TUTOR_COACH))
+        assertEquals("평소 4초 · 말할 때 1초", GeminiLiveFrameGate.describe(AssistantMode.DEFAULT))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.ART_DOCENT, userSpeaking = true))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.STUDY_TUTOR, userSpeaking = true))
         assertEquals(1_000L, GeminiLiveFrameGate.intervalMs(AssistantMode.DEFAULT, userSpeaking = true))

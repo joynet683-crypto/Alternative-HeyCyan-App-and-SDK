@@ -78,6 +78,9 @@ class GeminiLiveVisionController(
     private val gazeFrameBusy = AtomicBoolean(false)
     @Volatile private var lastGazeFeedMs = 0L
 
+    /** 🎓 과외 (P15): one pen mark is explained at most once every [TutorMarkText.MARK_COOLDOWN_MS]. */
+    private var lastTutorMarkMs = 0L
+
     /**
      * Phone camera as the vision source (no glasses connected): the Live screen's camera hands over
      * ready JPEGs, and the same gate decides when one goes to Gemini.
@@ -366,7 +369,8 @@ class GeminiLiveVisionController(
         val mode = AssistantSecretary.mode(appContext)
         return mode == AssistantMode.SILENT_COMPANION ||
             mode == AssistantMode.STUDY_TUTOR ||
-            mode == AssistantMode.ART_DOCENT
+            mode == AssistantMode.ART_DOCENT ||
+            mode == AssistantMode.TUTOR_COACH
     }
 
     /** A phone-camera JPEG for the stillness detector, at most every [GAZE_FEED_INTERVAL_MS]. */
@@ -407,9 +411,10 @@ class GeminiLiveVisionController(
 
     /**
      * Main thread: one detector step. When the wearer has held the view for the mode's hold (3 s in
-     * 🌿 말없는 동행자 and 🎨 그림 도슨트, 2.5 s in 📚 문제 풀이) the mode sends exactly one request
-     * turn — unless the user is talking, Gemini is mid-answer, or the interpreter is on, in which case
-     * the detector re-arms and tries again on the next stop.
+     * 🌿 말없는 동행자 and 🎨 그림 도슨트, 2.5 s in 📚 문제 풀이, 1.5 s in 🎓 과외) the mode sends exactly
+     * one request turn — unless the user is talking, Gemini is mid-answer, or the interpreter is on, in
+     * which case the detector re-arms and tries again on the next stop. 🎓 과외 additionally keeps a
+     * 6 s cooldown, so a single underline is not explained twice.
      */
     private fun onGazeFixFrame(luma: ByteArray?) {
         if (!active) return
@@ -419,22 +424,31 @@ class GeminiLiveVisionController(
         }
         val mode = AssistantSecretary.mode(appContext)
         gazeFixDetector.holdMs = GazeFixDetector.holdMsFor(mode)
-        val event = gazeFixDetector.onFrame(luma, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val event = gazeFixDetector.onFrame(luma, now)
         if (event != GazeFixDetector.Event.GAZE_FIXED) return
         if (userSpeaking || client.isModelSpeaking() || InterpreterMode.isActive() || !client.contextFrameAllowed()) {
+            gazeFixDetector.rearm()
+            return
+        }
+        // 🎓 과외: the same mark must not be explained twice, so a second signal waits out the cooldown.
+        if (mode == AssistantMode.TUTOR_COACH && now - lastTutorMarkMs < TutorMarkText.MARK_COOLDOWN_MS) {
             gazeFixDetector.rearm()
             return
         }
         val request = when (mode) {
             AssistantMode.STUDY_TUTOR -> GazeFixText.REQUEST_STUDY
             AssistantMode.ART_DOCENT -> GazeFixText.REQUEST_DOCENT
+            AssistantMode.TUTOR_COACH -> TutorMarkText.REQUEST_MARK
             else -> GazeFixText.REQUEST
         }
         val status = when (mode) {
             AssistantMode.STUDY_TUTOR -> GazeFixText.STATUS_STUDY
             AssistantMode.ART_DOCENT -> GazeFixText.STATUS_DOCENT
+            AssistantMode.TUTOR_COACH -> TutorMarkText.STATUS_MARK
             else -> GazeFixText.STATUS
         }
+        if (mode == AssistantMode.TUTOR_COACH) lastTutorMarkMs = now
         // 📚 문제 풀이 / 🎨 그림 도슨트: the newest full-resolution frame goes first, so the model reads
         // or sees the page/work it was asked about rather than something it saw a minute ago.
         if (mode != AssistantMode.SILENT_COMPANION) sendGazeFrameNow()

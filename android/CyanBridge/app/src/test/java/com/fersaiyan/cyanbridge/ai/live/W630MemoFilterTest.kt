@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * 📝 메모 종류 필터 (#2098): the memo viewer's chips recognise each kind of note by where the app
- * wrote it — 음성 북마크 file names, the ItemLocations and StudyNotes sub-folders, plain memos.
+ * wrote it — 음성 북마크 file names, the ItemLocations, StudyNotes and TutorNotes sub-folders, plain memos.
  */
 class W630MemoFilterTest {
 
@@ -43,13 +43,24 @@ class W630MemoFilterTest {
         "study_20261208_140312.jpg",
         "Documents/W630_Memos/StudyNotes/영어/study_20261208_140312.jpg",
     )
+    private val tutorEnglish = file(
+        "2026-12-09.md",
+        "Documents/W630_Memos/TutorNotes/영어/2026-12-09.md",
+    )
+    private val tutorMathPhoto = file(
+        "tutor_20261209_193012.jpg",
+        "Documents/W630_Memos/TutorNotes/수학/tutor_20261209_193012.jpg",
+    )
 
-    private val all = listOf(memo, choseo, bookmarkMd, bookmarkWav, itemIndex, itemPhoto, studyMath, studyEnglishPhoto)
+    private val all = listOf(
+        memo, choseo, bookmarkMd, bookmarkWav, itemIndex, itemPhoto, studyMath, studyEnglishPhoto,
+        tutorEnglish, tutorMathPhoto,
+    )
 
     @Test
-    fun `the chips are the five the brief asks for`() {
+    fun `the chips are the six the brief asks for`() {
         assertEquals(
-            listOf("전체", "일반 메모", "🎙️ 북마크", "🔍 분실물", "📚 풀이노트"),
+            listOf("전체", "일반 메모", "🎙️ 북마크", "🔍 분실물", "📚 풀이노트", "🎓 과외노트"),
             W630MemoFilter.CHIPS.map { it.label },
         )
     }
@@ -64,6 +75,10 @@ class W630MemoFilterTest {
         assertEquals(W630MemoFilter.ITEM_LOCATION, W630MemoFilter.kindOf(itemPhoto))
         assertEquals(W630MemoFilter.STUDY, W630MemoFilter.kindOf(studyMath))
         assertEquals(W630MemoFilter.STUDY, W630MemoFilter.kindOf(studyEnglishPhoto))
+        // 🎓 과외 (P15): the TutorNotes sub-folder is its own kind, so the 과외노트 chip finds it.
+        assertEquals(W630MemoFilter.TUTOR, W630MemoFilter.kindOf(tutorEnglish))
+        assertEquals(W630MemoFilter.TUTOR, W630MemoFilter.kindOf(tutorMathPhoto))
+        assertTrue(W630MemoFilter.TUTOR.matches(tutorEnglish))
     }
 
     @Test
@@ -74,6 +89,7 @@ class W630MemoFilterTest {
         assertEquals(listOf(bookmarkMd, bookmarkWav), W630MemoFilter.apply(all, W630MemoFilter.BOOKMARK))
         assertEquals(listOf(itemIndex, itemPhoto), W630MemoFilter.apply(all, W630MemoFilter.ITEM_LOCATION))
         assertEquals(listOf(studyMath, studyEnglishPhoto), W630MemoFilter.apply(all, W630MemoFilter.STUDY))
+        assertEquals(listOf(tutorEnglish, tutorMathPhoto), W630MemoFilter.apply(all, W630MemoFilter.TUTOR))
     }
 
     @Test

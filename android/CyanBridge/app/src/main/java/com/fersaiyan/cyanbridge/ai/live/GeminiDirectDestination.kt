@@ -304,6 +304,8 @@ class GeminiDirectDestination : NavScreen() {
             "풀이는 Documents/W630_Memos/StudyNotes/<과목>/<날짜>.md 에 저장됩니다."
         AssistantMode.ART_DOCENT ->
             "\"도슨트 기록\"이라고 하면 art_docent 메모로 남깁니다."
+        AssistantMode.TUTOR_COACH ->
+            "과외 노트는 Documents/W630_Memos/TutorNotes/<과목>/<날짜>.md 에 쌓입니다."
         else -> null
     }
 

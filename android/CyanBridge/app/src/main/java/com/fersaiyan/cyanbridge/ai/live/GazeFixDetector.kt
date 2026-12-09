@@ -135,7 +135,9 @@ class GazeFixDetector(
 
     /**
      * How long the view must be held before the event fires: [HOLD_MS] (3 s) for 🌿 말없는 동행자 and
-     * 🎨 그림 도슨트, [STUDY_HOLD_MS] (2.5 s) for 📚 문제 풀이. Changing it mid-session restarts the hold.
+     * 🎨 그림 도슨트, [STUDY_HOLD_MS] (2.5 s) for 📚 문제 풀이, [TUTOR_HOLD_MS] (1.5 s) for 🎓 과외 — the
+     * pen stops for a moment after underlining or circling a word. Changing it mid-session restarts
+     * the hold.
      */
     var holdMs: Long = holdMs
         set(value) {
@@ -253,10 +255,18 @@ class GazeFixDetector(
         /** 🎨 그림 도슨트: a work has to be framed calmly, so the narrator's 3 s hold applies. */
         const val DOCENT_HOLD_MS = 3_000L
 
+        /**
+         * 🎓 과외 (P15): the pen stops right after underlining, circling or two taps, so a short 1.5 s
+         * hold is enough. The vision controller adds a 6 s cooldown on top, so one mark is not read
+         * twice.
+         */
+        const val TUTOR_HOLD_MS = 1_500L
+
         /** The hold the selected mode needs before its signal goes out. */
         fun holdMsFor(mode: AssistantMode): Long = when (mode) {
             AssistantMode.STUDY_TUTOR -> STUDY_HOLD_MS
             AssistantMode.ART_DOCENT -> DOCENT_HOLD_MS
+            AssistantMode.TUTOR_COACH -> TUTOR_HOLD_MS
             else -> HOLD_MS
         }
 

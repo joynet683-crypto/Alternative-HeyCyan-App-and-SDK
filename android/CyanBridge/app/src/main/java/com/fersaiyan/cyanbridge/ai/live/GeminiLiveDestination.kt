@@ -143,6 +143,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var whisperButton: MaterialButton
     private lateinit var studyButton: MaterialButton
     private lateinit var docentButton: MaterialButton
+    private lateinit var tutorButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
@@ -267,15 +268,17 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         findViewById<MaterialButton>(R.id.gemini_live_nav).setOnClickListener { askDestinationAndNavigate() }
         // 🍳 오늘의 레시피: 대화 중이면 바로 묻고, 아니면 Live를 시작하면서 첫 질문으로 보낸다.
         findViewById<MaterialButton>(R.id.gemini_live_recipe).setOnClickListener { askTodayRecipe() }
-        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이·도슨트)와 🎧 용어/팩트·📚 문제 풀이·🎨 도슨트 빠른 질문.
+        // 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이·도슨트·과외)와 🎧 용어/팩트·📚 문제 풀이·🎨 도슨트·🎓 과외 빠른 질문.
         modeButton = findViewById(R.id.gemini_live_mode)
         whisperButton = findViewById(R.id.gemini_live_whisper)
         studyButton = findViewById(R.id.gemini_live_study)
         docentButton = findViewById(R.id.gemini_live_docent)
+        tutorButton = findViewById(R.id.gemini_live_tutor)
         modeButton.setOnClickListener { chooseAssistantMode() }
         whisperButton.setOnClickListener { askWhisperTerm() }
         studyButton.setOnClickListener { askStudySolution() }
         docentButton.setOnClickListener { askDocentNarration() }
+        tutorButton.setOnClickListener { askTutorMark() }
         updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
@@ -386,7 +389,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             .show()
     }
 
-    /** Shows the mode on the button, and reveals 🎧 in the whisper mode, 📚 in the study mode, 🎨 in the docent mode. */
+    /** Shows the mode on the button, and reveals 🎧 in the whisper mode, 📚 in the study mode, 🎨 in the docent mode, 🎓 in the tutor mode. */
     private fun updateModeButtons() {
         if (!::modeButton.isInitialized) return
         val mode = AssistantSecretary.mode(this)
@@ -397,6 +400,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
         if (::docentButton.isInitialized) {
             docentButton.visibility = if (mode == AssistantMode.ART_DOCENT) View.VISIBLE else View.GONE
+        }
+        if (::tutorButton.isInitialized) {
+            tutorButton.visibility = if (mode == AssistantMode.TUTOR_COACH) View.VISIBLE else View.GONE
         }
     }
 
@@ -445,6 +451,32 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
         running.pendingPrompt = prompt
         statusView.text = "🎨 Live를 시작하고 작품을 해설합니다"
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /**
+     * 🎓 과외: one tap sends the same `[TUTOR_MARK_CHECK]` request the 1.5 s pen-mark check sends, so a
+     * marked word can be explained on demand (or when the hold is hard to keep).
+     */
+    private fun askTutorMark() {
+        val prompt = TutorMarkText.REQUEST_MARK
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            GazeFixStatus.triggered(status = TutorMarkText.STATUS_MARK)
+            statusView.text = TutorMarkText.STATUS_MARK
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = "🎓 Live를 시작하고 표시한 부분을 설명합니다"
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             viewModel.onMicrophoneResult(granted = true)
         } else {

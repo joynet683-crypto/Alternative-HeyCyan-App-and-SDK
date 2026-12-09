@@ -105,6 +105,9 @@ SIZE="$(du -h "$APK" | cut -f1)"
 SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
 echo "APK: $APK ($SIZE)"
 echo "SHA256: $SHA"
+# versionCode 는 app/build.gradle 이 유일한 출처이고, 요약표에 손으로 적으면 빌드마다 낡습니다.
+# 만들어진 APK 의 badging 에서 직접 읽어 표기합니다(aapt2 는 아래 5-1)에서 찾습니다).
+VCODE=""
 
 # == 5-1) 최종 APK의 병합 매니페스트 점검 ==============================================
 # W630 개인 빌드는 Play Protect / 삼성 Auto Blocker가 피싱으로 판단하는 권한 조합을 쓰지 않습니다.
@@ -115,6 +118,7 @@ for cand in "$ANDROID_HOME"/build-tools/*/aapt2; do
   if [ -x "$cand" ]; then AAPT2="$cand"; fi
 done
 if [ -n "$AAPT2" ]; then
+  VCODE="$("$AAPT2" dump badging "$APK" 2>/dev/null | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
   echo ""
   echo "== 5-1) 병합된 권한/패키지 정보 ($AAPT2) =="
   PERMS="$(mktemp)"
@@ -224,7 +228,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| 패키지 ID | \`com.joynet.w630gemini\` |"
     echo "| 민감 권한 점검 | 제거 대상 0건(없으면 빌드 실패) |"
     echo "| 서명 인증서 | 고정 디버그 키 \`$W630_DEBUG_CERT_SHA256\` |"
-    echo "| versionCode | 46 |"
+    echo "| versionCode | ${VCODE:-확인 불가} |"
     echo "| SHA256 | \`$SHA\` |"
     echo ""
     echo "워크플로 실행 페이지 하단 **Artifacts → cyanbridge-w630-debug-apk** 에서 내려받아"

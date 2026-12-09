@@ -51,7 +51,7 @@ class W630HelpDestination : NavScreen() {
                     ) { Text("Live 시작") }
                 }
 
-                PluginSettingsSectionTitle("1. AI 비서관 모드 8가지")
+                PluginSettingsSectionTitle("1. AI 비서관 모드 9가지")
                 PluginSettingsCard {
                     HelpRow("기본", "묻는 말에만 2문장으로 답합니다. 프레임 자동 " + cadence(AssistantMode.DEFAULT))
                     Spacer(Modifier.height(8.dp))
@@ -68,6 +68,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("📚 풀이", "수학·영어 문제를 2.5초 이상 응시하면 풀이를 음성 요약하고 과목별 날짜 노트에 저장합니다. 프레임 자동 " + cadence(AssistantMode.STUDY_TUTOR))
                     Spacer(Modifier.height(8.dp))
                     HelpRow("🎨 도슨트", "그림·전시물을 3초 이상 바라보면 작품 해설을 20~30초 들려주고 \"도슨트 기록\"으로 남깁니다. 프레임 자동 " + cadence(AssistantMode.ART_DOCENT))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("🎓 과외", "고등학생 1:1 과외: 펜으로 밑줄·동그라미한 영어 단어·문장을 바로 해설하고, 수학은 3단계 힌트·오답 첨삭으로 이끕니다. 프레임 자동 " + cadence(AssistantMode.TUTOR_COACH))
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "모드는 설정 → Gemini 직접 연결의 칩이나 Live 화면의 '📖 모드' 버튼에서 바꿉니다. " +
@@ -158,11 +160,30 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("1-4. 📌 고정 모드 · 📝 메모 필터 · ⏱ 절전")
+                PluginSettingsSectionTitle("1-4. 🎓 고등학생 1:1 과외")
+                PluginSettingsCard {
+                    Text(
+                        "영어 단어나 문장에 펜으로 밑줄을 긋고 두 번 톡톡 치거나 동그라미를 치면, 앱이 그 표시를 알아보고 " +
+                            "단어·해석을 바로 설명합니다. 별도로 만든 고등학생용 과외 모드입니다.\n" +
+                            "· 신호 1: 펜을 떼고 시야가 1.5초쯤 멈추면 [TUTOR_MARK_CHECK] — 최신 화면에서 새로 그은 밑줄·동그라미를 찾아 설명합니다.\n" +
+                            "· 신호 2: 펜으로 두 번 톡톡 치면 [PEN_DOUBLE_TAP] — 마이크가 듣는 짧고 뾰족한 소리 두 번(0.15~0.6초 간격)을 앱이 직접 판단합니다.\n" +
+                            "· 영어 단어: 문맥 속 핵심 뜻 1~2개 + 발음 + 품사 + 유의어·반의어·파생어 1개를 10초 내외로.\n" +
+                            "· 영어 문장: 직독직해 끊어 읽기 + 핵심 문법·구문 1~2줄 + 자연스러운 전체 해석을 20초 내외로.\n" +
+                            "· 수학: 정답을 바로 말하지 않고 3단계 힌트(조건·개념 → 첫 식 방향 → 요청 시 전체 풀이)로 이끌고, 연습장에서 틀린 줄을 짚은 뒤 \"왜 이 식을 썼는지 한 줄로 말해볼래?\"처럼 짧게 확인합니다.\n" +
+                            "· 이미 설명한 같은 단어·문장은 다시 설명하지 않고, 한 번에 한 곳만 다룹니다(한 곳은 6초에 한 번).\n" +
+                            "· \"저장해 줘\"라고 하면 Documents/W630_Memos/TutorNotes/<영어|수학>/<날짜>.md 에 단어·구문·오답코칭으로 쌓이고, " +
+                            "그 순간의 페이지 사진(tutor_<날짜_시각>.jpg)이 함께 저장됩니다. 메모 타일의 🎓 과외노트 칩으로 모아 볼 수 있습니다.\n" +
+                            "· Live 화면의 '🎓 과외 · 펜 표시 해설' 버튼을 누르면 신호를 기다리지 않고 바로 지금 보이는 표시를 설명합니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("1-5. 📌 고정 모드 · 📝 메모 필터 · ⏱ 절전")
                 PluginSettingsCard {
                     HelpRow("📌 즐겨찾기 모드", "설정 → Gemini 직접 연결에서 최대 4개까지 고정하면, 설정 칩과 Live '📖 모드' 목록 맨 앞에 📌 로 나옵니다")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("📝 메모 칩", "메모 목록 위의 전체 · 일반 메모 · 🎙️ 북마크 · 🔍 분실물 · 📚 풀이노트 칩으로 종류별로 골라 봅니다")
+                    HelpRow("📝 메모 칩", "메모 목록 위의 전체 · 일반 메모 · 🎙️ 북마크 · 🔍 분실물 · 📚 풀이노트 · 🎓 과외노트 칩으로 종류별로 골라 봅니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("⏱ 01:23 · 🖼 12장", "Live 중 오른쪽 위에 이번 세션의 경과 시간과 보낸 사진 장수가 뜹니다")
                     Spacer(Modifier.height(6.dp))
@@ -184,6 +205,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("\"문제 풀이 모드\"", "📚 수학·영어 풀이 모드로 바꿉니다(2.5초 시선 고정으로 풀이)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"도슨트 모드\"", "🎨 그림 도슨트로 바꿉니다(3초 시선 고정으로 작품 해설)")
+                    Spacer(Modifier.height(6.dp))
+                    HelpRow("\"과외 모드\"", "🎓 고등학생 1:1 과외로 바꿉니다(펜 밑줄·톡톡으로 단어·문장 해설)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"내 열쇠 어디 뒀지?\"", "기록해 둔 가장 최근 자리를 경과 시간과 함께 알려 줍니다")
                     Spacer(Modifier.height(6.dp))
@@ -304,7 +327,7 @@ class W630HelpDestination : NavScreen() {
 
                 PluginSettingsSectionTitle("5. 저장 폴더 4개")
                 PluginSettingsCard {
-                    HelpRow("메모", "Documents/W630_Memos — .md 요약 + .jpg 시야 사진 (StudyNotes 과목별 날짜 노트 포함)")
+                    HelpRow("메모", "Documents/W630_Memos — .md 요약 + .jpg 시야 사진 (StudyNotes 과목별 날짜 노트 · TutorNotes 과외 노트 포함)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("사진", "Pictures/W630_Photos — Live 화면에서 저장한 사진")
                     Spacer(Modifier.height(6.dp))

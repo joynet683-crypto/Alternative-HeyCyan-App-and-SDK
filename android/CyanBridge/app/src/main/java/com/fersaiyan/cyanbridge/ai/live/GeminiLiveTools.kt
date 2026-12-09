@@ -40,6 +40,15 @@ internal object GeminiLiveTools {
     const val STUDY_KEY_TAKEAWAYS_ARG = "key_takeaways"
     const val STUDY_ANSWER_ARG = "answer"
 
+    /** 🎓 고등학생 1:1 과외 (P15): one explained word, sentence or correction, kept in the day's tutor note. */
+    const val SAVE_TUTOR_NOTE = "save_tutor_note"
+    const val TUTOR_SUBJECT_ARG = "subject"
+    const val TUTOR_KIND_ARG = "kind"
+    const val TUTOR_TERM_ARG = "term"
+    const val TUTOR_CONTENT_ARG = "content"
+    const val TUTOR_PRONUNCIATION_ARG = "pronunciation"
+    const val TUTOR_MEANING_ARG = "meaning"
+
     /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
     const val START_INTERPRETER = "start_interpreter_mode"
     const val STOP_INTERPRETER = "stop_interpreter_mode"
@@ -72,6 +81,7 @@ internal object GeminiLiveTools {
         FIND_ITEM_LOCATION,
         SAVE_VOICE_BOOKMARK,
         SAVE_STUDY_SOLUTION,
+        SAVE_TUTOR_NOTE,
     )
 
     /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
@@ -335,6 +345,78 @@ internal object GeminiLiveTools {
                         ),
                 ),
         )
+        if (SAVE_TUTOR_NOTE in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_TUTOR_NOTE)
+                .put(
+                    "description",
+                    "Save one explanation from the 🎓 고등학생 1:1 과외 session — the word, sentence or math correction the " +
+                        "student just asked about — into the subject's day note. The app appends it under a new timestamp " +
+                        "heading in Documents/W630_Memos/TutorNotes/<영어|수학>/<YYYY-MM-DD>.md and keeps the page snapshot " +
+                        "beside it. Call it when the student says 저장해 줘 / 노트에 남겨 줘 / 정리해 둬, or right after a " +
+                        "correction is finished. Never call it in the middle of an explanation. Then say " +
+                        "\"과외 노트에 저장했어.\"",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    TUTOR_SUBJECT_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "The subject: 영어 (English) or 수학 (math).")
+                                        .put("enum", JSONArray().put("영어").put("수학")),
+                                )
+                                .put(
+                                    TUTOR_KIND_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put(
+                                            "description",
+                                            "단어 (an English word), 구문 (an English sentence/grammar point) or 오답코칭 " +
+                                                "(a math problem or a wrong notebook line).",
+                                        )
+                                        .put("enum", JSONArray().put("단어").put("구문").put("오답코칭")),
+                                )
+                                .put(
+                                    TUTOR_TERM_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "The word, sentence or problem that was marked, as short as it is on the page " +
+                                            "(e.g. regard, \"The book which I bought yesterday\", 이차방정식 3번). It becomes the heading.",
+                                    ),
+                                )
+                                .put(
+                                    TUTOR_CONTENT_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "The explanation the student just heard, written so they can read it again: 뜻·품사·유의어 " +
+                                            "for a word, 끊어 읽기·핵심 구문·전체 해석 for a sentence, 단계별 힌트와 틀린 줄 for math.",
+                                    ),
+                                )
+                                .put(
+                                    TUTOR_PRONUNCIATION_ARG,
+                                    JSONObject().put("type", "STRING").put("description", "Pronunciation of a word, optional (e.g. /rɪˈɡɑːrd/)."),
+                                )
+                                .put(
+                                    TUTOR_MEANING_ARG,
+                                    JSONObject().put("type", "STRING").put("description", "One-line core meaning, optional (e.g. ~을 ~로 여기다 / 관심·존중)."),
+                                ),
+                        )
+                        .put(
+                            "required",
+                            JSONArray()
+                                .put(TUTOR_SUBJECT_ARG)
+                                .put(TUTOR_KIND_ARG)
+                                .put(TUTOR_TERM_ARG)
+                                .put(TUTOR_CONTENT_ARG),
+                        ),
+                ),
+        )
         if (TRIGGER_SHORTS in names) functions.put(
             JSONObject()
                 .put("name", TRIGGER_SHORTS)
@@ -422,8 +504,8 @@ internal object GeminiLiveTools {
                     "description",
                     "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, " +
                         "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, " +
-                        "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, or back to 기본 모드. Then say the " +
-                        "one-sentence confirmation the prompt asks for.",
+                        "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, 과외 / 고등학생 과외 모드, or back to 기본 모드. " +
+                        "Then say the one-sentence confirmation the prompt asks for.",
                 )
                 .put(
                     "parameters",
@@ -439,13 +521,14 @@ internal object GeminiLiveTools {
                                         "description",
                                         "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기), CHOSEO (📖 초서 & 사색 짝꿍), " +
                                             "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말), " +
-                                            "STUDY_TUTOR (📚 수학·영어 풀이), ART_DOCENT (🎨 그림 도슨트).",
+                                            "STUDY_TUTOR (📚 수학·영어 풀이), ART_DOCENT (🎨 그림 도슨트), " +
+                                            "TUTOR_COACH (🎓 고등학생 1:1 과외).",
                                     )
                                     .put(
                                         "enum",
                                         JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")
                                             .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK")
-                                            .put("STUDY_TUTOR").put("ART_DOCENT"),
+                                            .put("STUDY_TUTOR").put("ART_DOCENT").put("TUTOR_COACH"),
                                     ),
                             ),
                         )

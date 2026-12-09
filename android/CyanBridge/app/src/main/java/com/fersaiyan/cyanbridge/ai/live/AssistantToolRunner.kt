@@ -18,6 +18,7 @@ import org.json.JSONObject
  * - `trigger_shorts_pipeline` → [ShortsPipeline] (`Movies/W630_Shorts` MP4 + `Documents/W630_Shorts` `.srt`/`.md`)
  * - `save_item_location` / `find_item_location` → [ItemLocationStore] (`Documents/W630_Memos/ItemLocations`)
  * - `save_study_solution` → [StudySolutionSaver] (`Documents/W630_Memos/StudyNotes/<수학|영어>/<날짜>.md`)
+ * - `save_tutor_note` → [TutorNoteSaver] (`Documents/W630_Memos/TutorNotes/<영어|수학>/<날짜>.md`)
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once, and [onModeSwitched]
  *   carries the new mode's rules into the running session)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
@@ -68,6 +69,10 @@ class AssistantToolRunner(
             }
             GeminiLiveTools.SAVE_STUDY_SOLUTION -> {
                 scope.launch { respond(saveStudySolution(args)) }
+                return true
+            }
+            GeminiLiveTools.SAVE_TUTOR_NOTE -> {
+                scope.launch { respond(saveTutorNote(args)) }
                 return true
             }
             GeminiLiveTools.SET_ASSISTANT_MODE -> {
@@ -272,6 +277,48 @@ class AssistantToolRunner(
             "thinking_focus" to focus,
             "must_not_miss" to mustNotMiss,
         ).filter { it.second.isBlank() }.joinToString(",") { it.first }
+
+    /**
+     * 🎓 고등학생 1:1 과외: the explained word, sentence or correction goes into the subject's day
+     * note, and the tool response carries the real path so the tutor can say it was saved.
+     */
+    private suspend fun saveTutorNote(args: JSONObject): JSONObject {
+        val term = args.optString(GeminiLiveTools.TUTOR_TERM_ARG).trim()
+        val content = args.optString(GeminiLiveTools.TUTOR_CONTENT_ARG).trim()
+        if (content.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "저장할 설명이 비어 있습니다. 저장하지 말고 방금 설명을 한 번 더 요약해 주세요.")
+        }
+        AssistantFeedback.working(appContext)
+        return runCatching {
+            val saved = TutorNoteSaver(appContext).save(
+                subject = args.optString(GeminiLiveTools.TUTOR_SUBJECT_ARG),
+                kind = args.optString(GeminiLiveTools.TUTOR_KIND_ARG),
+                term = term,
+                content = content,
+                pronunciation = args.optString(GeminiLiveTools.TUTOR_PRONUNCIATION_ARG).trim(),
+                meaning = args.optString(GeminiLiveTools.TUTOR_MEANING_ARG).trim(),
+            )
+            AssistantSecretary.recordMemoSaved(appContext, saved.markdownPath)
+            AssistantFeedback.memoStored(appContext)
+            JSONObject()
+                .put("ok", true)
+                .put("result", "saved")
+                .put("path", saved.markdownPath)
+                .put("subject", saved.subject)
+                .put("kind", saved.kind)
+                .put("date", saved.date)
+                .put("image_attached", saved.imageName != null)
+                .put("message", "과외 노트에 저장했습니다. 학생에게 '과외 노트에 저장했어.'라고 한 문장만 하십시오.")
+        }.getOrElse { error ->
+            Log.w(TAG, "save_tutor_note failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("ok", false)
+                .put("result", "error")
+                .put("message", "과외 노트를 저장하지 못했습니다. 저장 폴더 권한을 확인하라고 한 문장으로 알리고 설명을 계속하십시오.")
+        }
+    }
 
     /** Applies the mode at once; the spoken confirmation is Gemini's own one-line reply. */    private fun switchMode(args: JSONObject): JSONObject {
         val mode = AssistantMode.fromId(args.optString(GeminiLiveTools.ASSISTANT_MODE_ARG))

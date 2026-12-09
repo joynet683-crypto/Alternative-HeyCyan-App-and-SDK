@@ -48,6 +48,12 @@ object GeminiLiveFrameGate {
      */
     const val DOCENT_IDLE_INTERVAL_MS = 3_000L
 
+    /**
+     * 🎓 과외 (P15): a marked word or sentence is small, and the pen stops only for a moment, so the
+     * tutor mode keeps a fresh frame every 1.5 s while the page is being read.
+     */
+    const val TUTOR_IDLE_INTERVAL_MS = 1_500L
+
     /** The automatic cadence for [mode]. */
     fun intervals(mode: AssistantMode): Intervals = when (mode) {
         AssistantMode.DEFAULT -> Intervals(DEFAULT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
@@ -58,6 +64,7 @@ object GeminiLiveFrameGate {
         AssistantMode.WHISPER_FACT_CHECK -> Intervals(WHISPER_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.STUDY_TUTOR -> Intervals(STUDY_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.ART_DOCENT -> Intervals(DOCENT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.TUTOR_COACH -> Intervals(TUTOR_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
 
     fun intervalMs(mode: AssistantMode, userSpeaking: Boolean): Long =
@@ -70,6 +77,10 @@ object GeminiLiveFrameGate {
     /** The cadence in words, for the status line and the help screen ("평소 4초 · 말할 때 1초"). */
     fun describe(mode: AssistantMode): String {
         val intervals = intervals(mode)
-        return "평소 ${intervals.idleMs / 1_000}초 · 말할 때 ${intervals.speechMs / 1_000}초"
+        return "평소 ${seconds(intervals.idleMs)} · 말할 때 ${seconds(intervals.speechMs)}"
     }
+
+    /** `4초`, `2.5초` or `1.5초` — 🎓 과외 holds a frame every 1.5 s, which must not read as "1초". */
+    fun seconds(ms: Long): String =
+        if (ms % 1_000L == 0L) "${ms / 1_000}초" else String.format(java.util.Locale.US, "%.1f초", ms / 1_000.0)
 }

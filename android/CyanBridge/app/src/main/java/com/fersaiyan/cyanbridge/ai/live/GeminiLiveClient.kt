@@ -83,6 +83,11 @@ class GeminiLiveClient(
     private val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val visualAudioHold = GeminiLiveVisualAudioHold()
     private val imageTurns = GeminiLiveImageTurns()
+
+    /** 🎓 과외 (P15): the pen tapped twice — see [PenDoubleTapDetector]. */
+    private val penDoubleTap = PenDoubleTapDetector()
+    /** Epoch ms of the last double tap turn, so one tap pair is answered once. */
+    @Volatile private var lastPenTapMs = 0L
     private val speechDetector = GeminiLiveSpeechActivityDetector(
         levelLog = if (com.fersaiyan.cyanbridge.BuildConfig.DEBUG) { meanAbs, floor, threshold ->
             Log.d(TAG, "Live mic level meanAbs=$meanAbs floor=$floor threshold=$threshold")
@@ -1324,12 +1329,33 @@ class GeminiLiveClient(
         // The local detector schedules visual refreshes only. Gemini's server-side VAD must
         // receive the continuous stream so quiet speech and natural pauses are not discarded.
         speechDetector.offerPcm16Le(bytes)
+        maybeSendPenDoubleTap(bytes)
         visualAudioHold.offer(
             bytes,
             voiced = speechDetector.lastChunkSpeechLike,
             nowMs = System.currentTimeMillis(),
             send = ::sendAudioPacket,
         )
+    }
+
+    /**
+     * 🎓 과외 (P15): two short, sharp peaks in the microphone stream mean the pen was tapped twice on
+     * the page ("두번 톡톡"). Only in the tutor mode, never while Gemini is answering, and at most once
+     * per [TutorMarkText.MARK_COOLDOWN_MS]; the mode is read only when the detector fires, so the
+     * 25 chunks a second of capture cost nothing extra.
+     */
+    private fun maybeSendPenDoubleTap(pcm: ByteArray) {
+        val now = System.currentTimeMillis()
+        if (!penDoubleTap.offerPcm16Le(pcm, now)) return
+        if (!session.active.get() || !session.setupComplete.get()) return
+        if (session.modelSpeaking.get()) return
+        if (!AssistantSecretary.isEnabled(appContext)) return
+        if (AssistantSecretary.mode(appContext) != AssistantMode.TUTOR_COACH) return
+        if (now - lastPenTapMs < TutorMarkText.MARK_COOLDOWN_MS) return
+        lastPenTapMs = now
+        sendTextTurn(TutorMarkText.REQUEST_TAP)
+        GazeFixStatus.triggered(status = TutorMarkText.STATUS_TAP)
+        Log.i(TAG, "PEN double tap sent (meanAbs=${penDoubleTap.lastMeanAbs})")
     }
 
     private fun flushDelayedAudio() {

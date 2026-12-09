@@ -202,4 +202,41 @@ class GazeFixDetectorTest {
         assertTrue(GazeFixText.REQUEST_DOCENT.contains("지어내지 말고"))
         assertEquals("🎨 시선 고정 · 그림 해설 요청", GazeFixText.STATUS_DOCENT)
     }
+
+    // ── 🎓 고등학생 1:1 과외 (P15): the short 1.5 s pen-mark hold ───────────────────────────────
+
+    @Test
+    fun `the tutor mode fires on a short one and a half second hold`() {
+        val detector = GazeFixDetector(holdMs = GazeFixDetector.holdMsFor(AssistantMode.TUTOR_COACH))
+        assertEquals(GazeFixDetector.TUTOR_HOLD_MS, detector.holdMs)
+        var now = 1_000L
+        detector.onFrame(flat(120), now)
+
+        val events = mutableListOf<GazeFixDetector.Event>()
+        repeat(2) {
+            now += 500L
+            events += detector.onFrame(flat(120), now)
+        }
+        // 1.0 s of stillness is not enough for the tutor's 1.5 s hold.
+        assertEquals(0, events.count { it == GazeFixDetector.Event.GAZE_FIXED })
+
+        now += 500L
+        assertEquals(GazeFixDetector.Event.GAZE_FIXED, detector.onFrame(flat(120), now))
+        now += 500L
+        // It fired once: the same mark is not read again until the view moves.
+        assertEquals(GazeFixDetector.Event.NONE, detector.onFrame(flat(120), now))
+    }
+
+    @Test
+    fun `the tutor signals name the mark check and the pen double tap`() {
+        assertTrue(TutorMarkText.REQUEST_MARK.startsWith("[TUTOR_MARK_CHECK]"))
+        assertTrue(TutorMarkText.REQUEST_MARK.contains("밑줄"))
+        assertTrue(TutorMarkText.REQUEST_MARK.contains("동그라미"))
+        assertTrue(TutorMarkText.REQUEST_MARK.contains("3단계 힌트"))
+        assertTrue(TutorMarkText.REQUEST_TAP.startsWith("[PEN_DOUBLE_TAP]"))
+        assertTrue(TutorMarkText.REQUEST_TAP.contains("톡톡"))
+        assertEquals("🎓 펜 표시 감지 · 단어·문장 해설", TutorMarkText.STATUS_MARK)
+        assertEquals("🎓 펜 톡톡 감지 · 해설 요청", TutorMarkText.STATUS_TAP)
+        assertEquals(6_000L, TutorMarkText.MARK_COOLDOWN_MS)
+    }
 }

@@ -236,6 +236,16 @@
         android:text="🎨 그림 도슨트 · 3초 시선 고정"
         android:visibility="gone" />
 
+    <!-- 🎓 과외: 과외 모드에서만 보이는 한 탭 버튼(1.5초 펜 표시 감지와 같은 요청을 보냅니다). -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/gemini_live_tutor"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="🎓 과외 · 펜 표시 해설"
+        android:visibility="gone" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
