@@ -211,11 +211,12 @@ fun TutorNotebookDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(shown, key = { it.id + it.key }) { record ->
+                                val answerOpen = openedIds.contains(record.id)
                                 TutorRecordCard(
                                     record = record,
                                     nowMs = nowMs,
                                     dateLabel = rowDateFormat.format(Date(record.createdAtMs)),
-                                    answerOpen = openedIds.contains(record.id),
+                                    answerOpen = answerOpen,
                                     busy = busyId == record.id,
                                     onToggleAnswer = {
                                         openedIds = if (answerOpen) openedIds - record.id else openedIds + record.id

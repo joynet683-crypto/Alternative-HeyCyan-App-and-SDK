@@ -226,7 +226,7 @@ object TutorReportGenerator {
         val prompt = buildString {
             appendLine("고등학생 자녀의 1:1 과외 학습 기록을 학부모님께 보내는 주간 리포트로 정리하세요.")
             appendLine("기간: $period")
-            appendLine("이번 주 저장된 학습 기록: ${recent.size}건 (영어 $english건, 수학 $math건)")
+            appendLine("이번 주 저장된 학습 기록: ${recent.size}건 (영어 ${english}건, 수학 ${math}건)")
             appendLine("복습 예정: ${due}건")
             appendLine("주요 오답 원인: " + topTags.joinToString(", ") { "${it.key} ${it.value}건" }.ifBlank { "기록 없음" })
             appendLine("자주 나온 단원·유형: " + topUnits.joinToString(", ") { "${it.key} ${it.value}건" }.ifBlank { "기록 없음" })

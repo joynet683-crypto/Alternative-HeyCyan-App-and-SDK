@@ -114,7 +114,7 @@ data class TutorRecord(
         return when {
             days <= 0 -> "$stage · 오늘 복습"
             days == 1 -> "$stage · 내일"
-            else -> "$stage · $days일 남음"
+            else -> "$stage · ${days}일 남음"
         }
     }
 
