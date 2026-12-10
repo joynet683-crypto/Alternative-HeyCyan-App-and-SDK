@@ -601,6 +601,11 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             pushTutorTurn(TutorMarkText.REQUEST_MARK, "🎓 표시한 부분을 찾는 중 · 1/3")
             return
         }
+        if (step >= TutorSessionState.HINT_ANSWER) {
+            // Already at 정답 공개: the answer is explained once more instead of stepping backwards.
+            pushTutorTurn(SpecializedModePrompts.tutorAnswerRequest(), "✅ 정답·해설 공개")
+            return
+        }
         pushTutorTurn(SpecializedModePrompts.tutorHintRequest(step), "🎓 힌트 $step/${TutorSessionState.HINT_LAST}")
     }
 

@@ -124,7 +124,7 @@ data class TutorRecord(
             ?.take(60) ?: "표시한 부분"
 
     /** A stable key for de-duplicating a JSON record against the same Markdown section. */
-    val key: String get() = "$date|$subject|$kind|${term.trim().lowercase()}"
+    val key: String get() = "$date|$subject|$kind|${headingTerm.lowercase()}"
 }
 
 /** Reads, merges and rewrites the tutor notebook. Every call is safe to make from a coroutine. */
@@ -215,7 +215,16 @@ class TutorNotebookStore(context: Context) {
                             atMs = record.createdAtMs,
                         )
                         if (rewritten != existing) {
-                            store.replaceIn(folder, fileName, "text/markdown", rewritten.toByteArray(Charsets.UTF_8))
+                            if (rewritten.contains("## [")) {
+                                store.replaceIn(folder, fileName, "text/markdown", rewritten.toByteArray(Charsets.UTF_8))
+                            } else {
+                                // The day's last section went: the header-only file goes with it, so the
+                                // folder does not collect empty notes (the record is in the JSON index).
+                                val wanted = "/TutorNotes/${record.subject}/$fileName"
+                                store.files(W630Folder.MEMOS)
+                                    .firstOrNull { it.pathLabel.replace('\\', '/').endsWith(wanted) }
+                                    ?.let { store.deleteFile(it) }
+                            }
                             removed = true
                         }
                     }

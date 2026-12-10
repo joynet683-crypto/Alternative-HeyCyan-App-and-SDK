@@ -140,6 +140,7 @@ object TutorSessionState {
     fun nextHint(): Int {
         val current = _state.value
         val step = when {
+            current.hintStep >= HINT_ANSWER -> HINT_ANSWER
             current.hintStep < HINT_FIRST -> HINT_FIRST
             current.hintStep >= HINT_LAST -> HINT_LAST
             else -> current.hintStep + 1
