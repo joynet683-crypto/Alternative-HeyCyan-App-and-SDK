@@ -449,6 +449,11 @@ class GeminiLiveVisionController(
             else -> GazeFixText.STATUS
         }
         if (mode == AssistantMode.TUTOR_COACH) lastTutorMarkMs = now
+        // 🎓 과외 (P18): a held pen mark is a new problem — the phone panel restarts its hint ladder
+        // at 1단계 and shows this frame, so the badge and the spoken hint agree.
+        if (mode == AssistantMode.TUTOR_COACH) {
+            TutorSessionState.onNewProblem(now)
+        }
         // 📚 문제 풀이 / 🎨 그림 도슨트: the newest full-resolution frame goes first, so the model reads
         // or sees the page/work it was asked about rather than something it saw a minute ago.
         if (mode != AssistantMode.SILENT_COMPANION) sendGazeFrameNow()

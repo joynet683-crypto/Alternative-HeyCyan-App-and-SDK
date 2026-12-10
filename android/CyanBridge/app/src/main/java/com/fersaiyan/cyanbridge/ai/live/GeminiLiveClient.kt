@@ -1353,6 +1353,8 @@ class GeminiLiveClient(
         if (AssistantSecretary.mode(appContext) != AssistantMode.TUTOR_COACH) return
         if (now - lastPenTapMs < TutorMarkText.MARK_COOLDOWN_MS) return
         lastPenTapMs = now
+        // 🎓 과외 (P18): the double tap is a new problem for the phone panel as well.
+        TutorSessionState.onNewProblem(now)
         sendTextTurn(TutorMarkText.REQUEST_TAP)
         GazeFixStatus.triggered(status = TutorMarkText.STATUS_TAP)
         Log.i(TAG, "PEN double tap sent (meanAbs=${penDoubleTap.lastMeanAbs})")

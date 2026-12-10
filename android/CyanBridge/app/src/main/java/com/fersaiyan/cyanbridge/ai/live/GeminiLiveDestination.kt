@@ -20,10 +20,20 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fersaiyan.cyanbridge.ui.nav.viewModels
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,9 +47,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.fersaiyan.cyanbridge.R
@@ -215,6 +230,28 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         setContentView(layout)
         // 🌐 마주보기 실시간 통역 draws over the Live screen and leaves it untouched when the mode is off.
         setContent {
+            // 🎓 과외 (P18): the phone's Study Panel appears only while the tutor mode is active.
+            // The mode can change by voice (`set_assistant_mode`), by this screen's dialog or from the
+            // settings screen, so it is read again every 700 ms instead of once at start.
+            val activity = this@GeminiLiveDestination
+            var tutorActive by remember {
+                mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.TUTOR_COACH)
+            }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    tutorActive = AssistantSecretary.mode(activity) == AssistantMode.TUTOR_COACH
+                    delay(700L)
+                }
+            }
+            val tutorState by TutorSessionState.state.collectAsState()
+            // The panel floats over the bottom of the screen: give the scroll content room so the
+            // Stop button and the help text are never hidden behind it.
+            LaunchedEffect(tutorActive) {
+                layout.findViewById<View>(R.id.gemini_live_content)?.let { content ->
+                    val pad = ((if (tutorActive) 264 else 24) * resources.displayMetrics.density).toInt()
+                    content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, pad)
+                }
+            }
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
                 // 🧭 길안내 중에만 뜨는 위치 칩: "📍 사남면 · 북동쪽". 그 아래 🌿 시선 고정 칩이 잠깐 뜬다.
@@ -268,6 +305,19 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         if (running != null) running.exitInterpreter() else InterpreterMode.deactivate(this@GeminiLiveDestination)
                     },
                 )
+                // 🎓 과외 Study Panel: the badge, the problem frame, and the four one-touch chips.
+                if (tutorActive) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        TutorStudyPanel(
+                            state = tutorState,
+                            onHint = { sendTutorHint() },
+                            onEasy = { sendTutorEasy() },
+                            onAnswer = { sendTutorAnswer() },
+                            onSave = { sendTutorSave() },
+                            onSubject = { cycleTutorSubject() },
+                        )
+                    }
+                }
             }
         }
         // A face-to-face interpreter keeps the phone awake on the table between two people.
@@ -495,6 +545,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
      */
     private fun askTutorMark() {
         val prompt = TutorMarkText.REQUEST_MARK
+        // 🎓 P18: a new mark is a new problem — the panel's ladder restarts at 1단계 with this frame.
+        TutorSessionState.onNewProblem()
         val running = session
         if (sessionActive && running != null) {
             running.sendPromptTurn(prompt)
@@ -512,6 +564,221 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             viewModel.onMicrophoneResult(granted = true)
         } else {
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // ── 🎓 과외 Study Panel (P18) ───────────────────────────────────────────────
+
+    /**
+     * Sends one Study Panel request to the running session, or starts Live with it as the first turn
+     * (the same path the 🎓 과외 button uses). Used by all four chips so screen and voice stay in step.
+     */
+    private fun pushTutorTurn(prompt: String, status: String) {
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            statusView.text = status
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = status
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /** `[💡 힌트 더]`: 방향 → 핵심 식/구문 → 결정적 힌트, and the first press after a new problem asks for the mark. */
+    private fun sendTutorHint() {
+        val before = TutorSessionState.state.value.hintStep
+        val step = TutorSessionState.nextHint()
+        if (before < TutorSessionState.HINT_FIRST) {
+            pushTutorTurn(TutorMarkText.REQUEST_MARK, "🎓 표시한 부분을 찾는 중 · 1/3")
+            return
+        }
+        pushTutorTurn(SpecializedModePrompts.tutorHintRequest(step), "🎓 힌트 $step/${TutorSessionState.HINT_LAST}")
+    }
+
+    /** `[🐣 쉬운 말로]`: switches the easy explanation on (a second tap switches it off). */
+    private fun sendTutorEasy() {
+        val on = TutorSessionState.toggleEasyMode()
+        if (!on) {
+            Toast.makeText(this, "쉬운 설명을 껐습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pushTutorTurn(SpecializedModePrompts.tutorEasyRequest(), "🐣 쉬운 설명으로 다시")
+    }
+
+    /** `[✅ 정답 보기]`: step 4 — the answer and why, after the student has tried. */
+    private fun sendTutorAnswer() {
+        TutorSessionState.showAnswer()
+        pushTutorTurn(SpecializedModePrompts.tutorAnswerRequest(), "✅ 정답·해설 공개")
+    }
+
+    /** `[📌 오답 저장]`: the explanation becomes a structured record in the 🎓 과외 노트. */
+    private fun sendTutorSave() {
+        pushTutorTurn(SpecializedModePrompts.tutorSaveRequest(), "📌 과외 노트에 저장 요청")
+    }
+
+    /** The subject chip: 자동 → 영어 → 수학 → 자동, and the tutor is told which subject to work on. */
+    private fun cycleTutorSubject() {
+        val subject = TutorSessionState.cycleSubject()
+        Toast.makeText(this, "과목: ${subject.label}", Toast.LENGTH_SHORT).show()
+        if (sessionActive) pushTutorTurn(SpecializedModePrompts.tutorSubjectRequest(subject), "🎓 과목: ${subject.chipLabel}")
+    }
+
+    /**
+     * The 🎓 Study Panel: status badge (`🎓 1:1 과외 · 힌트 1/3`, `· 정답 공개`, `· 🐣 쉬운 설명 ON`), the
+     * frame of the problem the tutor just read (tap to enlarge), and the four one-touch chips. It is
+     * shown only in [AssistantMode.TUTOR_COACH] and can be folded to its badge line.
+     */
+    @Composable
+    private fun TutorStudyPanel(
+        state: TutorSessionUi,
+        onHint: () -> Unit,
+        onEasy: () -> Unit,
+        onAnswer: () -> Unit,
+        onSave: () -> Unit,
+        onSubject: () -> Unit,
+    ) {
+        var collapsed by remember { mutableStateOf(false) }
+        var zoom by remember { mutableStateOf(false) }
+        var thumbnail by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        LaunchedEffect(state.thumbnailJpeg) {
+            val jpeg = state.thumbnailJpeg
+            thumbnail = withContext(Dispatchers.Default) {
+                TutorSessionState.thumbnailBitmap(jpeg)?.asImageBitmap()
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(0xF2111619),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        state.badge,
+                        color = Color(0xFF8EF1FF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TutorPanelChip("🎓 ${state.subject.chipLabel}", Modifier.width(64.dp), onSubject)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (collapsed) "▲" else "▼",
+                        color = Color(0xFF9FB3BC),
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .clickable { collapsed = !collapsed }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+                if (!collapsed) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .background(Color(0xFF1E252B), RoundedCornerShape(8.dp))
+                                .clickable(enabled = thumbnail != null) { zoom = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val bitmap = thumbnail
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "방금 비춘 문제",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text("문제\n없음", color = Color(0xFF6C7A82), fontSize = 10.sp)
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("방금 비춘 문제", color = Color(0xFF9FB3BC), fontSize = 11.sp)
+                            Text(
+                                state.lastTerm.ifBlank { "표시하면 자동으로 잡힙니다" },
+                                color = Color(0xFFE6F7FB),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TutorPanelChip("💡 힌트 더", Modifier.weight(1f), onHint)
+                        TutorPanelChip("🐣 쉬운 말로", Modifier.weight(1f), onEasy)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TutorPanelChip("✅ 정답 보기", Modifier.weight(1f), onAnswer)
+                        TutorPanelChip("📌 오답 저장", Modifier.weight(1f), onSave)
+                    }
+                }
+            }
+        }
+        if (zoom) {
+            Dialog(
+                onDismissRequest = { zoom = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF05080A)) {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Text(
+                                "닫기",
+                                color = Color(0xFF8EF1FF),
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .clickable { zoom = false }
+                                    .padding(8.dp),
+                            )
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            thumbnail?.let {
+                                Image(
+                                    bitmap = it,
+                                    contentDescription = "방금 비춘 문제 크게 보기",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** One chip of the Study Panel: dark rounded box, one line, whole box tappable. */
+    @Composable
+    private fun TutorPanelChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        Box(
+            modifier = modifier
+                .background(Color(0xFF1B2A31), RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(vertical = 10.dp, horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                color = Color(0xFFDDF8FF),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
         }
     }
 
@@ -679,6 +946,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         // 않으면 다시 들어왔을 때 전체 화면 통역 오버레이가 다른 조작을 모두 가로챈다.
         if (isFinishing) {
             if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
+            // 🎓 P18: a closed Live screen ends the study session's ladder (a new session starts at 대기).
+            TutorSessionState.reset()
             if (sessionActive) runCatching { viewModel.stop() }
         }
         if (::cameraCard.isInitialized) {

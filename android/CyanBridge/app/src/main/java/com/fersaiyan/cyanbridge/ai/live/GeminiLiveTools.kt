@@ -49,6 +49,11 @@ internal object GeminiLiveTools {
     const val TUTOR_PRONUNCIATION_ARG = "pronunciation"
     const val TUTOR_MEANING_ARG = "meaning"
 
+    /** 🎓 P18: what the structured notebook adds — 오답 원인, 단원, and the answer behind its spoiler. */
+    const val TUTOR_MISTAKE_TAG_ARG = "mistake_tag"
+    const val TUTOR_UNIT_ARG = "unit"
+    const val TUTOR_ANSWER_ARG = "answer"
+
     /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
     const val START_INTERPRETER = "start_interpreter_mode"
     const val STOP_INTERPRETER = "stop_interpreter_mode"
@@ -352,8 +357,9 @@ internal object GeminiLiveTools {
                     "description",
                     "Save one explanation from the 🎓 고등학생 1:1 과외 session — the word, sentence or math correction the " +
                         "student just asked about — into the subject's day note. The app appends it under a new timestamp " +
-                        "heading in Documents/W630_Memos/TutorNotes/<영어|수학>/<YYYY-MM-DD>.md and keeps the page snapshot " +
-                        "beside it. Call it when the student says 저장해 줘 / 노트에 남겨 줘 / 정리해 둬, or right after a " +
+                        "heading in Documents/W630_Memos/TutorNotes/<영어|수학>/<YYYY-MM-DD>.md, keeps the page snapshot " +
+                        "beside it, and adds a structured record (mistake_tag, unit, answer, 복습 주기) to the 🎓 과외 노트. " +
+                        "Call it when the student says 저장해 줘 / 노트에 남겨 줘 / 정리해 둬, or right after a " +
                         "correction is finished. Never call it in the middle of an explanation. Then say " +
                         "\"과외 노트에 저장했어.\"",
                 )
@@ -405,6 +411,37 @@ internal object GeminiLiveTools {
                                 .put(
                                     TUTOR_MEANING_ARG,
                                     JSONObject().put("type", "STRING").put("description", "One-line core meaning, optional (e.g. ~을 ~로 여기다 / 관심·존중)."),
+                                )
+                                .put(
+                                    TUTOR_MISTAKE_TAG_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put(
+                                            "description",
+                                            "오답 원인 하나 (optional, the notebook groups reviews by it): 개념부족 (the concept itself), " +
+                                                "조건누락 (a condition/unit/sign was missed), 식세우기 (could not set up the equation), " +
+                                                "계산실수 (arithmetic slip), 시간부족 (ran out of time), 어휘·구문 (a word or structure was unknown).",
+                                        )
+                                        .put(
+                                            "enum",
+                                            JSONArray().put("개념부족").put("조건누락").put("식세우기")
+                                                .put("계산실수").put("시간부족").put("어휘·구문"),
+                                        ),
+                                )
+                                .put(
+                                    TUTOR_UNIT_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "단원·유형 (optional, e.g. 이차방정식의 판별식, 관계대명사 which, 빈칸 추론). Used as the card's subtitle.",
+                                    ),
+                                )
+                                .put(
+                                    TUTOR_ANSWER_ARG,
+                                    JSONObject().put("type", "STRING").put(
+                                        "description",
+                                        "정답·핵심 해설 (optional but fill it whenever there is a definite answer). Stored apart from " +
+                                            "content so the notebook can hide it behind [정답·해설 보기] — the student can retry before seeing it.",
+                                    ),
                                 ),
                         )
                         .put(

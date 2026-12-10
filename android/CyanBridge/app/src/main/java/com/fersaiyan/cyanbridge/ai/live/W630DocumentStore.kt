@@ -164,6 +164,21 @@ class W630DocumentStore(context: Context) {
         return runCatching { file.readText(Charsets.UTF_8).removePrefix("\uFEFF") }.getOrNull()
     }
 
+    /**
+     * 🎓 과외 노트 (P18): the structured record file beside the tutor day notes
+     * (`W630_Memos/TutorNotes/tutor_records.json`). The Markdown day notes stay the readable
+     * original; this file is what the notebook filters, schedules and hides answers from.
+     */
+    fun readTutorRecords(): String? = readTextIn(TutorNoteDocument.NOTES_FOLDER, TutorNotebook.RECORDS_FILE)
+
+    /** Writes the record index over the previous one (no "… (1).json" copy). */
+    fun writeTutorRecords(json: String): String = replaceIn(
+        folder = TutorNoteDocument.NOTES_FOLDER,
+        displayName = TutorNotebook.RECORDS_FILE,
+        mimeType = "application/json",
+        bytes = json.toByteArray(Charsets.UTF_8),
+    )
+
     /** The MediaStore row of [displayName] in the exact [baseDir]/[folder] path, if it exists. */
     private fun findRowAt(baseDir: String, folder: String, displayName: String): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null

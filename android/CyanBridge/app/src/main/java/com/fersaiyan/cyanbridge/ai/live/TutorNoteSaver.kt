@@ -104,8 +104,20 @@ object TutorNoteDocument {
     }
 
     /**
+     * The heading a section starts with: `## [HH:mm:ss] <kind> · <term>`. The notebook finds a
+     * section again by exactly this line when a record is reviewed or deleted.
+     */
+    fun heading(kind: String, term: String, atMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val cleanKind = TutorNoteDocument.kind(kind)
+        val cleanTerm = term.trim().lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val headingTerm = cleanTerm.ifBlank { "표시한 부분" }.take(MAX_HEADING_CHARS)
+        return "## [${time(atMs, zone)}] $cleanKind · $headingTerm"
+    }
+
+    /**
      * One explanation the way the mode asks for it: `## [HH:mm:ss] <kind> · <term>`, then the
-     * pronunciation/meaning of a word, the explanation body, and the snapshot of the page.
+     * pronunciation/meaning of a word, the unit and the mistake tag (P18), the explanation body and
+     * — kept apart from the body — the answer, the snapshot of the page and the footer.
      */
     fun section(
         subject: String,
@@ -117,12 +129,13 @@ object TutorNoteDocument {
         atMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         imageFileName: String? = null,
+        unit: String = "",
+        mistakeTag: String = "",
+        answer: String = "",
     ): String = buildString {
         val cleanSubject = TutorNoteDocument.subject(subject)
         val cleanKind = TutorNoteDocument.kind(kind)
-        val cleanTerm = term.trim().lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-        val headingTerm = cleanTerm.ifBlank { "표시한 부분" }.take(MAX_HEADING_CHARS)
-        appendLine("## [${time(atMs, zone)}] $cleanKind · $headingTerm")
+        appendLine(heading(cleanKind, term, atMs, zone))
         appendLine()
         meaning.trim().takeIf { it.isNotEmpty() }?.let {
             appendLine("**뜻**: $it")
@@ -132,8 +145,20 @@ object TutorNoteDocument {
             appendLine("**발음**: $it")
             appendLine()
         }
+        unit.trim().takeIf { it.isNotEmpty() }?.let {
+            appendLine("**단원**: $it")
+            appendLine()
+        }
+        mistakeTag.trim().takeIf { it.isNotEmpty() }?.let {
+            appendLine("**오답 원인**: $it")
+            appendLine()
+        }
         appendLine(content.trim().ifEmpty { "_(${MISSING_CONTENT})_" })
         appendLine()
+        answer.trim().takeIf { it.isNotEmpty() }?.let {
+            appendLine("**정답·해설**: $it")
+            appendLine()
+        }
         imageFileName?.takeIf { it.isNotBlank() }?.let {
             appendLine("![[$it]]")
             appendLine()
@@ -157,6 +182,9 @@ object TutorNoteDocument {
         atMs: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         imageFileName: String? = null,
+        unit: String = "",
+        mistakeTag: String = "",
+        answer: String = "",
     ): String {
         val date = date(atMs, zone)
         val one = section(
@@ -169,9 +197,38 @@ object TutorNoteDocument {
             atMs = atMs,
             zone = zone,
             imageFileName = imageFileName,
+            unit = unit,
+            mistakeTag = mistakeTag,
+            answer = answer,
         )
         val before = existing?.trim()?.takeIf { it.isNotEmpty() }
         return if (before == null) header(subject, date) + one else before + "\n\n" + one
+    }
+
+    /**
+     * The note after one section was cut out by the notebook's 🗑️. A section runs from its
+     * `## [HH:mm:ss] <kind> · <term>` heading to the next heading, so the other explanations of the
+     * same day survive untouched. An unknown section returns the text unchanged.
+     */
+    fun withoutSection(
+        markdown: String,
+        kind: String,
+        term: String,
+        atMs: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val target = heading(kind, term, atMs, zone).trimEnd()
+        val lines = markdown.lines()
+        val start = lines.indexOfFirst { it.trimEnd() == target }
+        if (start < 0) return markdown
+        var end = start + 1
+        while (end < lines.size && !lines[end].trimStart().startsWith("## [")) end++
+        val kept = (lines.subList(0, start) + lines.subList(end, lines.size)).toMutableList()
+        while (kept.isNotEmpty() && kept.last().isBlank()) kept.removeAt(kept.size - 1)
+        while (kept.size > 1 && kept[kept.size - 1].isNotBlank() && kept[kept.size - 2].isBlank()) {
+            kept.removeAt(kept.size - 1)
+        }
+        return kept.joinToString("\n") + "\n"
     }
 
     private const val MAX_HEADING_CHARS = 60
@@ -201,6 +258,9 @@ class TutorNoteSaver(private val context: Context) {
         pronunciation: String = "",
         meaning: String = "",
         atMs: Long = System.currentTimeMillis(),
+        unit: String = "",
+        mistakeTag: String = "",
+        answer: String = "",
     ): Saved = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         val store = W630DocumentStore(appContext)
@@ -223,6 +283,9 @@ class TutorNoteSaver(private val context: Context) {
             atMs = atMs,
             zone = zone,
             imageFileName = imageName,
+            unit = unit,
+            mistakeTag = mistakeTag,
+            answer = answer,
         )
         val path = store.replaceIn(
             folder = folder,
@@ -230,6 +293,25 @@ class TutorNoteSaver(private val context: Context) {
             mimeType = "text/markdown",
             bytes = markdown.toByteArray(Charsets.UTF_8),
         )
+        // P18: the same explanation also becomes a record in TutorNotes/tutor_records.json, which
+        // carries the mistake tag, the unit, the answer (hidden behind the notebook's spoiler) and
+        // the +3/+7/+14일 review clock. The Markdown above stays the human-readable original.
+        val record = TutorRecord(
+            id = "${TutorNoteDocument.stamp(atMs, zone)}-$cleanSubject",
+            subject = cleanSubject,
+            kind = cleanKind,
+            term = term,
+            content = content,
+            pronunciation = pronunciation,
+            meaning = meaning,
+            answer = answer,
+            mistakeTag = mistakeTag,
+            unit = unit,
+            createdAtMs = atMs,
+            imageName = imageName.orEmpty(),
+            date = date,
+        )
+        TutorNotebookStore(appContext).add(record)
         Log.i(TAG, "Tutor note saved subject=$cleanSubject kind=$cleanKind appended=${existing != null} image=${imageName != null} path=$path")
         Saved(markdownPath = path, subject = cleanSubject, kind = cleanKind, date = date, imageName = imageName)
     }

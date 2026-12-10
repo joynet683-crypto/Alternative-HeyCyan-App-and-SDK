@@ -35,6 +35,9 @@ object DirectGeminiClient {
     private const val DEFAULT_MAX_OUTPUT_TOKENS = 700
     private const val MAX_ANALYZE_IMAGES = 10
 
+    /** A long generated document (변형문제·단어장·주간 리포트) may carry more than a spoken answer. */
+    private const val MAX_PROMPT_CHARS = 24_000
+
     /** The relay backend the caller asked for, if any; a non-Gemini backend keeps its own path. */
     fun shouldHandle(context: Context, backendOverride: CliRelayBackend?): Boolean =
         GeminiDirectPrefs.isActive(context) &&
@@ -48,10 +51,13 @@ object DirectGeminiClient {
         onDelta: ((String) -> Unit)? = null,
         /** Replaces the stored assistant prompt, e.g. for the interpreter's structured summary. */
         systemInstruction: String? = null,
+        /** Overrides the short-spoken-answer budget for a longer written answer (🎓 과외 노트). */
+        maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS,
+        temperature: Double = 0.35,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val key = requireKey(context)
-            val parts = JSONArray().put(JSONObject().put("text", prompt.take(8_000)))
+            val parts = JSONArray().put(JSONObject().put("text", prompt.take(MAX_PROMPT_CHARS)))
             stream(
                 context = context,
                 apiKey = key,
@@ -60,8 +66,9 @@ object DirectGeminiClient {
                     context = context,
                     parts = parts,
                     history = emptyList(),
-                    maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS,
+                    maxOutputTokens = maxOutputTokens,
                     systemInstruction = systemInstruction,
+                    temperature = temperature,
                 ),
                 onDelta = onDelta,
             )
@@ -200,6 +207,7 @@ object DirectGeminiClient {
         history: List<RelayTurn>,
         maxOutputTokens: Int,
         systemInstruction: String? = null,
+        temperature: Double = 0.35,
     ): String {
         val root = JSONObject()
         (systemInstruction?.trim()?.takeIf { it.isNotBlank() } ?: systemPrompt(context))?.let { prompt ->
@@ -226,7 +234,7 @@ object DirectGeminiClient {
             "generationConfig",
             JSONObject()
                 // A spoken answer wants the shortest useful sentence, not a sampled essay.
-                .put("temperature", 0.35)
+                .put("temperature", temperature)
                 .put("maxOutputTokens", maxOutputTokens),
         )
         return root.toString()

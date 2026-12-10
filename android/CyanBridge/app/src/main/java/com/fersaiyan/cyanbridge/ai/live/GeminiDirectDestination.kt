@@ -136,6 +136,9 @@ class GeminiDirectDestination : NavScreen() {
     /** 📝 메모 보기의 종류 필터 (#2098): 전체 / 일반 / 🎙️ / 🔍 / 📚. */
     private var memoFilter by mutableStateOf(W630MemoFilter.ALL)
 
+    /** 🎓 과외 노트 (P18): the dedicated notebook screen over the raw `.md` list. */
+    private var notebookOpen by mutableStateOf(false)
+
     /** A 🗑 waiting for the user's answer: one file, or every file the open list shows (목록 비우기). */
     private data class PendingDelete(
         val files: List<W630File>,
@@ -985,6 +988,20 @@ class GeminiDirectDestination : NavScreen() {
                         }
                     }
                 }
+                // 🎓 과외 노트 (P18): 날것의 .md 목록 대신 복습·오답 태그·변형문제가 있는 전용 화면.
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { notebookOpen = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("w630_tutor_notebook"),
+                ) { Text("🎓 과외 노트 · 오늘 복습·변형문제") }
+                Text(
+                    "과외 모드에서 저장한 단어·문장·오답을 카드로 모아 봅니다. 오늘 복습(+3·+7·+14일), 오답 태그별 필터, " +
+                        "정답 가리기, 변형문제 5문항·3·7·14일 단어장·주간 학부모 리포트를 만들 수 있습니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             // ── 🍳 요리 안내 ──────────────────────────────────────────────────
@@ -1130,6 +1147,17 @@ class GeminiDirectDestination : NavScreen() {
             )
         }
 
+        if (notebookOpen) {
+            TutorNotebookDialog(
+                onDismiss = { notebookOpen = false },
+                onOpenRawNotes = {
+                    notebookOpen = false
+                    openViewer(W630Folder.MEMOS)
+                    memoFilter = W630MemoFilter.TUTOR
+                },
+            )
+        }
+
         viewerFolder?.let { folder ->
             FolderViewerDialog(
                 folder = folder,
@@ -1143,6 +1171,10 @@ class GeminiDirectDestination : NavScreen() {
                 onDeleteFile = { requestDeleteFile(it) },
                 onClearList = { files, scope -> requestClearList(files, scope) },
                 busy = deleteBusy,
+                onOpenTutorNotebook = {
+                    viewerFolder = null
+                    notebookOpen = true
+                },
                 onOpenSystemFolder = {
                     if (W630StorageActions.openFolder(this, folder)) {
                         Toast.makeText(this, "파일 앱에서 열었습니다", Toast.LENGTH_SHORT).show()
@@ -1491,6 +1523,7 @@ class GeminiDirectDestination : NavScreen() {
         onDeleteFile: (W630File) -> Unit = {},
         onClearList: (List<W630File>, String) -> Unit = { _, _ -> },
         busy: Boolean = false,
+        onOpenTutorNotebook: () -> Unit = {},
     ) {
         // 📝 메모만 종류가 섮여 있다: 음성 북마크·분실물·풀이노트를 한 번에 골라 본다.
         val showFilters = folder == W630Folder.MEMOS
@@ -1509,6 +1542,15 @@ class GeminiDirectDestination : NavScreen() {
                                     label = chip.label,
                                 )
                             }
+                        }
+                        // 🎓 과외 노트 (P18): the tutor chip leads to the dedicated notebook; the raw
+                        // `.md` list below stays as the 원문 보기.
+                        if (filter == W630MemoFilter.TUTOR) {
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = onOpenTutorNotebook,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("🎓 과외 노트로 보기 · 복습·변형문제") }
                         }
                         Spacer(Modifier.height(4.dp))
                     }

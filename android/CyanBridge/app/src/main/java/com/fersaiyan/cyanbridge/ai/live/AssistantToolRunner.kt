@@ -299,7 +299,12 @@ class AssistantToolRunner(
                 content = content,
                 pronunciation = args.optString(GeminiLiveTools.TUTOR_PRONUNCIATION_ARG).trim(),
                 meaning = args.optString(GeminiLiveTools.TUTOR_MEANING_ARG).trim(),
+                unit = args.optString(GeminiLiveTools.TUTOR_UNIT_ARG).trim(),
+                mistakeTag = args.optString(GeminiLiveTools.TUTOR_MISTAKE_TAG_ARG).trim(),
+                answer = args.optString(GeminiLiveTools.TUTOR_ANSWER_ARG).trim(),
             )
+            TutorSessionState.setLastTerm(term)
+            TutorSessionState.onSaved()
             AssistantSecretary.recordMemoSaved(appContext, saved.markdownPath)
             AssistantFeedback.memoStored(appContext)
             JSONObject()
@@ -310,6 +315,7 @@ class AssistantToolRunner(
                 .put("kind", saved.kind)
                 .put("date", saved.date)
                 .put("image_attached", saved.imageName != null)
+                .put("notebook", "🎓 과외 노트에 기록: 오답 태그·단원·정답 분리 저장, 복습 주기 +3/+7/+14일")
                 .put("message", "과외 노트에 저장했습니다. 학생에게 '과외 노트에 저장했어.'라고 한 문장만 하십시오.")
         }.getOrElse { error ->
             Log.w(TAG, "save_tutor_note failed: ${error.javaClass.simpleName}")
