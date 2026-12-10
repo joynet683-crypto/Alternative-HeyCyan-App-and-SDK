@@ -294,11 +294,13 @@ object TutorReportGenerator {
         var index = start + 1
         while (index < lines.size) {
             val line = lines[index].trim()
-            if (line.isEmpty() || keys.any { line.startsWith("$it:") }) break
+            if (keys.any { line.startsWith("$it:") }) break
+            // A problem passage keeps its paragraph breaks; the other fields end at a blank line.
+            if (line.isEmpty() && name != "문제") break
             collected += line
             index++
         }
-        return collected.filter { it.isNotBlank() }.joinToString("\n")
+        return collected.joinToString("\n").trim()
     }
 
     private fun formatDay(atMs: Long): String =
