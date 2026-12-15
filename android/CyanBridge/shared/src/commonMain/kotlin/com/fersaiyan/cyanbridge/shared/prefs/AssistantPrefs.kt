@@ -70,6 +70,8 @@ object AssistantPrefs {
         val frameGating = boolean("frame_gating_enabled", true)
         /** "폰 카메라 Live": with no glasses connected, the phone camera is the vision source. */
         val phoneCameraLive = boolean("phone_camera_live", true)
+        /** 안경을 쓴 채로도 폰 카메라를 시야로 쓰고, 안경은 오디오(이어폰·마이크)로만 쓴다. */
+        val phoneCameraForceWithGlasses = boolean("phone_camera_force_with_glasses", false)
         /** 🍳 오늘의 추천 레시피 자동 안내: once a day when Live starts, the recipe comes first. */
         val autoRecipe = boolean("auto_recipe", true)
         /** The day (yyyy-MM-dd) the daily recipe was already suggested, so it happens once a day. */

@@ -189,13 +189,19 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         phoneCameraStarted = phoneCamera.start()
     }
 
-    /** Saves the newest phone-camera frame into `Pictures/W630_Photos`. */
+    /**
+     * Saves a still into `Pictures/W630_Photos`: the newest phone-camera frame, or, when this session
+     * has no phone camera (glasses Live), the newest frame the session sent to Gemini — the glasses
+     * still it just took, a live-video frame or a gated assistant frame.
+     */
     private fun savePhoneCameraStill() {
-        val jpeg = phoneCamera.latestJpeg
+        val phoneJpeg = phoneCamera.latestJpeg?.takeIf { it.isNotEmpty() }
+        val jpeg = phoneJpeg ?: GeminiLiveFrameArchive.shared.latest()?.jpeg
         if (jpeg == null || jpeg.isEmpty()) {
-            Toast.makeText(this, "아직 카메라 화면이 없습니다", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "아직 수신된 안경/카메라 사진이 없습니다", Toast.LENGTH_SHORT).show()
             return
         }
+        val label = if (phoneJpeg != null) "사진 저장" else "안경/Live 최근 화면 저장"
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -209,7 +215,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 }
             }
             result.onSuccess { path ->
-                Toast.makeText(this@GeminiLiveDestination, "사진 저장: $path", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@GeminiLiveDestination, "$label: $path", Toast.LENGTH_LONG).show()
             }.onFailure { error ->
                 Toast.makeText(this@GeminiLiveDestination, "사진 저장 실패: ${error.message}", Toast.LENGTH_LONG).show()
             }
@@ -386,7 +392,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         phoneCamera.bindPreview(cameraPreview)
         findViewById<View>(R.id.gemini_live_camera_switch).setOnClickListener {
             phoneCamera.switchLens()
-            cameraLabel.text = "폰 카메라 · ${PhoneCameraLive.lensLabel(phoneCamera.isFront)} · 안경 미연결"
+            cameraLabel.text = "폰 카메라 · ${PhoneCameraLive.lensLabel(phoneCamera.isFront)} · ${PhoneCameraLive.visionSourceNote(this)}"
         }
         findViewById<View>(R.id.gemini_live_camera_shot).setOnClickListener { savePhoneCameraStill() }
 

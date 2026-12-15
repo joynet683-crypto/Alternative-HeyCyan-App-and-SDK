@@ -12,12 +12,38 @@ import com.fersaiyan.cyanbridge.glasses.GlassesPhotoValidation
 class GeminiLiveGlassesImageCapture(context: Context) {
     private val appContext = context.applicationContext
 
-    suspend fun capture(quality: ImageThumbnailQuality): ByteArray = when (
+    /**
+     * [heyCyanSkipLinkTuning] and [onProgress] reach the W630 (HeyCyan) transport only: the Live path
+     * retries a failed still once without the 2M PHY/MTU tuning, and shows the download progress
+     * ("received/total") while the thumbnail arrives.
+     */
+    suspend fun capture(
+        quality: ImageThumbnailQuality,
+        heyCyanSkipLinkTuning: Boolean = false,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): ByteArray = when (
         DeviceProfileStore.selectedClass(appContext)
     ) {
         DeviceClass.HEY_CYAN, DeviceClass.EYEVUE, DeviceClass.TUNEBUDS, DeviceClass.MENTRA_LIVE ->
-            GlassesAiPhotoCapture(appContext).capture(quality.sdkValue).jpeg
+            GlassesAiPhotoCapture(appContext).capture(
+                quality = quality.sdkValue,
+                heyCyanSkipLinkTuning = heyCyanSkipLinkTuning,
+                heyCyanProgress = onProgress,
+            ).jpeg
         else -> error("Selected glasses do not support automatic Live images")
+    }
+
+    /**
+     * The glasses confirmed the still but the thumbnail transfer died: re-request its packets only,
+     * so the retry costs no second shutter sound.
+     */
+    suspend fun retryThumbnail(
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): ByteArray {
+        check(DeviceProfileStore.selectedClass(appContext) == DeviceClass.HEY_CYAN) {
+            "Only the W630 keeps a confirmed still for a thumbnail retry"
+        }
+        return HeyCyanPhotoCapture.retryThumbnail(onProgress = onProgress)
     }
 
     /** Reads the thumbnail already taken by the glasses' physical AI-photo button. */

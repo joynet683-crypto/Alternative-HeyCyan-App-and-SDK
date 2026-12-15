@@ -1,5 +1,6 @@
 package com.fersaiyan.cyanbridge.glasses
 
+import android.util.Log
 import com.oudmon.ble.base.bluetooth.BleOperateManager
 import com.oudmon.ble.base.communication.LargeDataHandler
 import com.oudmon.ble.base.communication.bigData.resp.GlassesDeviceNotifyListener
@@ -10,7 +11,40 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
-class HeyCyanPhotoReadyTimeoutException : IllegalStateException("Glasses did not confirm a fresh photo")
+class HeyCyanPhotoReadyTimeoutException(
+    message: String = "Glasses did not confirm a fresh photo",
+) : IllegalStateException(message)
+
+/**
+ * The last few `7_104` notifications seen while a still was requested, newest last.
+ *
+ * The glasses confirm a fresh photo with `loadData[6] == 0x02`. When that never arrives, the other
+ * notifications are the only evidence of what the glasses did send, so the newest three go into the
+ * timeout message ("Glasses did not confirm 0x02 (seen: …)") and into logcat, which makes a field
+ * report ("shutter sounds, no photo") diagnosable without a debug build.
+ */
+object HeyCyanPhotoNotifyTrace {
+    private const val TAG = "HeyCyanPhoto"
+    private const val KEEP = 3
+    private val recent = ArrayDeque<String>()
+
+    fun record(loadData: ByteArray) {
+        val head = loadData.take(10).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        val line = "len=${loadData.size} [$head]"
+        synchronized(this) {
+            recent.addLast(line)
+            while (recent.size > KEEP) recent.removeFirst()
+        }
+        Log.i(TAG, "7_104 notify $line")
+    }
+
+    fun clear() = synchronized(this) { recent.clear() }
+
+    /** `none` before any notification arrived, else the kept notifications joined by `|`. */
+    fun describe(): String = synchronized(this) {
+        if (recent.isEmpty()) "none" else recent.joinToString(" | ")
+    }
+}
 
 /** One capture owner, fresh-photo waiter and thumbnail receiver for background consumers. */
 object HeyCyanPhotoCapture {
@@ -19,11 +53,32 @@ object HeyCyanPhotoCapture {
 
     data class Photo(val jpeg: ByteArray, val commandAtMs: Long, val photoReadyAtMs: Long)
 
-    suspend fun capture(quality: Int, settleMs: Long = 250, shutter: Boolean = true): Photo =
-        owner.capture(quality, settleMs, shutter)
+    /**
+     * Configure → shutter → wait for `0x02` → download the thumbnail.
+     *
+     * [skipLinkTuning] leaves the link alone (no 2M PHY, no MTU 517): on some W630 units those
+     * requests unsettle an already working connection, so the Live path retries a failed capture once
+     * without them. [onProgress] reports (packets received, packets total) while the thumbnail comes in.
+     */
+    suspend fun capture(
+        quality: Int,
+        settleMs: Long = 250,
+        shutter: Boolean = true,
+        skipLinkTuning: Boolean = false,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): Photo = owner.capture(quality, settleMs, shutter, skipLinkTuning, onProgress)
 
     /** Only call in response to an unowned, fresh physical-photo notification. */
     suspend fun receiveHardwarePhoto(): ByteArray = owner.receiveHardwarePhoto()
+
+    /**
+     * The glasses already confirmed the still (`0x02`): ask again for its packets only — no quality
+     * command, no second shutter sound — for a transfer that failed half way.
+     */
+    suspend fun retryThumbnail(
+        settleMs: Long = 250,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): ByteArray = owner.retryThumbnail(settleMs, onProgress)
 }
 
 internal class HeyCyanCaptureOwner(
@@ -39,6 +94,7 @@ internal class HeyCyanCaptureOwner(
         val sdk = LargeDataHandler.getInstance()
         val listener = object : GlassesDeviceNotifyListener() {
             override fun parseData(cmdType: Int, response: GlassesDeviceNotifyRsp) {
+                HeyCyanPhotoNotifyTrace.record(response.loadData)
                 if (response.loadData.size > 6 && response.loadData[6].toInt() == 0x02) {
                     onReady(System.currentTimeMillis())
                 }
@@ -48,20 +104,35 @@ internal class HeyCyanCaptureOwner(
     },
     private val unlisten: () -> Unit = { LargeDataHandler.getInstance().removeOutDeviceListener(7_104) },
     private val receive: (suspend (Long) -> ByteArray)? = null,
-    private val photoReadyTimeoutMs: Long = 5_000,
+    /**
+     * The glasses answer a shutter within a second or two on a good link; 7.5 s covers a retried
+     * command on a crowded 2.4 GHz band before the turn gives up on the still.
+     */
+    private val photoReadyTimeoutMs: Long = 7_500,
 ) {
     private val active = AtomicBoolean(false)
     fun isActive(): Boolean = active.get()
 
-    suspend fun capture(quality: Int, settleMs: Long, shutter: Boolean): HeyCyanPhotoCapture.Photo =
+    suspend fun capture(
+        quality: Int,
+        settleMs: Long,
+        shutter: Boolean,
+        skipLinkTuning: Boolean = false,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): HeyCyanPhotoCapture.Photo =
         withPermit { permit ->
             val ready = CompletableDeferred<Long>()
             val started = System.currentTimeMillis()
             try {
                 require(quality in 0..5)
+                HeyCyanPhotoNotifyTrace.clear()
                 listen { ready.complete(it) }
                 check(GlassesSessionCoordinator.isBackgroundCommandActive(permit))
-                if (receive == null) com.fersaiyan.cyanbridge.devices.heycyan.HeyCyanLinkTuning.beforePhoto()
+                if (receive == null && !skipLinkTuning) {
+                    com.fersaiyan.cyanbridge.devices.heycyan.HeyCyanLinkTuning.beforePhoto()
+                } else if (skipLinkTuning) {
+                    Log.i(TAG, "Link tuning skipped for this capture (2M PHY/MTU can unsettle some links)")
+                }
                 configure(quality)
                 if (shutter) {
                     delay(250)
@@ -69,9 +140,11 @@ internal class HeyCyanCaptureOwner(
                     trigger()
                 }
                 val readyAt = withTimeoutOrNull(photoReadyTimeoutMs) { ready.await() }
-                    ?: throw HeyCyanPhotoReadyTimeoutException()
+                    ?: throw HeyCyanPhotoReadyTimeoutException(
+                        "Glasses did not confirm 0x02 (seen: ${HeyCyanPhotoNotifyTrace.describe()})",
+                    )
                 check(GlassesSessionCoordinator.isBackgroundCommandActive(permit))
-                HeyCyanPhotoCapture.Photo(receiveThumbnail(settleMs, permit), started, readyAt)
+                HeyCyanPhotoCapture.Photo(receiveThumbnail(settleMs, permit, onProgress), started, readyAt)
             } finally {
                 unlisten()
             }
@@ -81,13 +154,32 @@ internal class HeyCyanCaptureOwner(
         receiveThumbnail(250, permit)
     }
 
-    private suspend fun receiveThumbnail(settleMs: Long, permit: BackgroundGlassesCommandPermit): ByteArray =
-        receive?.invoke(settleMs) ?: HeyCyanThumbnailReceiver(
+    /** A failed thumbnail transfer of a still the glasses already confirmed: packets only, no shutter. */
+    suspend fun retryThumbnail(
+        settleMs: Long,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): ByteArray = withPermit { permit -> receiveThumbnail(settleMs, permit, onProgress) }
+
+    private suspend fun receiveThumbnail(
+        settleMs: Long,
+        permit: BackgroundGlassesCommandPermit,
+        onProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): ByteArray {
+        val report = onProgress
+        // The receiver also reports milliseconds per packet; the Live screen only needs the counts.
+        val receiverProgress: ((Int, Int, Long) -> Unit)? = if (report == null) {
+            null
+        } else {
+            { received, total, _ -> report(received, total) }
+        }
+        return receive?.invoke(settleMs) ?: HeyCyanThumbnailReceiver(
             valid = { GlassesSessionCoordinator.isBackgroundCommandActive(permit) },
             // Packets are matched by index, so a short quiet window is enough before handing the photo on.
             quietMs = 200,
             resume = com.fersaiyan.cyanbridge.devices.heycyan.HeyCyanLinkTuning.resumeFetch(),
+            onProgress = receiverProgress,
         ).receive(settleMs)
+    }
 
     private suspend fun <T> withPermit(block: suspend (BackgroundGlassesCommandPermit) -> T): T {
         check(connected()) { "Glasses are not connected" }
@@ -100,5 +192,9 @@ internal class HeyCyanCaptureOwner(
                 if (claimed) active.set(false)
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "HeyCyanPhoto"
     }
 }

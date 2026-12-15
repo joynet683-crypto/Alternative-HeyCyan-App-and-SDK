@@ -17,21 +17,34 @@ class GlassesAiPhotoCapture(context: Context) {
 
     /** One family's AI-photo transport. */
     private fun interface Source {
-        suspend fun capture(context: Context, quality: Int, settleMs: Long, heyCyanShutter: Boolean): Photo
+        suspend fun capture(
+            context: Context,
+            quality: Int,
+            settleMs: Long,
+            heyCyanShutter: Boolean,
+            heyCyanSkipLinkTuning: Boolean,
+            heyCyanProgress: ((received: Int, total: Int) -> Unit)?,
+        ): Photo
     }
 
-    suspend fun capture(quality: Int, settleMs: Long = 250, heyCyanShutter: Boolean = true): Photo {
+    suspend fun capture(
+        quality: Int,
+        settleMs: Long = 250,
+        heyCyanShutter: Boolean = true,
+        heyCyanSkipLinkTuning: Boolean = false,
+        heyCyanProgress: ((received: Int, total: Int) -> Unit)? = null,
+    ): Photo {
         val device = DeviceProfileStore.selectedClass(appContext)
         val source = sources[device]
             ?.takeIf { GlassesFamilyProfiles.forClass(device).supports(GlassesCapability.AI_PHOTO_CAPTURE) }
             ?: error("Selected glasses do not support native AI-photo capture")
-        return source.capture(appContext, quality, settleMs, heyCyanShutter)
+        return source.capture(appContext, quality, settleMs, heyCyanShutter, heyCyanSkipLinkTuning, heyCyanProgress)
     }
 
     private companion object {
         /** Native paths other than HeyCyan have one verified quality and no exposure timestamp. */
         fun nativeSource(device: DeviceClass, capture: suspend (Context) -> ByteArray) =
-            Source { context, _, _, _ ->
+            Source { context, _, _, _, _, _ ->
                 val commandedAt = System.currentTimeMillis()
                 val jpeg = capture(context)
                 check(DeviceProfileStore.selectedClass(context) == device) { "Glasses selection changed during capture" }
@@ -39,8 +52,8 @@ class GlassesAiPhotoCapture(context: Context) {
             }
 
         val sources: Map<DeviceClass, Source> = mapOf(
-            DeviceClass.HEY_CYAN to Source { _, quality, settleMs, heyCyanShutter ->
-                val photo = HeyCyanPhotoCapture.capture(quality, settleMs, heyCyanShutter)
+            DeviceClass.HEY_CYAN to Source { _, quality, settleMs, heyCyanShutter, skipLinkTuning, progress ->
+                val photo = HeyCyanPhotoCapture.capture(quality, settleMs, heyCyanShutter, skipLinkTuning, progress)
                 Photo(photo.jpeg, photo.commandAtMs, photo.photoReadyAtMs)
             },
             DeviceClass.EYEVUE to nativeSource(DeviceClass.EYEVUE) { EyevueManager.getInstance(it).capturePhotoForAi() },

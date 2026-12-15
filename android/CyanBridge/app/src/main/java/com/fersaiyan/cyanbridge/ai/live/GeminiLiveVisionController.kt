@@ -15,6 +15,8 @@ import com.fersaiyan.cyanbridge.ai.vision.ImageQuestionPreferences
 import com.fersaiyan.cyanbridge.ai.image.ImageThumbnailQuality
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.devices.metarayban.MetaRaybanManager
+import com.fersaiyan.cyanbridge.glasses.HeyCyanPhotoReadyTimeoutException
+import com.fersaiyan.cyanbridge.glasses.HeyCyanThumbnailTransferException
 import com.fersaiyan.cyanbridge.shared.devices.DeviceClass
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -351,7 +353,7 @@ class GeminiLiveVisionController(
         phoneCameraActive = true
         lastGatedFrameMs = 0L
         lastSentSignature = null
-        onStatus("폰 카메라 Live: 휴대전화 카메라로 봅니다 (안경 미연결, ${AssistantSecretary.frameGateDescription(appContext)})")
+        onStatus("폰 카메라 Live: 휴대전화 카메라로 봅니다 (${PhoneCameraLive.visionSourceNote(appContext)}, ${AssistantSecretary.frameGateDescription(appContext)})")
         startAssistantGating(always = true)
     }
 
@@ -666,29 +668,21 @@ class GeminiLiveVisionController(
             var captured = false
             var captureError: Throwable? = null
             try {
-                onStatus("Glasses vision: capturing a fresh still while you speak")
+                onStatus(STILL_WAITING)
                 // EyeVue over its BLE mic: the reply's tail on A2DP would slow the BLE photo.
                 if (client.glassesBleInputActive) client.awaitReplyAudioDrained(REPLY_DRAIN_WAIT_MS)
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        // Live stills arrive while the user speaks: no larger than Clearer, so they land
-                        // before the turn ends (Detailed doubles the BLE download).
-                        val chosen = ImageQuestionPreferences.thumbnailQuality(appContext)
-                        val live = if (chosen.sdkValue > ImageThumbnailQuality.CLEARER.sdkValue) ImageThumbnailQuality.CLEARER else chosen
-                        GeminiLiveGlassesImageCapture(appContext).capture(live)
-                    }
-                }
+                val result = captureAutomaticStill()
                 result.onSuccess { jpeg ->
                     captured = true
                     if (active) {
                         feedGazeFixJpeg(jpeg, System.currentTimeMillis())
                         val sent = if (client.labelledStills()) client.sendLabelledStill(jpeg) else client.sendVideoFrame(jpeg)
-                        if (sent) onStatus("Glasses vision: fresh still queued")
-                        else onStatus("Glasses vision: image was not queued; Live connection is not ready")
+                        if (sent) onStatus("안경 시야: 새 사진 ${jpeg.size / 1024}KB — Gemini로 보냄")
+                        else onStatus("안경 시야: 사진은 받았지만 Live 연결이 준비되지 않아 보내지 못했습니다")
                     }
                 }.onFailure { error ->
                     captureError = error
-                    if (active) onStatus("Glasses vision: ${error.message ?: "automatic still unavailable"}")
+                    if (active) onStatus("안경 시야: 사진을 받지 못했습니다 — ${stillFailureReason(error)}")
                 }
             } finally {
                 client.recordVisionCaptureFinished(captured, captureError)
@@ -698,6 +692,55 @@ class GeminiLiveVisionController(
                 else client.cancelDeferredVisualContext()
             }
         }
+    }
+
+    /**
+     * One per-turn still, with a single W630 retry:
+     *
+     * - the shutter or its `0x02` confirmation never arrived: ask for the photo once more with the link
+     *   tuning skipped, because 2M PHY / MTU 517 can unsettle an otherwise working W630 connection;
+     * - `0x02` arrived but the thumbnail download died: the still already exists on the glasses, so
+     *   only its packets are requested again (no second shutter sound).
+     *
+     * Other glasses families keep their single attempt.
+     */
+    private suspend fun captureAutomaticStill(): Result<ByteArray> {
+        val capture = GeminiLiveGlassesImageCapture(appContext)
+        val chosen = ImageQuestionPreferences.thumbnailQuality(appContext)
+        // Live stills arrive while the user speaks: no larger than Clearer, so they land before the
+        // turn ends (Detailed doubles the BLE download).
+        val live = if (chosen.sdkValue > ImageThumbnailQuality.CLEARER.sdkValue) ImageThumbnailQuality.CLEARER else chosen
+        val progress = stillProgressReporter()
+        val first = withContext(Dispatchers.IO) { runCatching { capture.capture(live, onProgress = progress) } }
+        val firstError = first.exceptionOrNull() ?: return first
+        if (deviceClass != DeviceClass.HEY_CYAN || !active) return first
+        val thumbnailFailed = firstError is HeyCyanThumbnailTransferException
+        onStatus(
+            if (thumbnailFailed) "안경 시야: 사진 전송이 끊겨 같은 사진을 다시 요청합니다"
+            else "안경 시야: 촬영 응답이 없어 링크 튜닝 없이 한 번 더 시도합니다",
+        )
+        Log.w(TAG, "Automatic still failed (${firstError.message}); retrying once", firstError)
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                if (thumbnailFailed) capture.retryThumbnail(onProgress = progress)
+                else capture.capture(live, heyCyanSkipLinkTuning = true, onProgress = progress)
+            }
+        }
+    }
+
+    /** `안경 사진 수신 중 (received/total)`, throttled: the download reports every packet. */
+    private fun stillProgressReporter(): (Int, Int) -> Unit = { received, total ->
+        if (received == 1 || received == total || received % 5 == 0) {
+            scope.launch { if (active) onStatus("안경 시야: 안경 사진 수신 중 ($received/$total)") }
+        }
+    }
+
+    /** A failed still as one Korean line the user can act on. */
+    private fun stillFailureReason(error: Throwable): String = when (error) {
+        is HeyCyanPhotoReadyTimeoutException ->
+            "안경이 촬영을 확인하지 못했습니다 (${error.message})"
+        is HeyCyanThumbnailTransferException -> "사진 전송이 중간에 끊겼습니다"
+        else -> error.message ?: "자동 안경 사진을 쓸 수 없습니다"
     }
 
     private fun startMetaLiveFrames() {
@@ -812,6 +855,8 @@ class GeminiLiveVisionController(
         const val PHONE_FRAME_MAX_AGE_MS = 2_500L
         const val END_PHOTO_DEBOUNCE_MS = 400L
         const val TAG = "GeminiLiveVision"
+        /** Shown from the shutter command until the thumbnail is in (or the retry gives up). */
+        const val STILL_WAITING = "안경 시야: 안경 촬영 응답 대기 중..."
         const val MAX_FRAME_EDGE_PX = 768
         const val JPEG_QUALITY = 72
         /** A live frame older than this is stale (stream stalled); a still is taken instead. */

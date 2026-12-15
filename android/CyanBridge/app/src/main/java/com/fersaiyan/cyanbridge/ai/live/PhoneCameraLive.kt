@@ -52,6 +52,19 @@ object PhoneCameraLive {
         runCatching { AssistantPrefs.AssistantSecretary.phoneCameraLive[context.applicationContext] = enabled }
     }
 
+    /**
+     * "안경 연결 시에도 폰 카메라로 보기": the glasses stay the audio path (Bluetooth headset) while
+     * the phone's own camera supplies the image. Useful because the W630's 1.5 Mbit/s Wi-Fi video
+     * stream and its SCO voice interfere on the 2.4 GHz band.
+     */
+    fun forceWithGlasses(context: Context): Boolean =
+        runCatching { AssistantPrefs.AssistantSecretary.phoneCameraForceWithGlasses[context.applicationContext] }
+            .getOrDefault(false)
+
+    fun setForceWithGlasses(context: Context, enabled: Boolean) {
+        runCatching { AssistantPrefs.AssistantSecretary.phoneCameraForceWithGlasses[context.applicationContext] = enabled }
+    }
+
     /** True when a glasses camera of the selected family is actually connected right now. */
     fun glassesConnected(context: Context): Boolean {
         val deviceClass = DeviceProfileStore.selectedClass(context)
@@ -66,8 +79,14 @@ object PhoneCameraLive {
         }
     }
 
-    /** The phone camera takes over only when it is enabled and no glasses camera is connected. */
-    fun shouldUse(context: Context): Boolean = isEnabled(context) && !glassesConnected(context)
+    /** The phone camera takes over when it is enabled and no glasses camera is connected, or when
+     *  "안경 연결 시에도 폰 카메라로 보기" keeps the glasses as the audio path only. */
+    fun shouldUse(context: Context): Boolean =
+        isEnabled(context) && (forceWithGlasses(context) || !glassesConnected(context))
+
+    /** What the preview label says about the glasses beside a phone-camera Live session. */
+    fun visionSourceNote(context: Context): String =
+        if (glassesConnected(context)) "안경은 오디오만" else "안경 미연결"
 
     fun hasPermission(context: Context): Boolean = ContextCompat.checkSelfPermission(
         context.applicationContext,
