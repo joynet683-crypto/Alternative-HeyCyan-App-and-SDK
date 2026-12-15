@@ -122,6 +122,11 @@ class GeminiDirectDestination : NavScreen() {
         /** 🌐 통역 시 음성·대화 자동 저장(기본 꺼짐): 통역을 시작할 때부터 저장할지. */
         val interpreterAutoSave: Boolean = false,
         val autoRecipe: Boolean = true,
+        /** 🧠 개인 기억 (P19): 메모·회의 요약·풀이 노트를 세션에 넣고 search_my_notes 로 찾는다. */
+        val personalMemory: Boolean = true,
+        val memoryCount: Int = 0,
+        /** 🧭 귀로 듣는 길안내 (P19): 회전을 음성으로 읽어 준다. */
+        val navVoice: Boolean = true,
         val lastMemoPath: String = "",
         val folders: Map<W630Folder, FolderSummary> = emptyMap(),
         val foldersLoading: Boolean = true,
@@ -177,6 +182,10 @@ class GeminiDirectDestination : NavScreen() {
     private var shortsBusy by mutableStateOf(false)
     private var shortsMessage by mutableStateOf("")
 
+    /** 🧠 개인 기억 미리보기: the digest the next Live session is given, or null while closed. */
+    private var memoryPreview by mutableStateOf<String?>(null)
+    private var memoryPreviewLoading by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refresh()
@@ -215,6 +224,8 @@ class GeminiDirectDestination : NavScreen() {
             phoneCameraLive = PhoneCameraLive.isEnabled(context),
             interpreterAutoSave = InterpreterMode.autoSave(context),
             autoRecipe = RecipeGuide.autoEnabled(context),
+            personalMemory = PersonalMemory.isEnabled(context),
+            navVoice = VoiceNavGuide.isVoiceEnabled(context),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
         )
         refreshFolders()
@@ -234,6 +245,11 @@ class GeminiDirectDestination : NavScreen() {
             }
             screen = screen.copy(folders = folders, foldersLoading = false)
         }
+        // 🧠 개인 기억: how many notes the assistant can actually answer from.
+        lifecycleScope.launch {
+            val count = runCatching { PersonalMemory.count(applicationContext) }.getOrDefault(0)
+            screen = screen.copy(memoryCount = count)
+        }
     }
 
     private fun setAssistantEnabled(enabled: Boolean) {
@@ -244,6 +260,20 @@ class GeminiDirectDestination : NavScreen() {
     private fun setAssistantMode(mode: AssistantMode) {
         AssistantSecretary.setMode(applicationContext, mode)
         refresh()
+    }
+
+    /**
+     * 🧠 기억 미리보기 (P19): builds the same digest a Live session receives, so the user can see
+     * exactly which of their notes the assistant starts from.
+     */
+    private fun previewMemoryDigest() {
+        if (memoryPreviewLoading) return
+        memoryPreviewLoading = true
+        lifecycleScope.launch {
+            val digest = runCatching { PersonalMemory.digest(applicationContext) }.getOrDefault("")
+            memoryPreview = digest.ifBlank { "아직 기억할 기록이 없습니다. 메모·회의 요약을 저장하면 여기에 모입니다." }
+            memoryPreviewLoading = false
+        }
     }
 
     private fun shortModeLabel(mode: AssistantMode): String = mode.shortLabel
@@ -338,6 +368,8 @@ class GeminiDirectDestination : NavScreen() {
             "\"도슨트 기록\"이라고 하면 art_docent 메모로 남깁니다."
         AssistantMode.TUTOR_COACH ->
             "과외 노트는 Documents/W630_Memos/TutorNotes/<과목>/<날짜>.md 에 쌓입니다."
+        AssistantMode.MEETING_SUMMARY ->
+            "요약은 Documents/W630_Memos/MeetingNotes/<날짜>.md 에 쌓이고, Live 화면의 📝 패널에서 📤 공유로 삼성 노트·카카오톡에 바로 보냅니다."
         else -> null
     }
 
@@ -1004,6 +1036,71 @@ class GeminiDirectDestination : NavScreen() {
                 )
             }
 
+            // ── 🧠 개인 기억 (P19) ────────────────────────────────────────────
+            PluginSettingsSectionTitle("🧠 개인 기억")
+            PluginSettingsCard {
+                PluginSwitchRow(
+                    label = "내 메모를 기억하고 답하기",
+                    checked = screen.personalMemory,
+                    onCheckedChange = { enabled ->
+                        PersonalMemory.setEnabled(applicationContext, enabled)
+                        refresh()
+                    },
+                )
+                Text(
+                    if (screen.personalMemory) {
+                        "켜짐: 이 휴대전화에 저장된 메모·회의 요약·풀이·과외 노트 ${screen.memoryCount}건을 Live가 알고 시작합니다. " +
+                            "\"내가 아까 찍은 메모 뭐였지\", \"지난 회의 결정사항 알려 줘\"라고 물으면 실제 기록에서 찾아 답합니다."
+                    } else {
+                        "꺼짐: Live는 저장된 노트를 읽지 않고, 기록을 묻는 질문에도 내 기록을 근거로 답하지 않습니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = ::previewMemoryDigest,
+                    enabled = screen.personalMemory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("w630_memory_preview"),
+                ) { Text("🧠 기억 미리보기 · Live가 아는 내 기록") }
+                Text(
+                    "기록은 휴대전화(Documents/W630_Memos)에만 있고, 켜져 있는 동안에만 세션 프롬프트와 검색 결과로 쓰입니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // ── 🧭 음성 길안내 (P19) ──────────────────────────────────────────
+            PluginSettingsSectionTitle("🧭 음성 길안내")
+            PluginSettingsCard {
+                PluginSwitchRow(
+                    label = "귀로 듣는 단계별 안내",
+                    checked = screen.navVoice,
+                    onCheckedChange = { enabled ->
+                        VoiceNavGuide.setVoiceEnabled(applicationContext, enabled)
+                        refresh()
+                    },
+                )
+                Text(
+                    if (screen.navVoice) {
+                        "켜짐: 목적지를 말하면 무료 공개 지도(OSRM·Valhalla)로 단계별 경로를 받아, 회전 400·180·60·15미터 전에 " +
+                            "\"약 80미터 앞에서 우회전입니다\"처럼 읽고, 도착하면 \"목적지 부근에 도착했습니다\"라고 알려 줍니다."
+                    } else {
+                        "꺼짐: 단계별 안내를 읽지 않고, 네이버 지도·카카오맵 등 지도 앱 안내만 사용합니다."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "걷기·자전거·운전 경로를 받고, 대중교통은 단계 API가 없어 지도 앱이 안내합니다. " +
+                        "Live 중에는 \"~까지 길 안내해 줘\"로, 화면에서는 Live의 🧭 길안내 버튼으로 시작합니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             // ── 🍳 요리 안내 ──────────────────────────────────────────────────
             PluginSettingsSectionTitle("🍳 요리 안내")
             PluginSettingsCard {
@@ -1158,6 +1255,33 @@ class GeminiDirectDestination : NavScreen() {
             )
         }
 
+        // 🧠 기억 미리보기 (P19): exactly what the next Live session is told it may remember.
+        memoryPreview?.let { digest ->
+            AlertDialog(
+                onDismissRequest = { memoryPreview = null },
+                title = { Text("🧠 기억 미리보기") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(digest, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = {
+                            W630NoteShare.copyText(applicationContext, digest)
+                            Toast.makeText(this@GeminiDirectDestination, "기억 목록을 복사했습니다", Toast.LENGTH_SHORT).show()
+                        }) { Text("복사") }
+                        TextButton(onClick = { memoryPreview = null }) { Text("닫기") }
+                    }
+                },
+            )
+        }
+
         viewerFolder?.let { folder ->
             FolderViewerDialog(
                 folder = folder,
@@ -1270,7 +1394,18 @@ class GeminiDirectDestination : NavScreen() {
             },
             confirmButton = {
                 Row {
-                    TextButton(onClick = { shareFile(sheet.file) }) { Text("공유") }
+                    TextButton(onClick = { W630NoteShare.shareNoteFile(this@GeminiDirectDestination, W630DocumentStore(applicationContext), sheet.file) }) {
+                        Text("📤 텍스트 공유")
+                    }
+                    TextButton(onClick = {
+                        val copied = W630NoteShare.copyText(applicationContext, sheet.body)
+                        Toast.makeText(
+                            this@GeminiDirectDestination,
+                            if (copied) "본문을 복사했습니다" else "복사할 본문이 없습니다",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }) { Text("📋 복사") }
+                    TextButton(onClick = { shareFile(sheet.file) }) { Text("파일" ) }
                     TextButton(onClick = { openExternal(sheet.file) }) { Text("외부 앱") }
                 }
             },

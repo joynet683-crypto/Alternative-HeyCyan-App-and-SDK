@@ -51,7 +51,7 @@ class W630HelpDestination : NavScreen() {
                     ) { Text("Live 시작") }
                 }
 
-                PluginSettingsSectionTitle("1. AI 비서관 모드 9가지")
+                PluginSettingsSectionTitle("1. AI 비서관 모드 10가지")
                 PluginSettingsCard {
                     HelpRow("기본", "묻는 말에만 2문장으로 답합니다. 프레임 자동 " + cadence(AssistantMode.DEFAULT))
                     Spacer(Modifier.height(8.dp))
@@ -70,6 +70,8 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("🎨 도슨트", "그림·전시물을 3초 이상 바라보면 작품 해설을 20~30초 들려주고 \"도슨트 기록\"으로 남깁니다. 프레임 자동 " + cadence(AssistantMode.ART_DOCENT))
                     Spacer(Modifier.height(8.dp))
                     HelpRow("🎓 과외", "고등학생 1:1 과외: 펜으로 밑줄·동그라미한 영어 단어·문장을 바로 해설하고, 수학은 3단계 힌트·오답 첨삭으로 이끕니다. 프레임 자동 " + cadence(AssistantMode.TUTOR_COACH))
+                    Spacer(Modifier.height(8.dp))
+                    HelpRow("📝 회의", "회의·칠판·안건을 비추고 요청하면 핵심 안건·결정사항·할 일로 정리해 회의 노트에 저장하고, 📤 한 번으로 삼성 노트·카카오톡에 보냅니다. 프레임 자동 " + cadence(AssistantMode.MEETING_SUMMARY))
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "모드는 설정 → Gemini 직접 연결의 칩이나 Live 화면의 '📖 모드' 버튼에서 바꿉니다. " +
@@ -185,11 +187,45 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("1-5. 📌 고정 모드 · 📝 메모 필터 · ⏱ 절전")
+                PluginSettingsSectionTitle("1-5. 📝 회의·칠판 요약과 바로 보내기")
+                PluginSettingsCard {
+                    Text(
+                        "회의 자리·화이트보드·인쇄된 안건·강의 슬라이드를 비추고 \"회의 요약\", \"회의록 정리해 줘\", " +
+                            "\"칠판 정리\"라고 말하거나 Live 화면의 '📝 회의 요약 · 지금 화면 정리' 버튼을 누르면, 화면에 실제로 읽히는 내용을 " +
+                            "네 갈래(한 줄 요약 · 핵심 안건 · 결정사항 · 할 일)로 나누어 정리합니다.\n" +
+                            "· 저장 위치: Documents/W630_Memos/MeetingNotes/<날짜>.md — 하루 한 파일에 [시각] 제목으로 이어 붙고, 그 순간의 " +
+                            "카메라 사진(meeting_<날짜_시각>.jpg)이 함께 저장됩니다(옵시디언에서 바로 보입니다).\n" +
+                            "· 결정되지 않고 논의만 된 것은 결정사항이 아니라 핵심 안건에 '논의 중'으로 남깁니다. 화면에 담당자·기한이 보이면 " +
+                            "할 일에 함께 적고, 보이지 않으면 지어내지 않습니다.\n" +
+                            "· 글씨가 흐리면 저장하지 않고 \"화면이 흐려 글씨를 읽기 어렵습니다. 조금 더 가까이 비춰 주세요.\"라고만 안내합니다.\n" +
+                            "· Live 화면 아래 📝 패널에 방금 정리한 요약이 뜨고, 📤 공유(안드로이드 공유 시트 → 삼성 노트·카카오톡·문자), " +
+                            "📋 복사(클립보드), ✍️ 지금 요약, 📂 메모 폴더 버튼이 있습니다. 메모 뷰어에서도 '📤 텍스트 공유'와 '📋 복사'로 " +
+                            "본문을 그대로 보낼 수 있습니다(마크다운 기호 없이 읽기 좋은 글로).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("1-6. 🧠 개인 기억 (내 메모로 답하기)")
+                PluginSettingsCard {
+                    Text(
+                        "이 휴대전화에 저장된 메모·회의 요약·풀이 노트·과외 노트·분실물 기록을 Live가 알고 시작합니다. " +
+                            "\"내가 아까 찍은 메모 뭐였지\", \"지난 회의 결정사항 알려 줘\", \"저번에 정리한 오답\", \"내가 어디 뒀다고 했지\"처럼 " +
+                            "물으면 search_my_notes 도구로 실제 기록을 찾아 날짜와 함께 1~2문장으로 답합니다. 기록에 없으면 지어내지 않고 " +
+                            "\"기록에서 찾지 못했어요\"라고 말합니다.\n" +
+                            "· 설정 → Gemini 직접 연결 → 🧠 개인 기억에서 켜고 끌 수 있고(기본 켜짐), '🧠 기억 미리보기'로 Live가 받는 목록을 " +
+                            "그대로 확인할 수 있습니다.\n" +
+                            "· 기록은 Documents/W630_Memos에만 있고, 켜져 있는 동안에만 세션 프롬프트와 검색 결과로 쓰입니다(본인 Gemini 키).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PluginSettingsSectionTitle("1-7. 📌 고정 모드 · 📝 메모 필터 · ⏱ 절전")
                 PluginSettingsCard {
                     HelpRow("📌 즐겨찾기 모드", "설정 → Gemini 직접 연결에서 최대 4개까지 고정하면, 설정 칩과 Live '📖 모드' 목록 맨 앞에 📌 로 나옵니다")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("📝 메모 칩", "메모 목록 위의 전체 · 일반 메모 · 🎙️ 북마크 · 🔍 분실물 · 📚 풀이노트 · 🎓 과외노트 칩으로 종류별로 골라 봅니다")
+                    HelpRow("📝 메모 칩", "메모 목록 위의 전체 · 일반 메모 · 📝 회의노트 · 🎙️ 북마크 · 🔍 분실물 · 📚 풀이노트 · 🎓 과외노트 칩으로 종류별로 골라 봅니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("⏱ 01:23 · 🖼 12장", "Live 중 오른쪽 위에 이번 세션의 경과 시간과 보낸 사진 장수가 뜹니다")
                     Spacer(Modifier.height(6.dp))
@@ -251,6 +287,10 @@ class W630HelpDestination : NavScreen() {
                             "카메라 화면을 함께 보며 다음 10~20미터에서 할 행동을 한 문장으로 안내합니다.\n" +
                             "· 위치 권한을 한 번 허용해야 GPS 안내가 켜집니다(지도 앱만 쓰면 권한 없이도 됩니다).\n" +
                             "· 화면 위에 '📍 사남면 · 북동쪽' 칩이 뜨고, 위치가 크게 바뀔 때만 짧게 말합니다.\n" +
+                            "· 🎧 귀로 듣는 단계별 안내(P19): 목적지를 말하면 무료 공개 지도(OSRM·Valhalla)로 수십 단계의 경로를 받아, " +
+                            "회전 400·180·60·15미터 전에 \"약 80미터 앞에서 우회전입니다\"처럼 읽고, 도착하면 \"목적지 부근에 도착했습니다\"라고 알립니다. " +
+                            "화면 위 초록 칩에 '↱ 80m 뒤 우회전 · 1.2킬로미터 남음'이 함께 뜨고, 음성은 설정 → Gemini 직접 연결 → 🧭 음성 길안내에서 끌 수 있습니다. " +
+                            "걷기·자전거·운전 경로를 받고, 대중교통은 단계 API가 없어 지도 앱이 안내합니다(경로를 못 받으면 지도 앱 안내만 사용).\n" +
                             "· \"길안내 그만\", \"다 왔어\"라고 하면 끝납니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

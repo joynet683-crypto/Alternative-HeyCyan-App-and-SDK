@@ -37,11 +37,18 @@ object NavigationPrompt {
         append("이 지시 자체에는 답하지 말고, 다음 위치 업데이트나 사용자 발화부터 안내하십시오.")
     }
 
-    fun update(fix: LiveLocationFix): String = buildString {
+    fun update(fix: LiveLocationFix, voiceGuided: Boolean = false): String = buildString {
         append("[GPS 위치 업데이트] ")
         append(fix.describe())
         append(". 시각 ")
         append(TIME.format(LocalDateTime.now()))
+        if (voiceGuided) {
+            // 🧭 귀로 듣는 길안내 (P19) 가 회전을 직접 읽고 있으므로, 세션은 침묵을 유지한다.
+            append(". 지금은 앱의 단계별 음성 안내가 나가고 있습니다. 이 업데이트에는 답하지 말고, ")
+            append("사용자가 길을 물을 때만 이 경로를 기준으로 한 문장으로 답하십시오. ")
+            append("차나 사람이 다가오는 등 위험이 보이면 안내보다 먼저 짧게 알리십시오.")
+            return@buildString
+        }
         append(". 지금 카메라 화면과 이 위치·방향을 함께 판단해, 다음 행동을 한 문장(40~50자)으로 안내하십시오. ")
         append("경로를 벗어났거나 방향이 반대면 한 문장으로 바로잡아 주고, 위험이 보이면 안내보다 먼저 알리십시오. ")
         append("새로 볼 것이 없으면 짧게 침묵하십시오.")
@@ -61,6 +68,8 @@ data class NavigationUiState(
     /** The one-line chip: "📍 사남면 · 북동쪽". */
     val line: String = "",
     val fix: LiveLocationFix? = null,
+    /** How the user travels; 대중교통 has no free step route and only uses the map app. */
+    val mode: NavTravelMode = NavTravelMode.TRANSIT,
 )
 
 /**
@@ -85,8 +94,17 @@ object NavigationMode {
     /**
      * Starts tracking and tells the session it is navigating. False when location permission is
      * missing: the map app can still be opened, and the caller asks for the permission.
+     *
+     * 🧭 음성 길안내 (P19) starts with the same fix: [VoiceNavGuide] fetches the turn-by-turn route in the
+     * background and speaks the maneuvers as the user moves; when there is no route (대중교통, an
+     * unknown place) the map app's own guidance stands alone.
      */
-    fun start(context: Context, destination: String?, onText: (String) -> Unit): Boolean {
+    fun start(
+        context: Context,
+        destination: String?,
+        mode: NavTravelMode = NavTravelMode.TRANSIT,
+        onText: (String) -> Unit,
+    ): Boolean {
         val appContext = context.applicationContext
         stop(notifySession = false)
         val newTracker = LiveLocationTracker(appContext) { fix -> onFix(appContext, fix) }
@@ -104,8 +122,10 @@ object NavigationMode {
             destination = destination?.trim().orEmpty(),
             line = chipLine(fix),
             fix = fix,
+            mode = mode,
         )
         onText(NavigationPrompt.opening(destination, fix))
+        VoiceNavGuide.start(appContext, destination?.trim().orEmpty(), mode, fix, onText)
         return true
     }
 
@@ -117,6 +137,7 @@ object NavigationMode {
         lastSentFix = null
         lastSentAtMs = 0L
         _state.value = NavigationUiState()
+        VoiceNavGuide.stop()
         if (wasActive && notifySession) sendText?.invoke(NavigationPrompt.stopped())
         sendText = null
     }
@@ -129,6 +150,8 @@ object NavigationMode {
     private fun onFix(context: Context, fix: LiveLocationFix) {
         val previous = lastSentFix
         _state.value = _state.value.copy(fix = fix, line = chipLine(fix))
+        // 🧭 귀로 듣는 길안내: every fix moves the turn-by-turn guide too (it speaks on its own).
+        VoiceNavGuide.onFix(fix)
         val now = System.currentTimeMillis()
         val moved = LiveLocationTracker.metersBetween(previous, fix)
         // A turn every 12 s when the user is actually moving, and a heartbeat every 30 s when
@@ -142,7 +165,7 @@ object NavigationMode {
         if (!due) return
         lastSentAtMs = now
         lastSentFix = fix
-        sendText?.invoke(NavigationPrompt.update(fix))
+        sendText?.invoke(NavigationPrompt.update(fix, voiceGuided = VoiceNavGuide.state.value.ready))
     }
 
     private fun chipLine(fix: LiveLocationFix?): String {
@@ -185,7 +208,7 @@ object NavigationMode {
  */
 interface NavigationBridge {
     /** "started" when GPS turns began, "needs_permission" when the user must allow location, else "failed". */
-    fun startGpsGuidance(destination: String?): String
+    fun startGpsGuidance(destination: String?, mode: NavTravelMode): String
 
     fun stopGpsGuidance()
 }

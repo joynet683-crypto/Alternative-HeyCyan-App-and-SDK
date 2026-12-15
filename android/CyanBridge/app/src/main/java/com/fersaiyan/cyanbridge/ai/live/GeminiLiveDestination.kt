@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -139,9 +140,10 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
             LiveLocationTracker.hasPermission(this)
         val destination = pendingNavigationDestination
+        val mode = pendingNavigationMode
         pendingNavigationDestination = null
         if (granted) {
-            startGpsGuidanceNow(destination)
+            startGpsGuidanceNow(destination, mode)
         } else {
             Toast.makeText(this, "위치 권한이 없어 지도 앱만 사용합니다", Toast.LENGTH_LONG).show()
         }
@@ -149,6 +151,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
 
     /** A destination waiting for the location permission answer. */
     private var pendingNavigationDestination: String? = null
+
+    /** How the waiting destination will be travelled. */
+    private var pendingNavigationMode: NavTravelMode = NavTravelMode.TRANSIT
 
     private lateinit var cameraCard: View
     private lateinit var cameraPreview: TextureView
@@ -159,6 +164,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var studyButton: MaterialButton
     private lateinit var docentButton: MaterialButton
     private lateinit var tutorButton: MaterialButton
+    private lateinit var meetingButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
@@ -237,18 +243,29 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             var tutorActive by remember {
                 mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.TUTOR_COACH)
             }
+            // 📝 회의·칠판 요약 (P19): the meeting panel appears only while that mode is active.
+            var meetingActive by remember {
+                mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.MEETING_SUMMARY)
+            }
             LaunchedEffect(Unit) {
                 while (true) {
-                    tutorActive = AssistantSecretary.mode(activity) == AssistantMode.TUTOR_COACH
+                    val mode = AssistantSecretary.mode(activity)
+                    tutorActive = mode == AssistantMode.TUTOR_COACH
+                    meetingActive = mode == AssistantMode.MEETING_SUMMARY
                     delay(700L)
                 }
             }
             val tutorState by TutorSessionState.state.collectAsState()
+            val meetingState by MeetingSummaryState.state.collectAsState()
             // The panel floats over the bottom of the screen: give the scroll content room so the
             // Stop button and the help text are never hidden behind it.
-            LaunchedEffect(tutorActive) {
+            LaunchedEffect(tutorActive, meetingActive) {
                 layout.findViewById<View>(R.id.gemini_live_content)?.let { content ->
-                    val pad = ((if (tutorActive) 264 else 24) * resources.displayMetrics.density).toInt()
+                    val pad = ((when {
+                        tutorActive -> 264
+                        meetingActive -> 268
+                        else -> 24
+                    }) * resources.displayMetrics.density).toInt()
                     content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, pad)
                 }
             }
@@ -264,6 +281,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (navigationState.active) NavigationStatusChip(navigationState.line)
+                        // 🧭 귀로 듣는 길안내 (P19): `↱ 80m 뒤 우회전 · 1.2킬로미터 남음`.
+                        val guideState by VoiceNavGuide.state.collectAsState()
+                        if (guideState.chip.isNotBlank()) NavGuideChip(guideState.chip)
                         GazeFixStatusChip()
                     }
                 }
@@ -318,6 +338,35 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         )
                     }
                 }
+                // 📝 회의·칠판 요약 (P19): the summary just saved, with 📤 공유 / 📋 복사 / ✍️ 지금 요약.
+                if (meetingActive) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        MeetingSummaryPanel(
+                            state = meetingState,
+                            onRequest = { askMeetingSummary() },
+                            onShare = {
+                                if (W630NoteShare.shareText(this@GeminiLiveDestination, meetingState.title, meetingState.plainText)) {
+                                    Toast.makeText(this@GeminiLiveDestination, "공유할 앱을 고르세요", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(this@GeminiLiveDestination, "공유할 내용이 아직 없습니다", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onCopy = {
+                                val copied = W630NoteShare.copyText(this@GeminiLiveDestination, meetingState.plainText)
+                                Toast.makeText(
+                                    this@GeminiLiveDestination,
+                                    if (copied) "회의 요약을 복사했습니다" else "복사할 내용이 아직 없습니다",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onOpenFolder = {
+                                if (!W630StorageActions.openFolder(this@GeminiLiveDestination, W630Folder.MEMOS)) {
+                                    Toast.makeText(this@GeminiLiveDestination, "파일 앱을 열지 못했습니다", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
         // A face-to-face interpreter keeps the phone awake on the table between two people.
@@ -355,11 +404,13 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         studyButton = findViewById(R.id.gemini_live_study)
         docentButton = findViewById(R.id.gemini_live_docent)
         tutorButton = findViewById(R.id.gemini_live_tutor)
+        meetingButton = findViewById(R.id.gemini_live_meeting)
         modeButton.setOnClickListener { chooseAssistantMode() }
         whisperButton.setOnClickListener { askWhisperTerm() }
         studyButton.setOnClickListener { askStudySolution() }
         docentButton.setOnClickListener { askDocentNarration() }
         tutorButton.setOnClickListener { askTutorMark() }
+        meetingButton.setOnClickListener { askMeetingSummary() }
         updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
@@ -470,7 +521,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             .show()
     }
 
-    /** Shows the mode on the button, and reveals 🎧 in the whisper mode, 📚 in the study mode, 🎨 in the docent mode, 🎓 in the tutor mode. */
+    /** Shows the mode on the button, and reveals 🎧 in the whisper mode, 📚 in the study mode, 🎨 in the docent mode, 🎓 in the tutor mode, 📝 in the meeting mode. */
     private fun updateModeButtons() {
         if (!::modeButton.isInitialized) return
         val mode = AssistantSecretary.mode(this)
@@ -484,6 +535,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
         if (::tutorButton.isInitialized) {
             tutorButton.visibility = if (mode == AssistantMode.TUTOR_COACH) View.VISIBLE else View.GONE
+        }
+        if (::meetingButton.isInitialized) {
+            meetingButton.visibility = if (mode == AssistantMode.MEETING_SUMMARY) View.VISIBLE else View.GONE
         }
     }
 
@@ -787,7 +841,107 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
     }
 
-    /** 🎧 용어/팩트: one tap asks for the most recent unfamiliar term or claim, one whispered line. */
+    // ── 📝 회의·칠판 요약 panel (P19) ─────────────────────────────────
+
+    /**
+     * The 📝 panel under the Live screen: the summary just saved as plain text (the exact text the
+     * share sheet sends), one-touch 📤 공유 / 📋 복사, a ✍️ 지금 요약 request and the memo folder.
+     * Shown only in [AssistantMode.MEETING_SUMMARY]; it can be folded to its badge line.
+     */
+    @Composable
+    private fun MeetingSummaryPanel(
+        state: MeetingSummaryUi,
+        onRequest: () -> Unit,
+        onShare: () -> Unit,
+        onCopy: () -> Unit,
+        onOpenFolder: () -> Unit,
+    ) {
+        var collapsed by remember { mutableStateOf(false) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(0xF2111619),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        state.badge,
+                        color = Color(0xFFFFE28A),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (collapsed) "▲" else "▼",
+                        color = Color(0xFF9FB3BC),
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .clickable { collapsed = !collapsed }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+                if (!collapsed) {
+                    Spacer(Modifier.height(6.dp))
+                    if (state.ready) {
+                        Text(
+                            state.plainText,
+                            color = Color(0xFFE6F7FB),
+                            fontSize = 12.sp,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text(
+                            "회의·칠판·안건을 화면에 담고 '회의 요약'이라고 말하거나 ✍️ 지금 요약을 누르세요. " +
+                                "핵심 안건·결정사항·할 일로 정리해 저장합니다.",
+                            color = Color(0xFF9FB3BC),
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TutorPanelChip("📤 공유", Modifier.weight(1f), onShare)
+                        TutorPanelChip("📋 복사", Modifier.weight(1f), onCopy)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TutorPanelChip("✍️ 지금 요약", Modifier.weight(1f), onRequest)
+                        TutorPanelChip("📂 메모 폴더", Modifier.weight(1f), onOpenFolder)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 📝 회의·칠판 요약 (P19): one tap sends `[MEETING_SUMMARY_REQUEST]` for the meeting, whiteboard or
+     * document in front of the camera — the same request the mode's voice command makes.
+     */
+    private fun askMeetingSummary() {
+        val prompt = SpecializedModePrompts.meetingSummaryRequest(MeetingKind.MEETING)
+        val running = session
+        if (sessionActive && running != null) {
+            running.sendPromptTurn(prompt)
+            statusView.text = "📝 회의·칠판을 읽고 정리하는 중"
+            return
+        }
+        if (running == null) {
+            Toast.makeText(this, "Live를 먼저 시작한 뒤 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        running.pendingPrompt = prompt
+        statusView.text = "📝 Live를 시작하고 회의·칠판을 정리합니다"
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /**
+     * 🎧 용어/팩트: one tap asks for the most recent unfamiliar term or claim, one whispered line.
+     */
     private fun askWhisperTerm() {
         val prompt = SpecializedModePrompts.whisperQuickRequest()
         val running = session
@@ -865,7 +1019,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 val mode = modes.getOrElse(modeSpinner.selectedItemPosition) { NavTravelMode.TRANSIT }
                 val app = NavigationHelper.openRoute(applicationContext, destination, mode)
                 if (app != null) Toast.makeText(this, "$app 열었습니다", Toast.LENGTH_SHORT).show()
-                startGpsGuidance(destination)
+                startGpsGuidance(destination, mode)
             }
             .setNegativeButton("취소", null)
             .show()
@@ -899,12 +1053,13 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
 
     // ── 🧭 길안내 bridge (voice tools and [LiveNavigationControl]) ──────────────────────
 
-    override fun startGpsGuidance(destination: String?): String {
+    override fun startGpsGuidance(destination: String?, mode: NavTravelMode): String {
         if (LiveLocationTracker.hasPermission(this)) {
-            startGpsGuidanceNow(destination)
+            startGpsGuidanceNow(destination, mode)
             return "started"
         }
         pendingNavigationDestination = destination
+        pendingNavigationMode = mode
         locationPermission.launch(
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
         )
@@ -913,8 +1068,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
 
     override fun stopGpsGuidance() = NavigationMode.stop()
 
-    private fun startGpsGuidanceNow(destination: String?) {
-        val started = NavigationMode.start(this, destination) { text -> session?.sendPromptTurn(text) }
+    private fun startGpsGuidanceNow(destination: String?, mode: NavTravelMode) {
+        val started = NavigationMode.start(this, destination, mode) { text -> session?.sendPromptTurn(text) }
         statusView.text = if (started) "📍 GPS·나침반 길안내" else "GPS를 시작하지 못했습니다(위치 서비스 확인)"
         if (!started) Toast.makeText(this, "GPS를 시작하지 못했습니다. 위치 서비스가 켜져 있는지 확인하세요.", Toast.LENGTH_LONG).show()
     }
@@ -953,6 +1108,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
             // 🎓 P18: a closed Live screen ends the study session's ladder (a new session starts at 대기).
             TutorSessionState.reset()
+            // 📝 P19: the meeting panel's last summary belongs to this screen.
+            MeetingSummaryState.clear()
             if (sessionActive) runCatching { viewModel.stop() }
         }
         if (::cameraCard.isInitialized) {
@@ -1092,9 +1249,9 @@ private class AndroidGeminiLiveSession(
      * 🧭 길안내 from a voice tool: the screen asks for the location permission when it has to, and
      * [NavigationMode] streams the GPS turns through [sendNavigationText].
      */
-    override fun startGpsGuidance(destination: String?): String {
-        LiveNavigationControl.host?.let { return it.startGpsGuidance(destination) }
-        return if (NavigationMode.start(context, destination, ::sendPromptTurn)) "started" else "needs_permission"
+    override fun startGpsGuidance(destination: String?, mode: NavTravelMode): String {
+        LiveNavigationControl.host?.let { return it.startGpsGuidance(destination, mode) }
+        return if (NavigationMode.start(context, destination, mode, ::sendPromptTurn)) "started" else "needs_permission"
     }
 
     override fun stopGpsGuidance() = NavigationMode.stop()
@@ -1170,6 +1327,8 @@ private class AndroidGeminiLiveSession(
         addAll(GeminiLiveTools.INTERPRETER_TOOLS)
         // 🧭 길안내 works on every route, the map app and the GPS need no model cooperation.
         addAll(GeminiLiveTools.NAVIGATION_TOOLS)
+        // 🧠 개인 기억 (P19): asking about the user's own notes works in every mode.
+        if (PersonalMemory.isEnabled(context)) addAll(GeminiLiveTools.PERSONAL_MEMORY_TOOLS)
         if (AssistantSecretary.isEnabled(context)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
 
@@ -1209,6 +1368,14 @@ private class AndroidGeminiLiveSession(
         // A prompt the screen queued before the session was ready (🍳 오늘의 레시피).
         val queued = pendingPrompt?.also { pendingPrompt = null }
         queued?.let { client.sendTextTurn(it) }
+        // 🧠 개인 기억 (P19): one silent turn with the newest notes this app stored, so
+        // "내가 아까 찍은 메모 뭐였지" / "지난 회의 결정사항" can be answered from real records.
+        if (PersonalMemory.isEnabled(context)) {
+            scope.launch {
+                val digest = runCatching { PersonalMemory.digest(context) }.getOrDefault("")
+                if (digest.isNotBlank()) client.sendTextTurn(PersonalMemory.digestTurn(digest))
+            }
+        }
         // 🍳 오늘의 추천 레시피: once a day, the first thing the session says — unless the user
         // already opened Live with a question of their own.
         if (queued == null && initialPrompt.isNullOrBlank() && initialImagePath.isNullOrBlank() &&
@@ -1330,6 +1497,26 @@ private fun LiveTelemetryBadge() {
             color = Color(0xFF9FE8FF),
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/**
+ * 🧭 귀로 듣는 길안내 (P19) 동안의 다음 회전 칩: `↱ 80m 뒤 우회전 · 1.2킬로미터 남음`. Compose only, so the
+ * XML Live layout keeps its shape and the chip is absent while no route is being followed.
+ */
+@Composable
+private fun NavGuideChip(line: String) {
+    Surface(
+        color = Color(0xCC0B1A12),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.padding(horizontal = 12.dp),
+    ) {
+        Text(
+            text = line,
+            color = Color(0xFF7CFFB2),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
 }

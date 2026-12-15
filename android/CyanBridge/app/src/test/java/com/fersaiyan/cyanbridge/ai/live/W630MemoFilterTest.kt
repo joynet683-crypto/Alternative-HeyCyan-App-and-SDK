@@ -51,16 +51,20 @@ class W630MemoFilterTest {
         "tutor_20261209_193012.jpg",
         "Documents/W630_Memos/TutorNotes/수학/tutor_20261209_193012.jpg",
     )
+    private val meetingNote = file(
+        "2026-12-15.md",
+        "Documents/W630_Memos/MeetingNotes/2026-12-15.md",
+    )
 
     private val all = listOf(
         memo, choseo, bookmarkMd, bookmarkWav, itemIndex, itemPhoto, studyMath, studyEnglishPhoto,
-        tutorEnglish, tutorMathPhoto,
+        tutorEnglish, tutorMathPhoto, meetingNote,
     )
 
     @Test
     fun `the chips are the six the brief asks for`() {
         assertEquals(
-            listOf("전체", "일반 메모", "🎙️ 북마크", "🔍 분실물", "📚 풀이노트", "🎓 과외노트"),
+            listOf("전체", "일반 메모", "📝 회의노트", "🎙️ 북마크", "🔍 분실물", "📚 풀이노트", "🎓 과외노트"),
             W630MemoFilter.CHIPS.map { it.label },
         )
     }
@@ -78,6 +82,7 @@ class W630MemoFilterTest {
         // 🎓 과외 (P15): the TutorNotes sub-folder is its own kind, so the 과외노트 chip finds it.
         assertEquals(W630MemoFilter.TUTOR, W630MemoFilter.kindOf(tutorEnglish))
         assertEquals(W630MemoFilter.TUTOR, W630MemoFilter.kindOf(tutorMathPhoto))
+        assertEquals(W630MemoFilter.MEETING, W630MemoFilter.kindOf(meetingNote))
         assertTrue(W630MemoFilter.TUTOR.matches(tutorEnglish))
     }
 
@@ -90,6 +95,7 @@ class W630MemoFilterTest {
         assertEquals(listOf(itemIndex, itemPhoto), W630MemoFilter.apply(all, W630MemoFilter.ITEM_LOCATION))
         assertEquals(listOf(studyMath, studyEnglishPhoto), W630MemoFilter.apply(all, W630MemoFilter.STUDY))
         assertEquals(listOf(tutorEnglish, tutorMathPhoto), W630MemoFilter.apply(all, W630MemoFilter.TUTOR))
+        assertEquals(listOf(meetingNote), W630MemoFilter.apply(all, W630MemoFilter.MEETING))
     }
 
     @Test

@@ -15,6 +15,8 @@ import com.fersaiyan.cyanbridge.shared.prefs.set
  * 🎨 그림 도슨트(3초 시선 고정 → 20~30초 작품 해설)가 여덟 번째 모드로 붙었습니다.
  * 2026-12-09(P15)에는 🎓 과외(고등학생 1:1 — 펜으로 표시한 영어 단어·문장 자동 해설, 수학 3단계 힌트)가
  * 아홉 번째 모드로 붙었습니다.
+ * 2026-12-15(P19)에는 📝 회의·칠판 요약(카메라로 비춘 회의·칠판·문서를 핵심 안건·결정사항·할 일로
+ * 정리해 마크다운으로 저장하고, 삼성 노트·카카오톡으로 바로 공유)이 열 번째 모드로 붙었습니다.
  */
 enum class AssistantMode(
     val id: String,
@@ -89,6 +91,13 @@ enum class AssistantMode(
         help = "고등학생 1:1 과외: 펜으로 밑줄·동그라미 친 단어·문장을 바로 해설하고, 수학은 3단계 힌트와 오답 첨삭으로 이끕니다.",
         currentModeLine = "현재 모드: 🎓 고등학생 1:1 과외. [TUTOR_MARK_CHECK]·[PEN_DOUBLE_TAP] 신호나 학생 질문에만 반응하고, 이미 설명한 단어·문장은 다시 설명하지 않으며, 설명을 마치면 save_tutor_note로 남깁니다.",
     ),
+    MEETING_SUMMARY(
+        id = "MEETING_SUMMARY",
+        label = "📝 회의·칠판 요약",
+        shortLabel = "📝 회의",
+        help = "회의·칠판·문서를 비추고 요청하면 핵심 안건·결정사항·할 일로 정리해 저장하고, 삼성 노트·카카오톡으로 바로 보냅니다.",
+        currentModeLine = "현재 모드: 📝 회의·칠판 요약. 화면의 회의·칠판·문서를 읽어 핵심 안건·결정사항·할 일을 정리하고, 요청이 오면 반드시 save_meeting_summary로 저장합니다.",
+    ),
     ;
 
     companion object {
@@ -140,6 +149,22 @@ enum class AssistantMode(
             "1대1 과외" to TUTOR_COACH,
             "1:1 과외" to TUTOR_COACH,
             "🎓 과외" to TUTOR_COACH,
+            "MEETING_SUMMARY" to MEETING_SUMMARY,
+            "MEETING" to MEETING_SUMMARY,
+            "MEETING_SUMMARY_MODE" to MEETING_SUMMARY,
+            "MEETING_NOTE" to MEETING_SUMMARY,
+            "MINUTES" to MEETING_SUMMARY,
+            "BOARD" to MEETING_SUMMARY,
+            "WHITEBOARD" to MEETING_SUMMARY,
+            "회의" to MEETING_SUMMARY,
+            "회의 모드" to MEETING_SUMMARY,
+            "회의 요약" to MEETING_SUMMARY,
+            "회의 요약 모드" to MEETING_SUMMARY,
+            "회의록" to MEETING_SUMMARY,
+            "칠판" to MEETING_SUMMARY,
+            "칠판 요약" to MEETING_SUMMARY,
+            "보드" to MEETING_SUMMARY,
+            "📝 회의" to MEETING_SUMMARY,
         )
 
         /** A stored or tool-supplied id; anything unknown is the default mode. */
@@ -192,7 +217,8 @@ object AssistantPrompt {
         "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 " +
         "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, " +
         "SILENT_COMPANION=🌿 말없는 동행자, WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, " +
-        "STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, TUTOR_COACH=🎓 고등학생 1:1 과외). " +
+        "STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, TUTOR_COACH=🎓 고등학생 1:1 과외, " +
+        "MEETING_SUMMARY=📝 회의·칠판 요약). " +
         "도구가 성공하면 위의 한 문장만 말하십시오.\n" +
         "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
@@ -205,13 +231,17 @@ object AssistantPrompt {
             "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 (mode: DEFAULT=기본, INSPECTION=점검, " +
             "PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, SILENT_COMPANION=🌿 말없는 동행자, " +
             "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, " +
-            "TUTOR_COACH=🎓 고등학생 1:1 과외). " +
+            "TUTOR_COACH=🎓 고등학생 1:1 과외, MEETING_SUMMARY=📝 회의·칠판 요약). " +
             "도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
             "말하십시오.\n" +
             "- 사용자가 \"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 자리에서 즉시 " +
             "save_voice_bookmark를 호출하고, \"방금 30초 기록과 스냅샷을 북마크에 저장했습니다.\"라고 한 문장만 " +
             "답하십시오.\n" +
-            "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
+            "- 회의·칠판·문서를 비추며 \"회의 요약\", \"회의록 정리\", \"칠판 정리해 줘\"라고 하면 save_meeting_summary를 " +
+            "호출하십시오(kind: 회의·칠판·강의·문서). 핵심 안건·결정사항·할 일을 빠짐없이 나누어 전달하고, " +
+            "저장 뒤에는 \"회의 노트에 정리했습니다.\"라고 한 문장만 말하십시오.\n" +
+            "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오.\n" +
+            PersonalMemory.RULES
 
     /** The whole instruction for [mode], ending with the mode the app currently holds. */
     fun build(mode: AssistantMode): String = buildString {
@@ -225,6 +255,7 @@ object AssistantPrompt {
             AssistantMode.STUDY_TUTOR -> append(SpecializedModePrompts.STUDY_TUTOR)
             AssistantMode.ART_DOCENT -> append(SpecializedModePrompts.ART_DOCENT)
             AssistantMode.TUTOR_COACH -> append(SpecializedModePrompts.TUTOR_COACH)
+            AssistantMode.MEETING_SUMMARY -> append(SpecializedModePrompts.MEETING_SUMMARY)
             else -> {
                 append(SYSTEM_PROMPT)
                 append('\n')

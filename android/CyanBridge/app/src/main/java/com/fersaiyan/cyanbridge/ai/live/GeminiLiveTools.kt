@@ -54,6 +54,21 @@ internal object GeminiLiveTools {
     const val TUTOR_UNIT_ARG = "unit"
     const val TUTOR_ANSWER_ARG = "answer"
 
+    /** 📝 회의·칠판 요약 (P19): 핵심 안건 · 결정사항 · 할 일을 담은 회의 노트. */
+    const val SAVE_MEETING_SUMMARY = "save_meeting_summary"
+    const val MEETING_KIND_ARG = "kind"
+    const val MEETING_TITLE_ARG = "title"
+    const val MEETING_SUMMARY_ARG = "summary"
+    const val MEETING_AGENDA_ARG = "agenda"
+    const val MEETING_DECISIONS_ARG = "decisions"
+    const val MEETING_ACTIONS_ARG = "action_items"
+    const val MEETING_FOLLOW_UPS_ARG = "follow_ups"
+    const val MEETING_PARTICIPANTS_ARG = "participants"
+
+    /** 🧠 개인 기억 (P19): 저장된 메모·회의 요약·풀이 노트에서 실제 기록을 찾는다. */
+    const val SEARCH_MY_NOTES = "search_my_notes"
+    const val MEMORY_QUERY_ARG = "query"
+
     /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
     const val START_INTERPRETER = "start_interpreter_mode"
     const val STOP_INTERPRETER = "stop_interpreter_mode"
@@ -87,7 +102,11 @@ internal object GeminiLiveTools {
         SAVE_VOICE_BOOKMARK,
         SAVE_STUDY_SOLUTION,
         SAVE_TUTOR_NOTE,
+        SAVE_MEETING_SUMMARY,
     )
+
+    /** 🧠 개인 기억: declared while the memory is on, in every assistant mode. */
+    val PERSONAL_MEMORY_TOOLS: List<String> = listOf(SEARCH_MY_NOTES)
 
     /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
     val INTERPRETER_TOOLS: List<String> = listOf(START_INTERPRETER, STOP_INTERPRETER)
@@ -454,6 +473,99 @@ internal object GeminiLiveTools {
                         ),
                 ),
         )
+        if (SAVE_MEETING_SUMMARY in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_MEETING_SUMMARY)
+                .put(
+                    "description",
+                    "Save a structured meeting / whiteboard / document summary: one-line summary, agenda, decisions " +
+                        "and action items (owner and due date when the page shows them). Call it when the user says " +
+                        "회의 요약 / 회의록 정리 / 칠판 정리해 줘, presses the 📝 회의 요약 button ([MEETING_SUMMARY_REQUEST]), " +
+                        "or asks to keep what is written on the board. The app writes " +
+                        "Documents/W630_Memos/MeetingNotes/<YYYY-MM-DD>.md with this moment's camera snapshot and " +
+                        "shows a 📤 공유 button for 삼성 노트·카카오톡. Never call it when nothing readable is in view; " +
+                        "ask the user to hold the page closer instead. Then say \"회의 노트에 정리했습니다.\"",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    MEETING_KIND_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "What is being summarized: 회의 (a meeting), 칠판 (a whiteboard/board), 강의 (a lecture/slide), 문서 (a printed document or memo).")
+                                        .put("enum", JSONArray().put("회의").put("칠판").put("강의").put("문서")),
+                                )
+                                .put(MEETING_TITLE_ARG, JSONObject().put("type", "STRING").put("description", "A short Korean title (e.g. 사남면 개발 회의, 3분기 예산 회의). Use \"회의 요약\" when the page shows no title."))
+                                .put(MEETING_SUMMARY_ARG, JSONObject().put("type", "STRING").put("description", "One Korean sentence: what this meeting or page was about or decided."))
+                                .put(
+                                    MEETING_AGENDA_ARG,
+                                    JSONObject()
+                                        .put("type", "ARRAY")
+                                        .put("description", "The topics that were discussed, each one short Korean line. Unresolved ones stay here marked 논의 중.")
+                                        .put("items", JSONObject().put("type", "STRING")),
+                                )
+                                .put(
+                                    MEETING_DECISIONS_ARG,
+                                    JSONObject()
+                                        .put("type", "ARRAY")
+                                        .put("description", "Only what was actually decided (\"~로 한다\", \"~로 정했다\"), each one short Korean line.")
+                                        .put("items", JSONObject().put("type", "STRING")),
+                                )
+                                .put(
+                                    MEETING_ACTIONS_ARG,
+                                    JSONObject()
+                                        .put("type", "ARRAY")
+                                        .put("description", "Action items as `할 일 — 담당 (기한)` when the page shows an owner or a date (e.g. \"예산안 정리 — 김 선생님 (12/18)\").")
+                                        .put("items", JSONObject().put("type", "STRING")),
+                                )
+                                .put(
+                                    MEETING_FOLLOW_UPS_ARG,
+                                    JSONObject()
+                                        .put("type", "ARRAY")
+                                        .put("description", "Optional: what happens next, open questions or notes worth keeping.")
+                                        .put("items", JSONObject().put("type", "STRING")),
+                                )
+                                .put(MEETING_PARTICIPANTS_ARG, JSONObject().put("type", "STRING").put("description", "Optional: the people named on the page or heard in the room.")),
+                        )
+                        .put(
+                            "required",
+                            JSONArray().put(MEETING_KIND_ARG).put(MEETING_TITLE_ARG).put(MEETING_SUMMARY_ARG),
+                        ),
+                ),
+        )
+        if (SEARCH_MY_NOTES in names) functions.put(
+            JSONObject()
+                .put("name", SEARCH_MY_NOTES)
+                .put(
+                    "description",
+                    "Search the notes this app stored on the phone: memos, meeting summaries, study solutions, " +
+                        "tutor corrections, interpreter summaries, lost-item records. Call it whenever the user asks " +
+                        "about their own records (내가 아까 찍은 메모 뭐였지, 지난 회의 결정사항 알려 줘, 저번에 정리한 오답, " +
+                        "내가 어디 뒀다고 했지). Answer from the returned text only — with the date — and say " +
+                        "\"기록에서 찾지 못했어요\" when nothing matches. Never invent a note.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                MEMORY_QUERY_ARG,
+                                JSONObject().put("type", "STRING").put(
+                                    "description",
+                                    "What to look for, in Korean, using the words the user used (e.g. 회의 결정사항, 이차방정식 오답, 열쇠, 어제 메모).",
+                                ),
+                            ),
+                        )
+                        .put("required", JSONArray().put(MEMORY_QUERY_ARG)),
+                ),
+        )
         if (TRIGGER_SHORTS in names) functions.put(
             JSONObject()
                 .put("name", TRIGGER_SHORTS)
@@ -541,7 +653,8 @@ internal object GeminiLiveTools {
                     "description",
                     "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, " +
                         "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, " +
-                        "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, 과외 / 고등학생 과외 모드, or back to 기본 모드. " +
+                        "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, 과외 / 고등학생 과외 모드, " +
+                        "회의 요약 / 회의록 / 칠판 정리 모드, or back to 기본 모드. " +
                         "Then say the one-sentence confirmation the prompt asks for.",
                 )
                 .put(
@@ -559,13 +672,14 @@ internal object GeminiLiveTools {
                                         "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기), CHOSEO (📖 초서 & 사색 짝꿍), " +
                                             "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말), " +
                                             "STUDY_TUTOR (📚 수학·영어 풀이), ART_DOCENT (🎨 그림 도슨트), " +
-                                            "TUTOR_COACH (🎓 고등학생 1:1 과외).",
+                                            "TUTOR_COACH (🎓 고등학생 1:1 과외), MEETING_SUMMARY (📝 회의·칠판 요약).",
                                     )
                                     .put(
                                         "enum",
                                         JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")
                                             .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK")
-                                            .put("STUDY_TUTOR").put("ART_DOCENT").put("TUTOR_COACH"),
+                                            .put("STUDY_TUTOR").put("ART_DOCENT").put("TUTOR_COACH")
+                                            .put("MEETING_SUMMARY"),
                                     ),
                             ),
                         )

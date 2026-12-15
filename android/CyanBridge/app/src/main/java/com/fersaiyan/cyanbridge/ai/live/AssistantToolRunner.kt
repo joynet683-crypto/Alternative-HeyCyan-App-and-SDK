@@ -19,6 +19,8 @@ import org.json.JSONObject
  * - `save_item_location` / `find_item_location` → [ItemLocationStore] (`Documents/W630_Memos/ItemLocations`)
  * - `save_study_solution` → [StudySolutionSaver] (`Documents/W630_Memos/StudyNotes/<수학|영어>/<날짜>.md`)
  * - `save_tutor_note` → [TutorNoteSaver] (`Documents/W630_Memos/TutorNotes/<영어|수학>/<날짜>.md`)
+ * - `save_meeting_summary` → [MeetingSummarySaver] (`Documents/W630_Memos/MeetingNotes/<날짜>.md`)
+ * - `search_my_notes` → [PersonalMemory] (the notes already stored on the phone)
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once, and [onModeSwitched]
  *   carries the new mode's rules into the running session)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
@@ -73,6 +75,14 @@ class AssistantToolRunner(
             }
             GeminiLiveTools.SAVE_TUTOR_NOTE -> {
                 scope.launch { respond(saveTutorNote(args)) }
+                return true
+            }
+            GeminiLiveTools.SAVE_MEETING_SUMMARY -> {
+                scope.launch { respond(saveMeetingSummary(args)) }
+                return true
+            }
+            GeminiLiveTools.SEARCH_MY_NOTES -> {
+                scope.launch { respond(searchMyNotes(args)) }
                 return true
             }
             GeminiLiveTools.SET_ASSISTANT_MODE -> {
@@ -408,6 +418,115 @@ class AssistantToolRunner(
     }
 
     /**
+     * 📝 회의·칠판 요약: the structured summary becomes a day note and the Live screen's 📝 panel
+     * immediately holds the text its 📤 공유 / 📋 복사 buttons send.
+     */
+    private suspend fun saveMeetingSummary(args: JSONObject): JSONObject {
+        val title = args.optString(GeminiLiveTools.MEETING_TITLE_ARG).trim()
+        val summary = args.optString(GeminiLiveTools.MEETING_SUMMARY_ARG).trim()
+        val agenda = stringList(args.opt(GeminiLiveTools.MEETING_AGENDA_ARG))
+        val decisions = stringList(args.opt(GeminiLiveTools.MEETING_DECISIONS_ARG))
+        val actions = stringList(args.opt(GeminiLiveTools.MEETING_ACTIONS_ARG))
+        val followUps = stringList(args.opt(GeminiLiveTools.MEETING_FOLLOW_UPS_ARG))
+        if (title.isBlank() && summary.isBlank() && agenda.isEmpty() && decisions.isEmpty() && actions.isEmpty()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "칩할 내용이 비어 있습니다. 저장하지 말고 \"화면이 흐려 글씨를 읽기 어렵습니다. 조금 더 가까이 비춰 주세요.\"라고 안내하십시오.")
+        }
+        AssistantFeedback.working(appContext)
+        return runCatching {
+            val body = MeetingSummaryBody(
+                kind = MeetingKind.fromId(args.optString(GeminiLiveTools.MEETING_KIND_ARG)),
+                title = title,
+                summary = summary,
+                agenda = agenda,
+                decisions = decisions,
+                actionItems = actions,
+                followUps = followUps,
+                participants = args.optString(GeminiLiveTools.MEETING_PARTICIPANTS_ARG).trim(),
+            )
+            val saved = MeetingSummarySaver(appContext).save(body)
+            MeetingSummaryState.onSaved(
+                MeetingSummaryUi(
+                    title = saved.title,
+                    kind = body.kind,
+                    path = saved.markdownPath,
+                    markdown = saved.markdown,
+                    plainText = saved.plainText,
+                    atMs = System.currentTimeMillis(),
+                    saved = true,
+                ),
+            )
+            AssistantSecretary.recordMemoSaved(appContext, saved.markdownPath)
+            AssistantFeedback.memoStored(appContext)
+            JSONObject()
+                .put("ok", true)
+                .put("result", "saved")
+                .put("path", saved.markdownPath)
+                .put("title", saved.title)
+                .put("date", saved.date)
+                .put("image_attached", saved.imageName != null)
+                .put("agenda_count", agenda.size)
+                .put("decision_count", decisions.size)
+                .put("action_count", actions.size)
+                .put("share", "화면 아래 📤 공유 버튼으로 삼성 노트·카카오톡·클립보드에 바로 보낼 수 있습니다.")
+                .put("message", "회의 노트에 저장했습니다. 사용자에게 '회의 노트에 정리했습니다.'라고 한 문장만 하십시오.")
+        }.getOrElse { error ->
+            Log.w(TAG, "save_meeting_summary failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("ok", false)
+                .put("result", "error")
+                .put("message", "회의 노트를 저장하지 못했습니다. 한 문장으로 알리고 대화를 계속하십시오.")
+        }
+    }
+
+    /** 🧠 개인 기억: the real notes that answer [query], with their dates and paths. */
+    private suspend fun searchMyNotes(args: JSONObject): JSONObject {
+        val query = args.optString(GeminiLiveTools.MEMORY_QUERY_ARG).trim()
+        if (query.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "무엇을 찾는지 한 단어로 물어보십시오.")
+        }
+        if (!PersonalMemory.isEnabled(appContext)) {
+            return JSONObject()
+                .put("result", "disabled")
+                .put("message", "개인 기억이 꺼져 있습니다. 기록을 보지 않으므로 \"기억 기능이 꺼져 있습니다\"라고 안내하십시오.")
+        }
+        return runCatching {
+            val hits = PersonalMemory.search(appContext, query, PersonalMemory.maxSnippets(appContext))
+            val items = JSONArray()
+            hits.forEach { hit ->
+                val note = hit.note
+                items.put(
+                    JSONObject()
+                        .put("title", note.title)
+                        .put("category", note.category)
+                        .put("date", note.dateLabel)
+                        .put("path", note.pathLabel)
+                        .put("excerpt", hit.excerpt),
+                )
+            }
+            val message = if (hits.isEmpty()) {
+                "'$query'에 해당하는 기록이 없습니다. 없다고 한 문장으로 답하고, 기억에 없는 내용을 지어내지 마십시오."
+            } else {
+                "'$query' 기록 ${hits.size}건입니다. 가장 최근·관련 있는 것부터 날짜를 밝혀 1~2문장으로 답하십시오. " +
+                    "기록에 없는 내용은 덧붙이지 마십시오."
+            }
+            JSONObject()
+                .put("result", if (hits.isEmpty()) "not_found" else "found")
+                .put("query", query)
+                .put("items", items)
+                .put("message", message)
+        }.getOrElse { error ->
+            Log.w(TAG, "search_my_notes failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("result", "error")
+                .put("message", "기록을 읽지 못했습니다. 한 문장으로 알리고 대화를 계속하십시오.")
+        }
+    }
+
+    /**
      * Enters the interpreter mode: the split screen appears as [InterpreterMode.state] changes and the
      * session is told (by the bridge) to translate from now on. An unnamed language keeps the stored one.
      */
@@ -448,12 +567,12 @@ class AssistantToolRunner(
         val mode = NavTravelMode.fromId(args.optString(GeminiLiveTools.NAV_MODE_ARG))
         AssistantFeedback.working(appContext)
         val app = NavigationHelper.openRoute(appContext, destination, mode)
-        val gps = navigation?.startGpsGuidance(destination) ?: "failed"
+        val gps = navigation?.startGpsGuidance(destination, mode) ?: "failed"
         val parts = buildList {
             if (app != null) add("$app 앱으로 '$destination' ${mode.label} 길안내를 열었습니다.")
             else add("이 휴대전화에서 지도 앱을 찾지 못했습니다.")
             when (gps) {
-                "started" -> add("GPS 위치와 나침반 안내도 시작했습니다. 카메라 화면과 함께 보아 다음 행동을 한 문장으로 안내하십시오.")
+                "started" -> add("GPS 위치와 나침반 안내, 귀로 듣는 단계별 음성 안내도 시작했습니다. 다음 행동을 한 문장으로 안내하십시오.")
                 "needs_permission" -> add("위치 권한을 허용하면 GPS·카메라 안내를 시작합니다. 아직 위치를 모르므로 지금은 화면에 보이는 것으로만 안내하십시오.")
                 else -> add("GPS 위치를 시작하지 못했습니다. 화면에 보이는 표지판·건물로만 안내하십시오.")
             }

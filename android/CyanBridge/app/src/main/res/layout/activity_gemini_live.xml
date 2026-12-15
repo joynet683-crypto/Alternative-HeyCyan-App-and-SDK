@@ -247,6 +247,16 @@
         android:text="🎓 과외 · 펜 표시 해설"
         android:visibility="gone" />
 
+    <!-- 📝 회의·칠판 요약: 회의 요약 모드에서만 보이는 한 탭 버튼(화면의 회의·칠판·안건을 정리해 저장). -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/gemini_live_meeting"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="📝 회의 요약 · 지금 화면 정리"
+        android:visibility="gone" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

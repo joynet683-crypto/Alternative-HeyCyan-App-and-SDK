@@ -54,6 +54,12 @@ object GeminiLiveFrameGate {
      */
     const val TUTOR_IDLE_INTERVAL_MS = 1_500L
 
+    /**
+     * 📝 회의·칠판 요약 (P19): a whiteboard or agenda is read once, then barely changes, so a 3 s frame
+     * is enough to keep the text current without spending tokens on a still room.
+     */
+    const val MEETING_IDLE_INTERVAL_MS = 3_000L
+
     /** The automatic cadence for [mode]. */
     fun intervals(mode: AssistantMode): Intervals = when (mode) {
         AssistantMode.DEFAULT -> Intervals(DEFAULT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
@@ -65,6 +71,7 @@ object GeminiLiveFrameGate {
         AssistantMode.STUDY_TUTOR -> Intervals(STUDY_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.ART_DOCENT -> Intervals(DOCENT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.TUTOR_COACH -> Intervals(TUTOR_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.MEETING_SUMMARY -> Intervals(MEETING_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
 
     fun intervalMs(mode: AssistantMode, userSpeaking: Boolean): Long =

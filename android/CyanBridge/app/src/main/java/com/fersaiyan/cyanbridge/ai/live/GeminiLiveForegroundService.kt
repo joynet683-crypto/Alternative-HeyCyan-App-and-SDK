@@ -60,8 +60,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
     }
 
     /** 🧭 길안내 from the glasses button: the service has no screen, so the permission is asked once by the app. */
-    override fun startGpsGuidance(destination: String?): String =
-        if (NavigationMode.start(this, destination) { text -> client?.sendTextTurn(text) }) "started" else "needs_permission"
+    override fun startGpsGuidance(destination: String?, mode: NavTravelMode): String =
+        if (NavigationMode.start(this, destination, mode) { text -> client?.sendTextTurn(text) }) "started" else "needs_permission"
 
     override fun stopGpsGuidance() = NavigationMode.stop()
     private var idleStopJob: Job? = null // Existing absolute maximum duration
@@ -495,6 +495,10 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         addAll(GeminiLiveTools.INTERPRETER_TOOLS)
         // 🧭 길안내: the map app opens on the phone and the GPS turns come into this session.
         addAll(GeminiLiveTools.NAVIGATION_TOOLS)
+        // 🧠 개인 기억 (P19): the user's own notes, in every mode.
+        if (PersonalMemory.isEnabled(this@GeminiLiveForegroundService)) {
+            addAll(GeminiLiveTools.PERSONAL_MEMORY_TOOLS)
+        }
         // AI 비서관: memos, shorts handoff and mode switching by voice.
         if (AssistantSecretary.isEnabled(this@GeminiLiveForegroundService)) addAll(GeminiLiveTools.ASSISTANT_TOOLS)
     }
@@ -585,6 +589,13 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         if (turns.isEmpty() && !InterpreterMode.isActive() && RecipeGuide.shouldAnnounceToday(this)) {
             RecipeGuide.markAnnouncedToday(this)
             client?.sendTextTurn(RecipeGuide.dailyPrompt(this))
+        }
+        // 🧠 개인 기억 (P19): the newest stored notes, as one silent turn (glasses-button sessions too).
+        if (PersonalMemory.isEnabled(this)) {
+            serviceScope.launch {
+                val digest = runCatching { PersonalMemory.digest(this@GeminiLiveForegroundService) }.getOrDefault("")
+                if (digest.isNotBlank()) client?.sendTextTurn(PersonalMemory.digestTurn(digest))
+            }
         }
     }
 
