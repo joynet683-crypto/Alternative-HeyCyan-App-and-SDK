@@ -79,6 +79,21 @@ object HeyCyanPhotoCapture {
         settleMs: Long = 250,
         onProgress: ((received: Int, total: Int) -> Unit)? = null,
     ): ByteArray = owner.retryThumbnail(settleMs, onProgress)
+
+    /**
+     * P24: press the shutter and stop there — no BLE thumbnail download. AQC firmware (`W630 …AQC…`)
+     * answers the shutter and confirms `0x02` but never starts the `0xFD` thumbnail stream
+     * (v56 실기: `packets=0/-1, bytes=0`), so the Live path takes the photo here and imports it over
+     * the glasses' own hotspot instead (`HeyCyanHotspotSync`).
+     *
+     * Returns true when the glasses confirmed the fresh photo within [readyWaitMs]; the photo is
+     * stored either way once the shutter went out, so a late confirmation is not worth waiting for.
+     */
+    suspend fun shutterOnly(
+        quality: Int,
+        readyWaitMs: Long = 4_000,
+        settleMs: Long = 250,
+    ): Boolean = owner.shutterOnly(quality, readyWaitMs, settleMs)
 }
 
 internal class HeyCyanCaptureOwner(
@@ -159,6 +174,25 @@ internal class HeyCyanCaptureOwner(
         settleMs: Long,
         onProgress: ((received: Int, total: Int) -> Unit)? = null,
     ): ByteArray = withPermit { permit -> receiveThumbnail(settleMs, permit, onProgress) }
+
+    /** Shutter, then at most [readyWaitMs] for the `0x02` confirmation: no thumbnail is requested. */
+    suspend fun shutterOnly(quality: Int, readyWaitMs: Long, settleMs: Long): Boolean =
+        withPermit { permit ->
+            require(quality in 0..5)
+            HeyCyanPhotoNotifyTrace.clear()
+            val ready = CompletableDeferred<Unit>()
+            listen { ready.complete(Unit) }
+            try {
+                check(GlassesSessionCoordinator.isBackgroundCommandActive(permit))
+                configure(quality)
+                delay(settleMs)
+                check(GlassesSessionCoordinator.isBackgroundCommandActive(permit))
+                trigger()
+                withTimeoutOrNull(readyWaitMs) { ready.await() } != null
+            } finally {
+                unlisten()
+            }
+        }
 
     private suspend fun receiveThumbnail(
         settleMs: Long,

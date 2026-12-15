@@ -59,6 +59,13 @@ class GeminiLiveVisionController(
      */
     @Volatile
     private var stillFailureCooldownUntilMs = 0L
+    /**
+     * P24 (v57): this W630 never streams a BLE `0xFD` thumbnail (`packets=0/-1, bytes=0` — v56 실기),
+     * so in this Live session every still after the first detection is taken with the shutter only and
+     * imported over the glasses' own hotspot, instead of waiting out the BLE receiver each turn.
+     */
+    @Volatile
+    private var bleThumbnailUnsupported = false
     private var lastVideoFrameSentMs = 0L
     private var metaFramePendingForSpeechWindow = false
     private var latestMetaFrame: Bitmap? = null
@@ -159,6 +166,7 @@ class GeminiLiveVisionController(
         metaFramePendingForSpeechWindow = false
         stillJob?.cancel()
         stillJob = null
+        bleThumbnailUnsupported = false
         client.cancelDeferredVisualContext()
         frameJob?.cancel()
         frameJob = null
@@ -692,13 +700,18 @@ class GeminiLiveVisionController(
                 // EyeVue over its BLE mic: the reply's tail on A2DP would slow the BLE photo.
                 if (client.glassesBleInputActive) client.awaitReplyAudioDrained(REPLY_DRAIN_WAIT_MS)
                 val result = captureAutomaticStill()
-                result.onSuccess { jpeg ->
+                result.onSuccess { still ->
                     captured = true
+                    val jpeg = still.jpeg
                     if (active) {
                         feedGazeFixJpeg(jpeg, System.currentTimeMillis())
                         val sent = if (client.labelledStills()) client.sendLabelledStill(jpeg) else client.sendVideoFrame(jpeg)
-                        if (sent) onStatus("안경 시야: 새 사진 ${jpeg.size / 1024}KB — Gemini로 보냄")
-                        else onStatus("안경 시야: 사진은 받았지만 Live 연결이 준비되지 않아 보내지 못했습니다")
+                        if (sent) {
+                            // A hotspot still arrives seconds after the turn's speech: one line is what
+                            // makes Gemini look at it instead of answering from the previous view.
+                            if (still.viaHotspot) scope.launch { tellModelAboutHotspotStill() }
+                            onStatus("안경 시야: 새 사진 ${jpeg.size / 1024}KB — Gemini로 보냄")
+                        } else onStatus("안경 시야: 사진은 받았지만 Live 연결이 준비되지 않아 보내지 못했습니다")
                     }
                 }.onFailure { error ->
                     captureError = error
@@ -717,39 +730,48 @@ class GeminiLiveVisionController(
         }
     }
 
+    /** One automatic still, and whether it came from the glasses' hotspot instead of BLE. */
+    private class StillCapture(val jpeg: ByteArray, val viaHotspot: Boolean)
+
     /**
-     * One per-turn still, with a single W630 retry:
+     * One per-turn still. The W630 order (v57, P24):
      *
-     * - the shutter or its `0x02` confirmation never arrived: ask for the photo once more with the link
-     *   tuning skipped, because 2M PHY / MTU 517 can unsettle an otherwise working W630 connection;
-     * - `0x02` arrived but the thumbnail download died: the still already exists on the glasses, so
-     *   only its packets are requested again (no second shutter sound).
+     * 1. the glasses sent no BLE thumbnail packet at all (`packets=0/-1, bytes=0` — AQC firmware
+     *    never starts the `0xFD` stream): stop retrying BLE, remember it for the session and take the
+     *    photo the glasses really serve — the newest file over their own hotspot;
+     * 2. from the next turn on, [bleThumbnailUnsupported] skips the BLE receiver entirely: shutter
+     *    only, then the hotspot;
+     * 3. otherwise a single BLE retry, as in v56: the shutter or its `0x02` confirmation never
+     *    arrived (ask again with link tuning skipped — 2M PHY / MTU 517 can unsettle a working W630
+     *    link), or `0x02` arrived but the thumbnail died (re-request its packets, no second shutter).
      *
      * Other glasses families keep their single attempt.
      */
-    private suspend fun captureAutomaticStill(): Result<ByteArray> {
+    private suspend fun captureAutomaticStill(): Result<StillCapture> {
         val capture = GeminiLiveGlassesImageCapture(appContext)
-        val chosen = ImageQuestionPreferences.thumbnailQuality(appContext)
-        // Live stills arrive while the user speaks: no larger than Clearer, so they land before the
-        // turn ends (Detailed doubles the BLE download).
-        val live = if (chosen.sdkValue > ImageThumbnailQuality.CLEARER.sdkValue) ImageThumbnailQuality.CLEARER else chosen
+        val heyCyan = deviceClass == DeviceClass.HEY_CYAN
+        val live = liveThumbnailQuality()
+        if (heyCyan && bleThumbnailUnsupported) return captureHotspotStill(capture, live)
         val progress = stillProgressReporter()
         val first = withContext(Dispatchers.IO) { runCatching { capture.capture(live, onProgress = progress) } }
-        val firstError = first.exceptionOrNull() ?: return first
-        if (deviceClass != DeviceClass.HEY_CYAN || !active) return first
+        val firstPhoto = first.getOrNull()
+        if (firstPhoto != null) return Result.success(StillCapture(firstPhoto, viaHotspot = false))
+        val firstError = first.exceptionOrNull() ?: return Result.failure(IllegalStateException("Glasses still failed"))
+        if (!heyCyan || !active) return Result.failure(firstError)
+        if (noBleThumbnailPackets(firstError)) return switchToHotspotStill(capture, firstError)
         val thumbnailFailed = firstError is HeyCyanThumbnailTransferException
         onStatus(
             if (thumbnailFailed) "안경 시야: 사진 전송이 끊겨 같은 사진을 다시 요청합니다"
             else "안경 시야: 촬영 응답이 없어 링크 튜닝 없이 한 번 더 시도합니다",
         )
         Log.w(TAG, "Automatic still failed (${firstError.message}); retrying once", firstError)
-        return withContext(Dispatchers.IO) {
-            val retried = runCatching {
+        val retried = withContext(Dispatchers.IO) {
+            val retry = runCatching {
                 if (thumbnailFailed) capture.retryThumbnail(onProgress = progress)
                 else capture.capture(live, heyCyanSkipLinkTuning = true, onProgress = progress)
             }
-            if (!thumbnailFailed || retried.isSuccess) {
-                retried
+            if (!thumbnailFailed || retry.isSuccess) {
+                retry
             } else {
                 // The packets-only retry died too, so the glasses' transfer session is gone. One cheap
                 // new still (smallest thumbnail, no 2M PHY/MTU tuning) is the lightest way back: a single
@@ -760,6 +782,98 @@ class GeminiLiveVisionController(
                 }
             }
         }
+        val retriedError = retried.exceptionOrNull()
+        // P24: BLE carried nothing this time either — the photo is on the glasses' hotspot.
+        if (retriedError != null && noBleThumbnailPackets(retriedError)) {
+            return switchToHotspotStill(capture, retriedError)
+        }
+        return retried.map { StillCapture(it, viaHotspot = false) }
+    }
+
+    /** Live stills arrive while the user speaks: no larger than Clearer (Detailed doubles the BLE download). */
+    private fun liveThumbnailQuality(): ImageThumbnailQuality {
+        val chosen = ImageQuestionPreferences.thumbnailQuality(appContext)
+        return if (chosen.sdkValue > ImageThumbnailQuality.CLEARER.sdkValue) ImageThumbnailQuality.CLEARER else chosen
+    }
+
+    /**
+     * P24: the glasses answered the shutter but sent no BLE thumbnail packet. AQC firmware serves the
+     * photo over its own hotspot, so that is the one path left: remember it for the rest of this Live
+     * session (no repeated 10 s BLE receiver waits) and take the still from there.
+     */
+    private suspend fun switchToHotspotStill(
+        capture: GeminiLiveGlassesImageCapture,
+        error: Throwable,
+    ): Result<StillCapture> {
+        bleThumbnailUnsupported = true
+        Log.w(TAG, "No BLE thumbnail packet (${error.message}); this session takes stills on the glasses hotspot")
+        // The failed attempt already fired the shutter and confirmed `0x02`, so its photo is waiting.
+        return fetchLatestPhotoViaHotspot(capture, afterShutter = false)
+            .mapCatching { StillCapture(it, viaHotspot = true) }
+    }
+
+    /**
+     * [bleThumbnailUnsupported] path: shutter only (no BLE thumbnail to wait for), then the newest
+     * photo from the glasses' hotspot.
+     */
+    private suspend fun captureHotspotStill(
+        capture: GeminiLiveGlassesImageCapture,
+        quality: ImageThumbnailQuality,
+    ): Result<StillCapture> {
+        val shutter = withContext(Dispatchers.IO) { runCatching { capture.shutterOnly(quality) } }
+        shutter.exceptionOrNull()?.let { error ->
+            Log.w(TAG, "Hotspot still: the shutter command failed", error)
+            return Result.failure(error)
+        }
+        if (!shutter.getOrDefault(false)) {
+            // Without `0x02` the newest hotspot file is an older photo: do not offer it as this turn's.
+            Log.w(TAG, "Hotspot still: the glasses did not confirm 0x02")
+            return Result.failure(HeyCyanPhotoReadyTimeoutException("Glasses did not confirm 0x02 (hotspot still)"))
+        }
+        return fetchLatestPhotoViaHotspot(capture, afterShutter = true)
+            .mapCatching { StillCapture(it, viaHotspot = true) }
+    }
+
+    /**
+     * P24: brings the still in over the glasses' own hotspot (`HeyCyanHotspotSync`, latest photo only) —
+     * the route AQC W630 firmware actually serves photos on. The full-resolution file is kept in
+     * `Pictures/W630_Photos` (a real 8MP shot must not be lost) and the Live screen's photo card is
+     * updated at once; the shrunk copy is what goes to Gemini.
+     *
+     * [afterShutter] only labels the wait: the shutter was pressed, the glasses need a moment to store it.
+     */
+    private suspend fun fetchLatestPhotoViaHotspot(
+        capture: GeminiLiveGlassesImageCapture,
+        afterShutter: Boolean,
+    ): Result<ByteArray> {
+        onStatus(HOTSPOT_STILL_FETCHING)
+        return withContext(Dispatchers.IO) {
+            try {
+                if (afterShutter) delay(HOTSPOT_STORE_WAIT_MS)
+                val still = capture.latestViaHotspot()
+                W630GlassesPhotoSaver.saveAsync(appContext, still.original)
+                Log.i(TAG, "Hotspot still ready (${still.original.size} B, sent ${still.jpeg.size} B)")
+                Result.success(still.jpeg)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.w(TAG, "Hotspot still failed", error)
+                Result.failure(
+                    IllegalStateException("안경 핫스팟에서 사진을 받지 못했습니다 (${error.message ?: "알 수 없는 오류"})", error),
+                )
+            }
+        }
+    }
+
+    /**
+     * A hotspot still lands seconds after the turn's speech. One short line after the frame is
+     * ingested is what makes Gemini describe the photo it was just handed rather than answer the turn
+     * from the previous view. Held back while Gemini is speaking so it never cuts into an answer.
+     */
+    private suspend fun tellModelAboutHotspotStill() {
+        delay(HOTSPOT_STILL_INGEST_WAIT_MS)
+        if (!active || client.isModelSpeaking()) return
+        client.sendTextTurn(HOTSPOT_STILL_NOTE)
     }
 
     /** `안경 사진 수신 중 (received/total)`, throttled: the download reports every packet. */
@@ -904,6 +1018,14 @@ class GeminiLiveVisionController(
         const val TAG = "GeminiLiveVision"
         /** Shown from the shutter command until the thumbnail is in (or the retry gives up). */
         const val STILL_WAITING = "안경 시야: 안경 촬영 응답 대기 중..."
+        /** P24: the W630 serves photos over its own hotspot, so the Live status says where it is going. */
+        const val HOTSPOT_STILL_FETCHING = "안경 시야: 안경 핫스팟에서 방금 찍은 사진을 가져오는 중…"
+        /** The glasses store a fresh photo a moment after the shutter before the media list shows it. */
+        const val HOTSPOT_STORE_WAIT_MS = 600L
+        /** Sent once after a hotspot still, so Gemini answers about the photo it was just handed. */
+        const val HOTSPOT_STILL_NOTE = "방금 안경으로 찍은 사진입니다."
+        /** Same wait the client uses before a text turn that follows a realtime photo frame. */
+        const val HOTSPOT_STILL_INGEST_WAIT_MS = 800L
         /** A failed automatic still holds the next one back this long (see the cooldown field). */
         const val STILL_FAILURE_COOLDOWN_MS = 6_000L
         /** `packets=0/40, bytes=12288` inside [HeyCyanThumbnailReceiver]'s failure message. */
