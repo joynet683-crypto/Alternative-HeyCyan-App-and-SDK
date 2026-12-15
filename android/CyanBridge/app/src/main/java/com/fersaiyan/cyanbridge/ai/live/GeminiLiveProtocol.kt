@@ -1,6 +1,7 @@
 package com.fersaiyan.cyanbridge.ai.live
 
 import android.util.Base64
+import java.util.Locale
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
@@ -125,7 +126,19 @@ internal object GeminiLiveProtocol {
             val systemInstructionText = buildList {
                 add(assistantPrompt)
                 add("You are Gemini Live in CyanBridge smart glasses.")
-                add("You support 97 languages. Respond in the language the user is currently speaking, defaulting to ${language} only when unclear. Switch immediately when the user asks to speak another language.")
+                // P23: the W630's own mic picks the wearer's voice out of room noise, and the noise alone
+                // can read as another language — a Live model then answers in that language. A Korean
+                // session is therefore pinned to Korean unless the user clearly asks for a translation;
+                // the interpreter (its own instruction below) keeps its existing language behaviour.
+                val koreanPinned = interpreterInstruction.isBlank() &&
+                    language.trim().lowercase(Locale.ROOT).startsWith("ko")
+                add(
+                    if (koreanPinned) {
+                        "Always respond in Korean (한국어) unless the user explicitly asks you in clear words to translate or speak another language. Never switch to another language due to background noise or unclear audio."
+                    } else {
+                        "You support 97 languages. Respond in the language the user is currently speaking, defaulting to $language only when unclear. Switch immediately when the user asks to speak another language."
+                    },
+                )
                 add("Keep spoken answers concise, helpful, and safe for a hands-free conversation.")
                 add("Default image question when the user gives no specific question and you have a fresh glasses image: $cleanPrompt")
                 secretaryInstruction.takeIf { it.isNotBlank() }?.let { add(it) }

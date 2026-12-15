@@ -30,17 +30,27 @@ object GeminiDirectPrefs {
         return KEY_PREFIXES.firstOrNull { trimmed.startsWith(it) }
     }
 
-    /** Models offered on the Direct Gemini screen, fastest first. */
+    /**
+     * Default Live model (2026-12-15, P23): the field test on the W630 showed 3.8 Live holds glasses
+     * vision (it describes what the camera sees, including large objects) while 4 Live often does not,
+     * even from the phone camera. Everything unset therefore reads as 3.8 Live.
+     */
+    const val DEFAULT_LIVE_MODEL = "gemini-3.8-live"
+
+    /** The default before P23. A stored value nobody re-picked moves to [DEFAULT_LIVE_MODEL] once. */
+    private const val LEGACY_DEFAULT_LIVE_MODEL = "gemini-4-live"
+
+    /** Models offered on the Direct Gemini screen, the recommended one first. */
     val LIVE_MODELS: List<GeminiModelChoice> = listOf(
+        GeminiModelChoice(
+            id = DEFAULT_LIVE_MODEL,
+            label = "Gemini 3.8 Live · 권장",
+            detail = "W630 실기에서 안경·폰 카메라 화면을 실제로 읽는 기본 모델. 일상 대화·사진 질문에 권장.",
+        ),
         GeminiModelChoice(
             id = "gemini-4-live",
             label = "Gemini 4 Live · 최저 지연",
-            detail = "첫 음성까지 가장 빠름(3.8 Live 대비 3배 이상). 일상 대화·사진 질문에 권장.",
-        ),
-        GeminiModelChoice(
-            id = "gemini-3.8-live",
-            label = "Gemini 3.8 Live · 안정",
-            detail = "GA 안정 버전. 4 Live에서 문제가 생길 때 대안.",
+            detail = "첫 음성은 가장 빠르지만, W630 실기에서 카메라 화면(큰 물건 포함)을 제대로 못 읽었습니다. 대화만 할 때의 대안.",
         ),
         GeminiModelChoice(
             id = "gemini-3.1-flash-live-preview",
@@ -122,8 +132,17 @@ object GeminiDirectPrefs {
     fun isActive(context: Context): Boolean = isEnabled(context) && hasKey(context)
 
     fun liveModel(context: Context): String = runCatching {
-        AssistantPrefs.GeminiDirect.liveModel[context.applicationContext].trim()
-    }.getOrDefault("").ifBlank { LIVE_MODELS.first().id }
+        val appContext = context.applicationContext
+        val stored = AssistantPrefs.GeminiDirect.liveModel[appContext].trim()
+        // P23: 4 Live was the old default. Move a value nobody re-picked to 3.8 Live once; a later
+        // manual 4 Live choice stays, because the one-shot flag is already written.
+        if (stored == LEGACY_DEFAULT_LIVE_MODEL && !AssistantPrefs.GeminiDirect.liveModel38DefaultMigrated[appContext]) {
+            AssistantPrefs.GeminiDirect.liveModel38DefaultMigrated[appContext] = true
+            AssistantPrefs.GeminiDirect.liveModel[appContext] = DEFAULT_LIVE_MODEL
+            return@runCatching DEFAULT_LIVE_MODEL
+        }
+        stored
+    }.getOrDefault("").ifBlank { DEFAULT_LIVE_MODEL }
 
     fun setLiveModel(context: Context, model: String) {
         AssistantPrefs.GeminiDirect.liveModel[context.applicationContext] = model.trim()

@@ -55,6 +55,7 @@ internal class HeyCyanThumbnailReceiver(
             delay(settleMs)
             if (resume) {
                 var current: Attempt? = null
+                var lastStalled: Attempt? = null
                 repeat(RESUME_ATTEMPTS) { number ->
                     val restart = current == null || current!!.aborted
                     val attemptNow = if (restart) newAttempt() else current!!.also { it.rearm() }
@@ -77,13 +78,18 @@ internal class HeyCyanThumbnailReceiver(
                         onImage?.invoke()
                         return bytes
                     }
-                    Log.w(TAG, "attempt=${number + 1} stalled packets=${attemptNow.nextIndex}/${attemptNow.totalCount} bytes=${attemptNow.bytes.size()} aborted=${attemptNow.aborted}")
+                    Log.w(TAG, "attempt=${number + 1} stalled ${attemptNow.summary()}")
+                    lastStalled = attemptNow
                     if (bytes != null) current = null // Complete but undecodable: start over.
                 }
-                error("Glasses thumbnail transfer stalled or returned an invalid image")
+                // P23: the last state goes out with the exception, so the Live screen can show whether the
+                // W630 never sent a packet (0/40) or died half way — the two need different fixes.
+                error("Glasses thumbnail transfer stalled (${lastStalled?.summary() ?: "packets=0/-1, bytes=0, aborted=false"})")
             }
+            var lastClassic: Attempt? = null
             repeat(2) { number ->
                 val current = newAttempt()
+                lastClassic = current
                 synchronized(lock) {
                     check(valid()) { "Photo command ownership expired" }
                     attempt = current
@@ -99,14 +105,14 @@ internal class HeyCyanThumbnailReceiver(
                     onImage?.invoke()
                     return bytes
                 }
-                Log.w(TAG, "attempt=${number + 1} failed packets=${current.nextIndex} bytes=${current.bytes.size()}")
+                Log.w(TAG, "attempt=${number + 1} failed ${current.summary()}")
                 // Keep the SAME raw handler while draining; it never chains discarded packets.
                 // A tail arriving during retry cannot start an attempt: only index zero can.
                 if (number == 0) check(drain { synchronized(lock) { lastPacketAt } }) {
                     "Glasses thumbnail transfer did not become idle"
                 }
             }
-            error("Glasses thumbnail transfer timed out or returned an invalid image")
+            error("Glasses thumbnail transfer timed out or returned an invalid image (${lastClassic?.summary() ?: "packets=0/-1, bytes=0, aborted=false"})")
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -176,6 +182,9 @@ internal class HeyCyanThumbnailReceiver(
             result = CompletableDeferred()
         }
 
+        /** This attempt's last state, for the failure message the Live screen parses (`packets=…`). */
+        fun summary(): String = "packets=$nextIndex/$totalCount, bytes=${bytes.size()}, aborted=$aborted"
+
         fun accept(frame: ByteArray) {
             if (result.isCompleted) return
             if (frame.size < 11) { result.complete(null); return }
@@ -238,9 +247,14 @@ internal class HeyCyanThumbnailReceiver(
         const val TAG = "HeyCyanThumbnail"
         const val MAX_BYTES = 4 * 1024 * 1024
         const val RESUME_ATTEMPTS = 4
-        /** Below the glasses' own 3 s transfer timeout, so a resume still finds their session open. */
-        const val STALL_MS = 2_000L
+        /**
+         * P23: a little over the glasses' own 3 s transfer timeout. The earlier 2 s stall window gave
+         * up on a single slow packet gap on a crowded 2.4 GHz band, discarding a still the glasses had
+         * already taken and making the next utterance fire the shutter again.
+         */
+        const val STALL_MS = 3_500L
         const val HARD_CAP_BASE_MS = 3_000L
-        const val PER_PACKET_CAP_MS = 600L
+        /** P23: one packet is 20–200 bytes of BLE payload; 600 ms cut off slow-but-alive transfers. */
+        const val PER_PACKET_CAP_MS = 1_000L
     }
 }

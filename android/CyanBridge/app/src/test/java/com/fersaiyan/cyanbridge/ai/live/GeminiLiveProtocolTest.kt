@@ -68,11 +68,40 @@ class GeminiLiveProtocolTest {
     }
 
     @Test
+    fun `a korean session is pinned to korean unless it is the interpreter`() {
+        val pinned = instructionOf(
+            GeminiLiveProtocol.buildSetup(config(), null, "ko-KR", "", "Session.") { "" }.json,
+        )
+        assertTrue(pinned.contains("Always respond in Korean (한국어)"))
+        assertTrue(!pinned.contains("You support 97 languages."))
+
+        val interpreter = instructionOf(
+            GeminiLiveProtocol.buildSetup(
+                config(),
+                null,
+                "ko",
+                "",
+                "Session.",
+                interpreterInstruction = "Translate faithfully.",
+            ) { "" }.json,
+        )
+        assertTrue(interpreter.contains("You support 97 languages."))
+        assertTrue(interpreter.contains("Translate faithfully."))
+    }
+
+    @Test
     fun `server provided setup is flagged`() {
         val setup = GeminiLiveProtocol.buildSetup(config(setupJson = "{}"), "h", "en", "", "") { "" }
         assertEquals(true, setup.serverProvided)
         assertEquals("""{"setup":{"sessionResumption":{"handle":"h"},"model":"models\/test-live"}}""", setup.json)
     }
+
+    private fun instructionOf(json: String): String =
+        JSONObject(json).getJSONObject("setup")
+            .getJSONObject("systemInstruction")
+            .getJSONArray("parts")
+            .getJSONObject(0)
+            .getString("text")
 
     // endregion
 

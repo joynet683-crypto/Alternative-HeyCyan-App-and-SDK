@@ -112,7 +112,7 @@ class GeminiDirectDestination : NavScreen() {
         val keySaved: Boolean = false,
         val maskedKey: String = "",
         val enabled: Boolean = false,
-        val liveModel: String = "gemini-4-live",
+        val liveModel: String = GeminiDirectPrefs.DEFAULT_LIVE_MODEL,
         val questionModel: String = "gemini-3.5-flash-lite",
         val testing: Boolean = false,
         val testOk: Boolean? = null,

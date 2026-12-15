@@ -122,7 +122,8 @@ class PrefsInventoryTest {
         gemini_live/pro_economy BOOLEAN true
         gemini_live/live_image_delay INT 0
         gemini_direct_prefs/enabled BOOLEAN false
-        gemini_direct_prefs/live_model STRING "gemini-4-live"
+        gemini_direct_prefs/live_model STRING "gemini-3.8-live"
+        gemini_direct_prefs/live_model_38_default_migrated BOOLEAN false
         gemini_direct_prefs/question_model STRING "gemini-3.5-flash-lite"
         gemini_direct_prefs/voice_name STRING "Kore"
         gemini_direct_prefs/last_test_at_ms LONG 0

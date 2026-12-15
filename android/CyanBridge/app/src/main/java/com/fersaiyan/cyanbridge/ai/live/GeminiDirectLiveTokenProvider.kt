@@ -28,7 +28,7 @@ internal object GeminiDirectHost {
 
     /** `models/…` as the API expects it in a setup frame. */
     fun qualifiedModel(id: String): String {
-        val clean = id.trim().ifBlank { "gemini-4-live" }
+        val clean = id.trim().ifBlank { GeminiDirectPrefs.DEFAULT_LIVE_MODEL }
         return if (clean.startsWith("models/")) clean else "models/$clean"
     }
 

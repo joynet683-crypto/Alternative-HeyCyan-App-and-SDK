@@ -111,8 +111,13 @@ object AssistantPrefs {
     object GeminiDirect : PrefsFile("gemini_direct_prefs") {
         /** "Direct Gemini Mode": the personal key replaces the relay for Live and questions. */
         val enabled = boolean("enabled", false)
-        /** Live model id, e.g. gemini-4-live (fastest first audio) or gemini-3.8-live. */
-        val liveModel = string("live_model", "gemini-4-live")
+        /** Live model id, e.g. gemini-3.8-live (default, holds glasses vision) or gemini-4-live. */
+        val liveModel = string("live_model", "gemini-3.8-live")
+        /**
+         * One-shot flag (P23): the old `gemini-4-live` default was moved to 3.8 Live for a value the
+         * user never re-picked. Set once; a later manual 4 Live choice is kept.
+         */
+        val liveModel38DefaultMigrated = boolean("live_model_38_default_migrated", false)
         /** One-shot question model id, e.g. gemini-3.5-flash-lite (fastest) or gemini-3.8-flash. */
         val questionModel = string("question_model", "gemini-3.5-flash-lite")
         /** Prebuilt Live voice for Korean speech (see the Live speechConfig voice list). */

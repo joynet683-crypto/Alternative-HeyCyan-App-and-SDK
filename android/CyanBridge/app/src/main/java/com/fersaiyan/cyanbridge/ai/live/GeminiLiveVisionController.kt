@@ -8,6 +8,7 @@ import com.fersaiyan.cyanbridge.plugins.walkingaid.WalkingAidLiveVideoCapture
 import com.fersaiyan.cyanbridge.plugins.walkingaid.WalkingAidVideoMode
 import com.fersaiyan.cyanbridge.plugins.walkingaid.vision.VisionFrame
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -51,6 +52,13 @@ class GeminiLiveVisionController(
     private var userSpeaking = false
     @Volatile
     private var lastAutomaticStillMs = 0L
+    /**
+     * A failed automatic still pauses the next one for [STILL_FAILURE_COOLDOWN_MS]: in EVERY_TURN mode
+     * the refresh interval is 0, so without this a transfer that keeps dying fires the glasses shutter on
+     * every single utterance (33 shots in the v55 field test).
+     */
+    @Volatile
+    private var stillFailureCooldownUntilMs = 0L
     private var lastVideoFrameSentMs = 0L
     private var metaFramePendingForSpeechWindow = false
     private var latestMetaFrame: Bitmap? = null
@@ -289,7 +297,9 @@ class GeminiLiveVisionController(
     private fun startGlassesStream(mode: WalkingAidVideoMode) {
         streamFailed = false
         onStatus("Glasses vision: starting live video; the newest frame goes to Gemini when you speak")
-        streamJob = scope.launch {
+        // LAZY + an explicit start: the body can fail before its first suspension (the capture setup),
+        // and its catch clears streamJob — so the field must be assigned before the body runs, not after.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (mode == WalkingAidVideoMode.TUNEBUDS_VIDEO) {
                     val micFirst = client.awaitGlassesMicBeforeVideo(TUNEBUDS_MIC_BEFORE_VIDEO_MS)
@@ -308,11 +318,17 @@ class GeminiLiveVisionController(
                 throw cancelled
             } catch (error: Exception) {
                 streamFailed = true
+                // P23: the `말할 때마다` fallback lives in photoAtSpeechEnd(), which only works once
+                // streamJob is null — leaving the finished job here kept the session on the dead video
+                // path, so no still was ever taken after a failed `실시간 영상` start.
+                streamJob = null
                 latestStreamFrame.getAndSet(null)?.bitmap?.recycle()
                 Log.w(TAG, "Live video unavailable; using photos on speech instead", error)
                 if (active) onStatus("Glasses vision: live video unavailable (${error.message}); photos on speech instead")
             }
         }
+        streamJob = job
+        job.start()
         startAssistantGating()
     }
 
@@ -643,6 +659,10 @@ class GeminiLiveVisionController(
 
     private fun maybeCaptureAutomaticStill() {
         val now = System.currentTimeMillis()
+        if (now < stillFailureCooldownUntilMs) {
+            Log.i(TAG, "Automatic still skipped: ${stillFailureCooldownUntilMs - now} ms of the failure cooldown left")
+            return
+        }
         if (!automaticImageAllowed()) return
         if (!GeminiLiveVisionPolicy.shouldCaptureAutomaticStill(
                 capabilities = capabilities,
@@ -682,6 +702,9 @@ class GeminiLiveVisionController(
                     }
                 }.onFailure { error ->
                     captureError = error
+                    // Hold the next automatic still back: a dying BLE transfer must not turn every
+                    // following utterance into another shutter press.
+                    stillFailureCooldownUntilMs = System.currentTimeMillis() + STILL_FAILURE_COOLDOWN_MS
                     if (active) onStatus("안경 시야: 사진을 받지 못했습니다 — ${stillFailureReason(error)}")
                 }
             } finally {
@@ -721,9 +744,20 @@ class GeminiLiveVisionController(
         )
         Log.w(TAG, "Automatic still failed (${firstError.message}); retrying once", firstError)
         return withContext(Dispatchers.IO) {
-            runCatching {
+            val retried = runCatching {
                 if (thumbnailFailed) capture.retryThumbnail(onProgress = progress)
                 else capture.capture(live, heyCyanSkipLinkTuning = true, onProgress = progress)
+            }
+            if (!thumbnailFailed || retried.isSuccess) {
+                retried
+            } else {
+                // The packets-only retry died too, so the glasses' transfer session is gone. One cheap
+                // new still (smallest thumbnail, no 2M PHY/MTU tuning) is the lightest way back: a single
+                // extra shutter, covered by the failure cooldown when it fails as well.
+                onStatus("안경 시야: 재요청도 끊겨 가장 작은 사진으로 한 번 더 시도합니다")
+                runCatching {
+                    capture.capture(ImageThumbnailQuality.INSTANT, heyCyanSkipLinkTuning = true, onProgress = progress)
+                }
             }
         }
     }
@@ -739,8 +773,21 @@ class GeminiLiveVisionController(
     private fun stillFailureReason(error: Throwable): String = when (error) {
         is HeyCyanPhotoReadyTimeoutException ->
             "안경이 촬영을 확인하지 못했습니다 (${error.message})"
-        is HeyCyanThumbnailTransferException -> "사진 전송이 중간에 끊겼습니다"
+        is HeyCyanThumbnailTransferException ->
+            // P23: `packets=받은/전체, bytes=N` from the receiver, so a W630 that never sent a packet
+            // (0/40) can be told apart from one that died half way at a glance.
+            "사진 전송이 중간에 끊겼습니다${transferStateSuffix(error.message)}"
         else -> error.message ?: "자동 안경 사진을 쓸 수 없습니다"
+    }
+
+    /** ` (0/40, 12KB)` from a receiver message that carries `packets=0/40, bytes=12288`; else empty. */
+    private fun transferStateSuffix(message: String?): String {
+        val match = message?.let { STILL_TRANSFER_STATE.find(it) } ?: return ""
+        val packets = match.groupValues[1]
+        val total = match.groupValues[2]
+        val bytes = match.groupValues[3].toIntOrNull() ?: 0
+        val size = if (bytes >= 1024) "${bytes / 1024}KB" else "${bytes}B"
+        return " ($packets/$total, $size)"
     }
 
     private fun startMetaLiveFrames() {
@@ -857,6 +904,10 @@ class GeminiLiveVisionController(
         const val TAG = "GeminiLiveVision"
         /** Shown from the shutter command until the thumbnail is in (or the retry gives up). */
         const val STILL_WAITING = "안경 시야: 안경 촬영 응답 대기 중..."
+        /** A failed automatic still holds the next one back this long (see the cooldown field). */
+        const val STILL_FAILURE_COOLDOWN_MS = 6_000L
+        /** `packets=0/40, bytes=12288` inside [HeyCyanThumbnailReceiver]'s failure message. */
+        val STILL_TRANSFER_STATE = Regex("packets=(\\d+)/(-?\\d+),\\s*bytes=(\\d+)")
         const val MAX_FRAME_EDGE_PX = 768
         const val JPEG_QUALITY = 72
         /** A live frame older than this is stale (stream stalled); a still is taken instead. */
