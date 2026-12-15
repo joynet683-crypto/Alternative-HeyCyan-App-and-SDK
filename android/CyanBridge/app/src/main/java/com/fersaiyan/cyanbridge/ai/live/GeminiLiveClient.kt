@@ -558,10 +558,15 @@ class GeminiLiveClient(
 
     fun cancelDeferredVisualContext() = clearDelayedAudio()
 
-    private fun requestToken(language: String, imagePrompt: String): LiveTokenConfig {
+    /**
+     * Fetches the Live token. Suspends instead of blocking: every caller is already a coroutine
+     * (start() runs this on the client scope), so the network wait belongs to the scope's own
+     * dispatcher rather than a `runBlocking` that parks the calling thread.
+     */
+    private suspend fun requestToken(language: String, imagePrompt: String): LiveTokenConfig {
         val tools = listener.liveTools()
         sessionTools = tools
-        return kotlinx.coroutines.runBlocking { effectiveTokenProvider.requestToken(language, imagePrompt, tools) }
+        return effectiveTokenProvider.requestToken(language, imagePrompt, tools)
     }
 
     /** Tells the user once per session that Economy was served with a Private token. */

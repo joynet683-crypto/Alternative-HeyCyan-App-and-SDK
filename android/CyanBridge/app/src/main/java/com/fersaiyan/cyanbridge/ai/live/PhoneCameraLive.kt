@@ -115,7 +115,9 @@ class PhoneCameraSource(
 
     /** The hardware preview: the camera draws into this view's surface directly. */
     private var previewView: TextureView? = null
-    private var previewSurface: Surface? = null
+    // Written on the UI thread, read on the camera thread: the session targets this Surface, so
+    // both sides must see the same value.
+    @Volatile private var previewSurface: Surface? = null
 
     @Volatile private var facing = CameraCharacteristics.LENS_FACING_BACK
     @Volatile private var running = false
@@ -137,12 +139,17 @@ class PhoneCameraSource(
             override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
                 // The view owns the buffer now: give the SurfaceTexture the upright frame size the
                 // transform below is computed for, before the camera writes its first frame.
-                runCatching {
-                    previewSurface?.release()
-                    previewSurface = Surface(surfaceTexture)
-                }
+                val previous = previewSurface
+                runCatching { previewSurface = Surface(surfaceTexture) }
                 applyPreviewTransform()
-                handler.post { restartSession() }
+                // The camera thread still holds the old surface in the running session, so the
+                // session is closed there before the old surface is released.
+                val posted = postToCamera {
+                    closeSession()
+                    runCatching { previous?.release() }
+                    restartSession()
+                }
+                if (!posted) runCatching { previous?.release() }
             }
 
             override fun onSurfaceTextureSizeChanged(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
@@ -150,11 +157,15 @@ class PhoneCameraSource(
             }
 
             override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-                handler.post {
+                val detached = postToCamera {
                     closeSession()
                     runCatching { previewSurface?.release() }
                     previewSurface = null
                     restartSession()
+                }
+                if (!detached) {
+                    runCatching { previewSurface?.release() }
+                    previewSurface = null
                 }
                 return true
             }
@@ -162,18 +173,41 @@ class PhoneCameraSource(
             override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
         }
         if (view.isAvailable && view.surfaceTexture != null) {
-            runCatching {
-                previewSurface?.release()
-                previewSurface = Surface(view.surfaceTexture!!)
-            }
+            val previous = previewSurface
+            runCatching { previewSurface = Surface(view.surfaceTexture!!) }
             applyPreviewTransform()
+            val posted = postToCamera {
+                closeSession()
+                runCatching { previous?.release() }
+                restartSession()
+            }
+            if (!posted) runCatching { previous?.release() }
         }
     }
 
+    /**
+     * Lets go of the preview view without touching its buffer from the UI thread.
+     *
+     * The camera thread may still be drawing into [previewSurface] (the capture session targets it),
+     * and releasing a Surface under a running session on the caller's thread is what could tear the
+     * preview down mid-frame or crash the camera callback. So the session is closed and the surface
+     * released on the camera thread, and the frame loop is rebuilt right after: with both outputs
+     * when a new view has been bound, with the ImageReader alone when the preview is simply gone
+     * (Live keeps receiving frames).
+     */
     fun unbindPreview(view: TextureView) {
         if (previewView === view) previewView = null
-        runCatching { previewSurface?.release() }
-        previewSurface = null
+        val detached = postToCamera {
+            closeSession()
+            runCatching { previewSurface?.release() }
+            previewSurface = null
+            restartSession()
+        }
+        if (!detached) {
+            // The camera thread has already quit: nothing can be drawing into the surface any more.
+            runCatching { previewSurface?.release() }
+            previewSurface = null
+        }
     }
 
     fun start(): Boolean {
@@ -195,7 +229,7 @@ class PhoneCameraSource(
             CameraCharacteristics.LENS_FACING_BACK
         }
         onStatus("폰 카메라: ${PhoneCameraLive.lensLabel(isFront)} 카메라로 전환합니다")
-        handler.post {
+        postToCamera {
             closeCamera()
             openCameraOnHandler()
         }
@@ -204,7 +238,7 @@ class PhoneCameraSource(
     fun stop() {
         running = false
         latestJpeg = null
-        handler.post { closeCamera() }
+        postToCamera { closeCamera() }
     }
 
     fun close() {
@@ -213,8 +247,16 @@ class PhoneCameraSource(
     }
 
     private fun openCamera() {
-        handler.post { openCameraOnHandler() }
+        postToCamera { openCameraOnHandler() }
     }
+
+    /**
+     * Hands work to the camera thread, or reports that the thread has already quit (after [close]).
+     * A post that arrives once the [HandlerThread] ended would otherwise be dropped silently, and
+     * closing a session from the UI thread is exactly what this class must not do.
+     */
+    private fun postToCamera(block: Runnable): Boolean =
+        if (thread.isAlive) runCatching { handler.post(block) }.getOrDefault(false) else false
 
     private fun openCameraOnHandler() {
         if (!running || opening) return

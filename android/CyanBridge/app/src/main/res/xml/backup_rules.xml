@@ -6,6 +6,9 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
+    <!-- secure = true prefs: the value is wrapped with this device's Keystore key, so a restored
+         copy could never be decrypted, and the Gemini API key must not leave the phone at all. -->
+    <exclude domain="sharedpref" path="gemini_direct_secrets.xml"/>
     <exclude domain="sharedpref" path="remote_openai_secrets.xml"/>
     <exclude domain="sharedpref" path="pro_subscription_server_prefs.xml"/>
     <exclude domain="sharedpref" path="pro_subscription_server_secrets.xml"/>
