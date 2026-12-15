@@ -172,7 +172,9 @@ class GeminiLiveClient(
         clearDelayedAudio()
         speechDetector.reset()
         // Store for setup to match token's bidiGenerateContentSetup
-        session.language = language.ifBlank { "en" }
+        // P25: a blank language means the app's own locale, not English — "en" silently cost the Korean
+        // session its language pin (see GeminiLiveProtocol.buildSetup).
+        session.language = language.trim().ifBlank { java.util.Locale.getDefault().toLanguageTag().ifBlank { "en" } }
         session.imagePrompt = imagePrompt
         session.systemPrompt = ProSubscriptionAiPrefs.getSystemPrompt(appContext)
         setState(GeminiLiveState.REQUESTING_TOKEN, "Requesting secure Live session")

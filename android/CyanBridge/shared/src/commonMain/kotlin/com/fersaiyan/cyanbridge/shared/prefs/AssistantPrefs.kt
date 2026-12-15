@@ -165,10 +165,22 @@ object AssistantPrefs {
         val speakerGpuBrokenBuild = int("speaker_gpu_broken_build", -1)
     }
 
+    /**
+     * Per-glasses photo route (reader: ai/live/GlassesThumbnailRoute). P25: an AQC W630 answers the
+     * shutter and its `0x02` confirmation but never starts the `0xFD` BLE thumbnail stream
+     * (`packets=0/-1, bytes=0`), so the newest photo is imported over the glasses' own hotspot. Kept
+     * per Bluetooth address so a later Live session takes its very first still from the hotspot
+     * instead of waiting out the BLE receiver again.
+     */
+    object GlassesPhoto : PrefsFile("glasses_photo_prefs") {
+        /** True for a glasses key (its Bluetooth address) whose BLE thumbnail never starts. */
+        val bleThumbnailUnsupported = booleanFamily("ble_thumbnail_unsupported_*", false)
+    }
+
     val files: List<PrefsFile> = listOf(
         Provider, WakeWord, ImageQuestions, LegacyVisionProfile, Language, GeminiLive,
         GeminiDirect, GeminiDirectSecrets,
         AssistantSecretary, Interpreter,
-        RemoteOpenAi, RemoteOpenAiSecrets, QuestionRouting,
+        RemoteOpenAi, RemoteOpenAiSecrets, QuestionRouting, GlassesPhoto,
     )
 }

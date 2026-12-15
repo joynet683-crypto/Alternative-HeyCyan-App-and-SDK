@@ -88,11 +88,14 @@ object HeyCyanPhotoCapture {
      *
      * Returns true when the glasses confirmed the fresh photo within [readyWaitMs]; the photo is
      * stored either way once the shutter went out, so a late confirmation is not worth waiting for.
+     *
+     * P25: [settleMs] (the gap between the quality command and the shutter) is 100 ms — the shortest
+     * gap that still sent the quality command ahead of the shutter on the 실기 W630.
      */
     suspend fun shutterOnly(
         quality: Int,
         readyWaitMs: Long = 4_000,
-        settleMs: Long = 250,
+        settleMs: Long = 100,
     ): Boolean = owner.shutterOnly(quality, readyWaitMs, settleMs)
 }
 

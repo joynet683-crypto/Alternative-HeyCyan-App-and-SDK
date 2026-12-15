@@ -131,6 +131,25 @@ class PrefsInventoryTest {
         gemini_direct_prefs/last_test_first_audio_ms LONG 0
         gemini_direct_prefs/last_test_model STRING ""
         gemini_direct_secrets (secure)/api_key STRING ""
+        assistant_secretary/enabled BOOLEAN false
+        assistant_secretary/mode STRING "DEFAULT"
+        assistant_secretary/pinned_modes STRING "DEFAULT,STUDY_TUTOR"
+        assistant_secretary/idle_sleep_minutes INT 3
+        assistant_secretary/feedback BOOLEAN true
+        assistant_secretary/frame_gating BOOLEAN true
+        assistant_secretary/phone_camera_live BOOLEAN true
+        assistant_secretary/phone_camera_force_with_glasses BOOLEAN false
+        assistant_secretary/auto_recipe BOOLEAN true
+        assistant_secretary/last_auto_recipe_date STRING ""
+        assistant_secretary/memo_count INT 0
+        assistant_secretary/last_memo_path STRING ""
+        assistant_secretary/shorts_count INT 0
+        assistant_secretary/last_shorts_path STRING ""
+        interpreter_mode/language STRING "ENGLISH"
+        interpreter_mode/partner_rotated BOOLEAN true
+        interpreter_mode/phone_mic_first BOOLEAN true
+        interpreter_mode/quiet BOOLEAN false
+        interpreter_mode/auto_save BOOLEAN false
         remote_openai_prefs/base_url STRING "" ios=cyanbridge_remote_openai/base_url
         remote_openai_prefs/api_key STRING ""
         remote_openai_prefs/model STRING "" ios=cyanbridge_remote_openai/model
@@ -142,6 +161,7 @@ class PrefsInventoryTest {
         question_routing/answer_only_my_voice BOOLEAN true
         question_routing/speaker_npu_broken_build INT -1
         question_routing/speaker_gpu_broken_build INT -1
+        glasses_photo_prefs/ble_thumbnail_unsupported_* BOOLEAN false
         local_agent_prefs/provider_type STRING null
         local_agent_prefs/glasses_assistant_mode STRING "CUSTOM_AI_PROVIDER" ios=cyanbridge_ios_glasses/assistant_mode
         local_agent_prefs/require_confirmation BOOLEAN true

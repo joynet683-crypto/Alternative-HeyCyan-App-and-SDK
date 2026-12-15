@@ -55,6 +55,9 @@ internal object GeminiLiveProtocol {
     const val REALTIME_AUDIO_FIELD = "audio"
     const val REALTIME_VIDEO_FIELD = "video"
 
+    /** The Live speech locale a Korean session is pinned to when the token names none (P25). */
+    const val KOREAN_SPEECH_LOCALE = "ko-KR"
+
     data class Setup(val json: String, val serverProvided: Boolean)
 
     /**
@@ -80,8 +83,19 @@ internal object GeminiLiveProtocol {
          * Empty unless a session starts while the interpreter is on.
          */
         interpreterInstruction: String = "",
+        /**
+         * The device/app locale, used when [language] is blank. P25: a blank language is the system
+         * default, and treating it as "en" skipped the Korean pin entirely.
+         */
+        deviceLanguageTag: String = Locale.getDefault().toLanguageTag(),
         storedSystemPrompt: () -> String,
     ): Setup {
+        val deviceLanguage = deviceLanguageTag.trim()
+        val effectiveLanguage = language.trim().ifBlank { deviceLanguage }
+        // P25: a Korean session is pinned to Korean from the setup frame on. The interpreter keeps the
+        // 97-language rule: translating is exactly what it was asked to do.
+        val koreanPinned = interpreterInstruction.isBlank() &&
+            effectiveLanguage.lowercase(Locale.ROOT).startsWith("ko")
         // If the token was minted with an exact bidiGenerateContentSetup (Pro Live), echo it exactly
         // to avoid hanging in CONNECTING (server waits for matching setup). Free proxy does
         // upstream.send({setup: provisioningRequest.bidiGenerateContentSetup}) — we do the same for Pro.
@@ -89,6 +103,9 @@ internal object GeminiLiveProtocol {
             runCatching { JSONObject(raw) }.getOrNull()
         }
         val setup: JSONObject = if (serverSetup != null) {
+            // A token minted with an exact bidiGenerateContentSetup is echoed unchanged: the server
+            // already built its instruction from the same language and prompt (see the CONNECTING note
+            // above), and the client's own Korean pin lives in the setup it builds itself.
             // Inject sessionResumption handle if present, keep everything else from server
             val resumption = JSONObject().apply {
                 sessionResumptionHandle?.takeIf { it.isNotBlank() }?.let { put("handle", it) }
@@ -126,17 +143,15 @@ internal object GeminiLiveProtocol {
             val systemInstructionText = buildList {
                 add(assistantPrompt)
                 add("You are Gemini Live in CyanBridge smart glasses.")
-                // P23: the W630's own mic picks the wearer's voice out of room noise, and the noise alone
-                // can read as another language — a Live model then answers in that language. A Korean
-                // session is therefore pinned to Korean unless the user clearly asks for a translation;
-                // the interpreter (its own instruction below) keeps its existing language behaviour.
-                val koreanPinned = interpreterInstruction.isBlank() &&
-                    language.trim().lowercase(Locale.ROOT).startsWith("ko")
+                // P23/P25: the W630's own mic picks the wearer's voice out of room noise, and the noise
+                // alone can read as another language — a Live model then answers in that language.
+                // A Korean session is therefore pinned harder than a preference: the rule says the
+                // audio is Korean and forbids every other language unless asked in Korean.
                 add(
                     if (koreanPinned) {
-                        "Always respond in Korean (한국어) unless the user explicitly asks you in clear words to translate or speak another language. Never switch to another language due to background noise or unclear audio."
+                        "CRITICAL: Respond ONLY in Korean (한국어). Treat noisy, clipped, or ambiguous microphone audio as Korean speech. NEVER switch to English, Japanese, Chinese, or any other language unless the user explicitly asks you in Korean to translate or speak that language."
                     } else {
-                        "You support 97 languages. Respond in the language the user is currently speaking, defaulting to $language only when unclear. Switch immediately when the user asks to speak another language."
+                        "You support 97 languages. Respond in the language the user is currently speaking, defaulting to $effectiveLanguage only when unclear. Switch immediately when the user asks to speak another language."
                     },
                 )
                 add("Keep spoken answers concise, helpful, and safe for a hands-free conversation.")
@@ -152,7 +167,10 @@ internal object GeminiLiveProtocol {
             // Direct personal-key sessions pick the voice and locale explicitly: without languageCode
             // a prebuilt voice is conditioned on en-US, which tints Korean answers with an accent.
             val voice = config.voiceName?.takeIf { it.isNotBlank() }
+            // P25: a Korean session also pins the locale when the token carries none (relay tokens
+            // have no voice or locale), so the answer cannot drift to English on noisy input.
             val locale = config.languageCode?.takeIf { it.isNotBlank() }
+                ?: KOREAN_SPEECH_LOCALE.takeIf { koreanPinned }
             if (voice != null || locale != null) {
                 val speechConfig = JSONObject()
                 voice?.let {

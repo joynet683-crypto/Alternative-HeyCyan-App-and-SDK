@@ -94,6 +94,8 @@ class GeminiLiveGlassesImageCapture(context: Context) {
             HeyCyanHotspotSync(appContext).run(
                 temporaryDirectory = temporaryDirectory,
                 latestPhotoOnly = true,
+                // P25: this photo has to land inside the spoken turn that asked for it.
+                fastHotspot = true,
                 onDetail = { detail -> Log.i(TAG, "Hotspot still: $detail") },
                 onListed = { files -> Log.i(TAG, "Hotspot still listed: ${files.joinToString { it.fileName }}") },
                 onBytes = { _, _, _ -> },

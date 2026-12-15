@@ -72,7 +72,7 @@ class GeminiLiveProtocolTest {
         val pinned = instructionOf(
             GeminiLiveProtocol.buildSetup(config(), null, "ko-KR", "", "Session.") { "" }.json,
         )
-        assertTrue(pinned.contains("Always respond in Korean (한국어)"))
+        assertTrue(pinned.contains("CRITICAL: Respond ONLY in Korean (한국어)"))
         assertTrue(!pinned.contains("You support 97 languages."))
 
         val interpreter = instructionOf(
@@ -87,6 +87,32 @@ class GeminiLiveProtocolTest {
         )
         assertTrue(interpreter.contains("You support 97 languages."))
         assertTrue(interpreter.contains("Translate faithfully."))
+    }
+
+    @Test
+    fun `a blank language falls back to the korean device locale for the pin`() {
+        val pinned = instructionOf(
+            GeminiLiveProtocol.buildSetup(config(), null, "", "", "Session.", deviceLanguageTag = "ko-KR") { "" }.json,
+        )
+        assertTrue(pinned.contains("CRITICAL: Respond ONLY in Korean (한국어)"))
+
+        val english = instructionOf(
+            GeminiLiveProtocol.buildSetup(config(), null, "en", "", "Session.", deviceLanguageTag = "ko-KR") { "" }.json,
+        )
+        assertTrue(english.contains("You support 97 languages."))
+    }
+
+    @Test
+    fun `a korean session pins the speech locale even when the token names none`() {
+        val speechConfig = JSONObject(
+            GeminiLiveProtocol.buildSetup(config(), null, "ko-KR", "", "Session.") { "" }.json,
+        ).getJSONObject("setup").getJSONObject("generationConfig").getJSONObject("speechConfig")
+        assertEquals(GeminiLiveProtocol.KOREAN_SPEECH_LOCALE, speechConfig.getString("languageCode"))
+
+        val english = JSONObject(
+            GeminiLiveProtocol.buildSetup(config(), null, "en", "", "Session.") { "" }.json,
+        ).getJSONObject("setup").getJSONObject("generationConfig")
+        assertTrue(!english.has("speechConfig"))
     }
 
     @Test

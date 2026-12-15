@@ -59,6 +59,12 @@ internal class HeyCyanHotspotSync(context: Context) {
     suspend fun run(
         temporaryDirectory: File,
         latestPhotoOnly: Boolean,
+        /**
+         * P25: a Live still must land inside one spoken turn. Cuts every wait that only exists to be
+         * safe for a full gallery sync: the announcement window, the BLE address wait and the media
+         * list retry gap. `false` keeps the old, unhurried behaviour.
+         */
+        fastHotspot: Boolean = false,
         onDetail: suspend (String) -> Unit,
         onListed: suspend (List<HotspotMediaFile>) -> Unit,
         onBytes: (HotspotMediaFile, Long, Long) -> Unit,
@@ -74,7 +80,7 @@ internal class HeyCyanHotspotSync(context: Context) {
             val sentAt = SystemClock.uptimeMillis()
             val reply = sendTransferMode(AqcHotspotProtocol.TRANSFER_MODE_HOTSPOT)
             transferModeSent = true
-            var hotspot = announcedOrDerivedHotspot(sentAt)
+            var hotspot = announcedOrDerivedHotspot(sentAt, fastHotspot)
             Log.i(TAG, "Transfer mode (hotspot) reply: $reply; joining ${hotspot.credentials.ssid} (${hotspot.source})")
             DiagnosticEvents.info(
                 DiagnosticSubsystem.SYNC,
@@ -90,24 +96,39 @@ internal class HeyCyanHotspotSync(context: Context) {
             val network = try {
                 link.join(hotspot.credentials.ssid, hotspot.credentials.password, JOIN_TIMEOUT_MS)
             } catch (error: IOException) {
-                // C11M10A starts its hotspot on 5 GHz, which some phones cannot join: ask for 2.4 GHz once.
-                if (!isFiveGhzHotspotFirmware()) throw error
-                Log.w(TAG, "Hotspot join failed (${error.message}); asking the glasses for 2.4 GHz", error)
-                DiagnosticEvents.info(DiagnosticSubsystem.SYNC, "hotspot 2.4 GHz retry", mapOf("reason" to (error.message ?: "")))
-                onDetail("Asking the glasses for a 2.4 GHz hotspot…")
-                val retryAt = SystemClock.uptimeMillis()
-                sendTransferMode(AqcHotspotProtocol.TRANSFER_MODE_HOTSPOT_24GHZ)
-                hotspot = announcedOrDerivedHotspot(retryAt)
-                onDetail("Joining the glasses hotspot ${hotspot.credentials.ssid}…")
-                link.join(hotspot.credentials.ssid, hotspot.credentials.password, JOIN_TIMEOUT_MS)
+                when {
+                    // C11M10A starts its hotspot on 5 GHz, which some phones cannot join: ask for 2.4 GHz once.
+                    isFiveGhzHotspotFirmware() -> {
+                        Log.w(TAG, "Hotspot join failed (${error.message}); asking the glasses for 2.4 GHz", error)
+                        DiagnosticEvents.info(DiagnosticSubsystem.SYNC, "hotspot 2.4 GHz retry", mapOf("reason" to (error.message ?: "")))
+                        onDetail("Asking the glasses for a 2.4 GHz hotspot…")
+                        val retryAt = SystemClock.uptimeMillis()
+                        sendTransferMode(AqcHotspotProtocol.TRANSFER_MODE_HOTSPOT_24GHZ)
+                        hotspot = announcedOrDerivedHotspot(retryAt, fastHotspot)
+                        onDetail("Joining the glasses hotspot ${hotspot.credentials.ssid}…")
+                        link.join(hotspot.credentials.ssid, hotspot.credentials.password, JOIN_TIMEOUT_MS)
+                    }
+                    // P25: the derived name is a guess. When the glasses announced a different one by
+                    // now, join that instead of failing on the guessed name alone.
+                    hotspot.source == DERIVED_SOURCE -> {
+                        val announced = HeyCyanHotspotAnnouncement.since(sentAt)
+                        if (announced == null || announced.ssid == hotspot.credentials.ssid) throw error
+                        Log.i(TAG, "Hotspot join failed (${error.message}); joining the announced ${announced.ssid}", error)
+                        DiagnosticEvents.info(DiagnosticSubsystem.SYNC, "hotspot announced name retry", mapOf("ssid" to announced.ssid))
+                        hotspot = Hotspot(announced, "announced")
+                        onDetail("Joining the glasses hotspot ${announced.ssid}…")
+                        link.join(announced.ssid, announced.password, JOIN_TIMEOUT_MS)
+                    }
+                    else -> throw error
+                }
             }
-            val ip = glassesIp(network)
+            val ip = glassesIp(network, fastHotspot)
                 ?: throw IOException("Joined the glasses hotspot, but the glasses did not report their address.")
             Log.i(TAG, "Glasses hotspot address $ip (BLE=${bleIp ?: "none"})")
             val client = GlassesNetworkSessionCoordinator.routes(context).networkBoundHttpClient(BASE_CLIENT, network)
 
             onDetail("Reading the glasses media list…")
-            val files = listMedia(client, ip, link)
+            val files = listMedia(client, ip, link, if (fastHotspot) FAST_LIST_RETRY_MS else LIST_RETRY_MS)
             DiagnosticEvents.info(DiagnosticSubsystem.SYNC, "hotspot media listed", mapOf("files" to files.size.toString()))
             val wanted = if (latestPhotoOnly) {
                 listOfNotNull(files.filter { it.type == VendorMediaType.PHOTO }.maxByOrNull { it.fileName })
@@ -141,22 +162,27 @@ internal class HeyCyanHotspotSync(context: Context) {
     /**
      * The name and password the glasses announce after the transfer command; when no announcement
      * arrives in time, the name the vendor apps derive from the Bluetooth name and address.
+     *
+     * P25: on a [fast] request the derived name is tried after [FAST_ANNOUNCEMENT_WAIT_MS] instead of
+     * the full window — the announcement is only needed to correct a wrong guess, and a wrong guess is
+     * caught by the join (see [run], which then joins the announced name).
      */
-    private suspend fun announcedOrDerivedHotspot(sinceUptimeMs: Long): Hotspot {
-        val announced = withTimeoutOrNull(ANNOUNCEMENT_WAIT_MS) {
+    private suspend fun announcedOrDerivedHotspot(sinceUptimeMs: Long, fast: Boolean = false): Hotspot {
+        val identity = if (fast) glassesIdentity() else null
+        val announced = withTimeoutOrNull(if (identity != null) FAST_ANNOUNCEMENT_WAIT_MS else ANNOUNCEMENT_WAIT_MS) {
             var credentials = HeyCyanHotspotAnnouncement.since(sinceUptimeMs)
             while (credentials == null) {
-                delay(150)
+                delay(if (identity != null) 50 else 150)
                 credentials = HeyCyanHotspotAnnouncement.since(sinceUptimeMs)
             }
             credentials
         }
         if (announced != null) return Hotspot(announced, "announced")
-        val (name, mac) = glassesIdentity()
+        val (name, mac) = identity ?: glassesIdentity()
             ?: throw IOException("The glasses' Bluetooth name or address is unknown; reconnect them and retry.")
         return Hotspot(
             AqcHotspotProtocol.HotspotCredentials(AqcHotspotProtocol.hotspotSsid(name, mac), AqcHotspotProtocol.HOTSPOT_PASSWORD),
-            "derived",
+            DERIVED_SOURCE,
         )
     }
 
@@ -200,12 +226,27 @@ internal class HeyCyanHotspotSync(context: Context) {
         }.onFailure { Log.w(TAG, "Could not send exit transfer mode", it) }
     }
 
-    /** The BLE-reported address when it arrives in time, else the hotspot's gateway (the glasses). */
-    private suspend fun glassesIp(network: Network): String? {
-        withTimeoutOrNull(BLE_IP_WAIT_MS) {
-            while (bleIp == null) delay(200)
+    /**
+     * The BLE-reported address when it arrives in time, else the hotspot's gateway (the glasses).
+     *
+     * P25: Android usually already has the gateway in LinkProperties once the join returns, so [fast]
+     * reads it at once and only waits [FAST_BLE_IP_WAIT_MS] (checking both sources) when it is missing,
+     * instead of sitting out the full BLE window before looking.
+     */
+    private suspend fun glassesIp(network: Network, fast: Boolean = false): String? {
+        gatewayOrDhcpIp(network)?.let { return it }
+        val deadline = SystemClock.uptimeMillis() + if (fast) FAST_BLE_IP_WAIT_MS else BLE_IP_WAIT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            bleIp?.let { return it }
+            delay(if (fast) 100 else 200)
+            if (fast) gatewayOrDhcpIp(network)?.let { return it }
         }
         bleIp?.let { return it }
+        return gatewayOrDhcpIp(network)
+    }
+
+    /** The glasses' address as the joined network reports it: default gateway, else DHCP server. */
+    private fun gatewayOrDhcpIp(network: Network): String? {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val properties = connectivity.getLinkProperties(network) ?: return null
         val gateway = properties.routes
@@ -219,7 +260,12 @@ internal class HeyCyanHotspotSync(context: Context) {
         return gateway ?: dhcp
     }
 
-    private suspend fun listMedia(client: OkHttpClient, ip: String, link: MentraHotspotNetwork): List<HotspotMediaFile> {
+    private suspend fun listMedia(
+        client: OkHttpClient,
+        ip: String,
+        link: MentraHotspotNetwork,
+        retryMs: Long = LIST_RETRY_MS,
+    ): List<HotspotMediaFile> {
         var lastError = "no answer"
         val deadline = System.currentTimeMillis() + LIST_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
@@ -244,7 +290,7 @@ internal class HeyCyanHotspotSync(context: Context) {
             } else {
                 lastError = aqc.error ?: "no answer"
             }
-            delay(LIST_RETRY_MS)
+            delay(retryMs)
         }
         throw IOException("The glasses hotspot did not serve the media list ($lastError).")
     }
@@ -323,11 +369,24 @@ internal class HeyCyanHotspotSync(context: Context) {
         /** The announcement follows the acknowledgement once the Wi-Fi chip has the hotspot up. */
         private const val ANNOUNCEMENT_WAIT_MS = 6_000L
 
+        /**
+         * P25 (fast hotspot stills): the glasses' name and address are already known, so the derived
+         * name can go out after a short look for the announcement — a wrong guess is corrected by the
+         * join, which falls back to the announced name.
+         */
+        private const val FAST_ANNOUNCEMENT_WAIT_MS = 900L
+
         /** The glasses close an unjoined hotspot about 32 s after starting it. */
         private const val JOIN_TIMEOUT_MS = 30_000L
         private const val BLE_IP_WAIT_MS = 6_000L
+        /** P25: a Live still waits at most this long for the address when LinkProperties has none yet. */
+        private const val FAST_BLE_IP_WAIT_MS = 1_000L
         private const val LIST_TIMEOUT_MS = 30_000L
         private const val LIST_RETRY_MS = 2_000L
+        /** P25: the media list is usually served within a try or two of joining. */
+        private const val FAST_LIST_RETRY_MS = 350L
+        /** A hotspot name derived from the Bluetooth name and address, not yet announced by the glasses. */
+        private const val DERIVED_SOURCE = "derived"
         private const val DOWNLOAD_ATTEMPTS = 2
 
         private val BASE_CLIENT = OkHttpClient.Builder()

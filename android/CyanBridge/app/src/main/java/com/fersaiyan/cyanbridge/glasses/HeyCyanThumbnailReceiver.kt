@@ -56,6 +56,7 @@ internal class HeyCyanThumbnailReceiver(
             if (resume) {
                 var current: Attempt? = null
                 var lastStalled: Attempt? = null
+                var emptyAttempts = 0
                 repeat(RESUME_ATTEMPTS) { number ->
                     val restart = current == null || current!!.aborted
                     val attemptNow = if (restart) newAttempt() else current!!.also { it.rearm() }
@@ -68,8 +69,11 @@ internal class HeyCyanThumbnailReceiver(
                         attemptNow.start()
                     }
                     Log.i(TAG, "attempt=${number + 1} ${if (restart) "from packet 0" else "resuming at packet ${attemptNow.nextIndex}"} ahead=$ahead")
+                    // P25: an attempt that already came back with nothing gets one short second chance
+                    // instead of another full stall window.
+                    val stallMs = if (emptyAttempts > 0) STALL_MS_AFTER_EMPTY else STALL_MS
                     val bytes = try {
-                        awaitProgress(attemptNow, startedAt) { synchronized(lock) { lastPacketAt } }
+                        awaitProgress(attemptNow, startedAt, stallMs) { synchronized(lock) { lastPacketAt } }
                     } finally {
                         synchronized(lock) { attempt = null }
                     }
@@ -81,6 +85,15 @@ internal class HeyCyanThumbnailReceiver(
                     Log.w(TAG, "attempt=${number + 1} stalled ${attemptNow.summary()}")
                     lastStalled = attemptNow
                     if (bytes != null) current = null // Complete but undecodable: start over.
+                    if (attemptNow.sawNothing) {
+                        emptyAttempts++
+                        // P25: AQC firmware never opens the 0xFD stream, so four full stall windows
+                        // cost the Live turn ~14 s for a photo that then comes over the hotspot anyway.
+                        // Two empty attempts (about 5 s) are enough to call it.
+                        check(emptyAttempts < EMPTY_ATTEMPTS) {
+                            "Glasses thumbnail transfer stalled (${attemptNow.summary()})"
+                        }
+                    }
                 }
                 // P23: the last state goes out with the exception, so the Live screen can show whether the
                 // W630 never sent a packet (0/40) or died half way — the two need different fixes.
@@ -131,13 +144,18 @@ internal class HeyCyanThumbnailReceiver(
         transport.request(index)
     }
 
-    /** Waits for the image while packets keep coming; null after [STALL_MS] without one, or the cap. */
-    private suspend fun awaitProgress(current: Attempt, startedAt: Long, lastPacket: () -> Long): ByteArray? {
+    /** Waits for the image while packets keep coming; null after [stallMs] without one, or the cap. */
+    private suspend fun awaitProgress(
+        current: Attempt,
+        startedAt: Long,
+        stallMs: Long = STALL_MS,
+        lastPacket: () -> Long,
+    ): ByteArray? {
         while (true) {
             withTimeoutOrNull(100) { current.result.await() }
             if (current.result.isCompleted) return current.result.await()
             val now = clock()
-            if (now - maxOf(startedAt, lastPacket()) >= STALL_MS) return null
+            if (now - maxOf(startedAt, lastPacket()) >= stallMs) return null
             val cap = HARD_CAP_BASE_MS + PER_PACKET_CAP_MS * maxOf(current.totalCount, 40)
             if (now - startedAt >= cap) return null
         }
@@ -184,6 +202,10 @@ internal class HeyCyanThumbnailReceiver(
 
         /** This attempt's last state, for the failure message the Live screen parses (`packets=…`). */
         fun summary(): String = "packets=$nextIndex/$totalCount, bytes=${bytes.size()}, aborted=$aborted"
+
+        /** Nothing at all came back: no packet, no count, no bytes — the signature of AQC firmware. */
+        val sawNothing: Boolean
+            get() = nextIndex == 0 && totalCount == -1 && bytes.size() == 0 && !aborted
 
         fun accept(frame: ByteArray) {
             if (result.isCompleted) return
@@ -253,6 +275,10 @@ internal class HeyCyanThumbnailReceiver(
          * already taken and making the next utterance fire the shutter again.
          */
         const val STALL_MS = 3_500L
+        /** P25: after an attempt came back with no packet at all, the next one gets this long only. */
+        const val STALL_MS_AFTER_EMPTY = 1_500L
+        /** P25: this many empty attempts is AQC firmware, not a slow link (was RESUME_ATTEMPTS = 4). */
+        const val EMPTY_ATTEMPTS = 2
         const val HARD_CAP_BASE_MS = 3_000L
         /** P23: one packet is 20–200 bytes of BLE payload; 600 ms cut off slow-but-alive transfers. */
         const val PER_PACKET_CAP_MS = 1_000L
