@@ -42,3 +42,24 @@ internal object GlassesThumbnailRoute {
         AssistantPrefs.GlassesPhoto.bleThumbnailUnsupported[macOrKey][context.applicationContext] = unsupported
     }
 }
+
+/**
+ * P26: the newest photo this app already imported from these glasses over their own hotspot.
+ *
+ * An AQC W630 answers the shutter with `0x02` even when it stores nothing (a full card, a lens
+ * covered shot the firmware drops), and its media list then still ends in the same file. Importing
+ * that file again is what put an old photo — one taken in another room minutes or days earlier — back
+ * on the Live screen as "방금 안경으로 찍은 사진". The name is kept per glasses (Bluetooth address) in
+ * [AssistantPrefs.GlassesPhoto], so an app restart does not bring the same old picture back either.
+ */
+internal object GlassesPhotoBook {
+    /** The photo name imported last from this glasses, or empty when none was imported yet. */
+    fun lastImported(context: Context, key: String = GlassesThumbnailRoute.glassesKey(context)): String =
+        AssistantPrefs.GlassesPhoto.lastHotspotPhoto[key][context.applicationContext]
+
+    /** Remembers [fileName] as the newest photo this app has already imported from this glasses. */
+    fun remember(context: Context, fileName: String, key: String = GlassesThumbnailRoute.glassesKey(context)) {
+        if (fileName.isBlank()) return
+        AssistantPrefs.GlassesPhoto.lastHotspotPhoto[key][context.applicationContext] = fileName
+    }
+}

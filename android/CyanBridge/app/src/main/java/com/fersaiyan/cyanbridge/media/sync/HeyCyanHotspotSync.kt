@@ -33,6 +33,64 @@ import okhttp3.Request
 internal data class HotspotMediaFile(val url: String, val fileName: String, val type: VendorMediaType)
 
 /**
+ * P26: photo file names compare by their number runs, not byte for byte.
+ *
+ * `maxByOrNull { it.fileName }` sorted `IMG_9.jpg` after `IMG_10.jpg` (the character `9` is above `1`),
+ * so the "newest" photo could be a much older one on any firmware whose counter passes a digit
+ * boundary — exactly the "a photo from the living room comes back as just taken" report. Digits are
+ * compared as numbers here, and a run of them as a number regardless of leading zeros (`IMG_007` =
+ * `IMG_7` < `IMG_10`). Everything else still compares as characters, so the prefix and extension
+ * keep deciding first.
+ */
+internal fun compareHotspotFileNames(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        val ca = a[i]
+        val cb = b[j]
+        if (ca.isDigit() && cb.isDigit()) {
+            // Skip leading zeros, then compare the significant digits by length and then digit.
+            var sa = i
+            var sb = j
+            while (sa < a.length && a[sa] == '0') sa++
+            while (sb < b.length && b[sb] == '0') sb++
+            var ea = sa
+            var eb = sb
+            while (ea < a.length && a[ea].isDigit()) ea++
+            while (eb < b.length && b[eb].isDigit()) eb++
+            val lengthA = ea - sa
+            val lengthB = eb - sb
+            if (lengthA != lengthB) return lengthA - lengthB
+            for (k in 0 until lengthA) {
+                val difference = a[sa + k].code - b[sb + k].code
+                if (difference != 0) return difference
+            }
+            // Equal numbers (possibly with different zeros): continue after both runs.
+            i = ea
+            j = eb
+        } else {
+            if (ca != cb) return ca.code - cb.code
+            i++
+            j++
+        }
+    }
+    return (a.length - i) - (b.length - j)
+}
+
+/** The newest photo in a media list: natural name order, and the later list index on an exact tie. */
+internal fun newestHotspotPhoto(files: List<HotspotMediaFile>): HotspotMediaFile? =
+    files.withIndex()
+        .filter { it.value.type == VendorMediaType.PHOTO }
+        .maxWithOrNull(
+            Comparator<IndexedValue<HotspotMediaFile>> { left, right ->
+                compareHotspotFileNames(left.value.fileName, right.value.fileName)
+                    .takeIf { it != 0 }
+                    ?: left.index.compareTo(right.index)
+            },
+        )
+        ?.value
+
+/**
  * HeyCyan-protocol media download over the glasses' own hotspot, the "AP import" of the vendor
  * apps and the only route AQC glasses (Allwinner Wi-Fi) reliably take. See [AqcHotspotProtocol]
  * for the wire steps. Serves both media layouts: AQC's `vf_list.txt` JSON and HeyCyan's
@@ -65,6 +123,13 @@ internal class HeyCyanHotspotSync(context: Context) {
          * list retry gap. `false` keeps the old, unhurried behaviour.
          */
         fastHotspot: Boolean = false,
+        /**
+         * P26: the newest photo name this app already imported from these glasses. When the list's
+         * newest photo is still that file, the glasses stored nothing new, so the download is skipped
+         * and `run` returns 0 — no second copy in the gallery and no "just took this photo" turn for
+         * an old picture.
+         */
+        unchangedFileName: String? = null,
         onDetail: suspend (String) -> Unit,
         onListed: suspend (List<HotspotMediaFile>) -> Unit,
         onBytes: (HotspotMediaFile, Long, Long) -> Unit,
@@ -130,13 +195,22 @@ internal class HeyCyanHotspotSync(context: Context) {
             onDetail("Reading the glasses media list…")
             val files = listMedia(client, ip, link, if (fastHotspot) FAST_LIST_RETRY_MS else LIST_RETRY_MS)
             DiagnosticEvents.info(DiagnosticSubsystem.SYNC, "hotspot media listed", mapOf("files" to files.size.toString()))
-            val wanted = if (latestPhotoOnly) {
-                listOfNotNull(files.filter { it.type == VendorMediaType.PHOTO }.maxByOrNull { it.fileName })
-            } else {
-                files
-            }
+            val wanted = if (latestPhotoOnly) listOfNotNull(newestHotspotPhoto(files)) else files
             if (latestPhotoOnly && wanted.isEmpty()) throw IOException("The glasses have no photo to send.")
             onListed(wanted)
+            val newest = wanted.singleOrNull()
+            if (latestPhotoOnly && newest != null && unchangedFileName != null &&
+                newest.fileName.equals(unchangedFileName, ignoreCase = true)
+            ) {
+                // The shutter fired but nothing new was stored (or the same old photo is still newest).
+                Log.i(TAG, "Newest photo ${newest.fileName} was already imported; nothing to download")
+                DiagnosticEvents.info(
+                    DiagnosticSubsystem.SYNC,
+                    "hotspot photo unchanged",
+                    mapOf("file" to newest.fileName),
+                )
+                return 0
+            }
 
             var accepted = 0
             for (file in wanted) {

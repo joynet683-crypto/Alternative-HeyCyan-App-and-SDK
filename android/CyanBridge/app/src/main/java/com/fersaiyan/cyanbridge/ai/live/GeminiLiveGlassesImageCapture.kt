@@ -70,7 +70,16 @@ class GeminiLiveGlassesImageCapture(context: Context) {
     }
 
     /** A photo brought in over the glasses hotspot: [jpeg] for a Live turn, [original] for the gallery. */
-    class HotspotStill(val jpeg: ByteArray, val original: ByteArray)
+    class HotspotStill(val jpeg: ByteArray, val original: ByteArray, val fileName: String)
+
+    /**
+     * P26: the glasses' media list still ends in the photo this app already imported, so the shutter
+     * stored nothing new. Nothing was downloaded, saved or sent; the caller says so instead of handing
+     * an old picture to Gemini as "방금 안경으로 찍은 사진".
+     */
+    class HotspotPhotoUnchangedException(val fileName: String) : IOException(
+        "새 사진이 촬영되지 않았습니다 — 안경에 새로 저장된 사진이 없습니다 (최신: $fileName)",
+    )
 
     /**
      * P24 (v57): the newest photo from the glasses' own hotspot — the "AP import" of the vendor app
@@ -82,6 +91,10 @@ class GeminiLiveGlassesImageCapture(context: Context) {
      * the file exactly as the glasses stored it (what `Pictures/W630_Photos` keeps), and
      * [HotspotStill.jpeg] is a copy shrunk to [MAX_HOTSPOT_EDGE_PX] / [HOTSPOT_JPEG_QUALITY] so the
      * full 8MP shot still fits one Live turn. Call it off the main thread.
+     *
+     * P26: the newest photo this app already imported ([GlassesPhotoBook]) is not downloaded again —
+     * [HotspotPhotoUnchangedException] says the glasses stored nothing new, and a real import is
+     * remembered for the next call (and the next app run).
      */
     suspend fun latestViaHotspot(
         temporaryDirectory: File = File(appContext.cacheDir, "live-hotspot-photo"),
@@ -89,6 +102,9 @@ class GeminiLiveGlassesImageCapture(context: Context) {
         check(DeviceProfileStore.selectedClass(appContext) == DeviceClass.HEY_CYAN) {
             "Only the W630 imports photos over the glasses hotspot"
         }
+        val alreadyImported = GlassesPhotoBook.lastImported(appContext).takeIf { it.isNotBlank() }
+        var listedName: String? = null
+        var importedName: String? = null
         var downloaded: ByteArray? = null
         try {
             HeyCyanHotspotSync(appContext).run(
@@ -96,13 +112,19 @@ class GeminiLiveGlassesImageCapture(context: Context) {
                 latestPhotoOnly = true,
                 // P25: this photo has to land inside the spoken turn that asked for it.
                 fastHotspot = true,
+                // P26: the same newest file means the shutter stored nothing new (see GlassesPhotoBook).
+                unchangedFileName = alreadyImported,
                 onDetail = { detail -> Log.i(TAG, "Hotspot still: $detail") },
-                onListed = { files -> Log.i(TAG, "Hotspot still listed: ${files.joinToString { it.fileName }}") },
+                onListed = { files ->
+                    listedName = files.singleOrNull()?.fileName
+                    Log.i(TAG, "Hotspot still listed: ${files.joinToString { it.fileName }}")
+                },
                 onBytes = { _, _, _ -> },
                 onFile = { file, local ->
                     // The sync deletes the download as soon as this returns, so read it here.
                     val bytes = local.readBytes()
                     Log.i(TAG, "Hotspot still downloaded: ${file.fileName} (${bytes.size} B)")
+                    importedName = file.fileName
                     downloaded = bytes
                     bytes.isNotEmpty()
                 },
@@ -111,8 +133,17 @@ class GeminiLiveGlassesImageCapture(context: Context) {
             temporaryDirectory.deleteRecursively()
         }
         val original = downloaded?.takeIf { it.isNotEmpty() }
-            ?: throw IOException("The glasses hotspot sent no photo")
-        return HotspotStill(jpeg = shrinkForLive(original), original = original)
+        if (original == null) {
+            val newest = listedName ?: importedName
+            if (alreadyImported != null && newest != null && newest.equals(alreadyImported, ignoreCase = true)) {
+                val previous = alreadyImported
+                Log.i(TAG, "Hotspot still: the newest photo is still $previous; nothing was stored")
+                throw HotspotPhotoUnchangedException(previous)
+            }
+            throw IOException("The glasses hotspot sent no photo")
+        }
+        importedName?.let { GlassesPhotoBook.remember(appContext, it) }
+        return HotspotStill(jpeg = shrinkForLive(original), original = original, fileName = importedName.orEmpty())
     }
 
     /**

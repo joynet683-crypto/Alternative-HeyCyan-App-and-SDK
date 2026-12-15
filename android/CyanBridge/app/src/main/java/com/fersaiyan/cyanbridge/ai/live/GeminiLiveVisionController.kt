@@ -723,7 +723,17 @@ class GeminiLiveVisionController(
                     // Hold the next automatic still back: a dying BLE transfer must not turn every
                     // following utterance into another shutter press.
                     stillFailureCooldownUntilMs = System.currentTimeMillis() + STILL_FAILURE_COOLDOWN_MS
-                    if (active) onStatus("안경 시야: 사진을 받지 못했습니다 — ${stillFailureReason(error)}")
+                    if (active) {
+                        // P26: the shutter stored nothing new — say so instead of "사진을 받지 못했습니다"
+                        // or, worse, sending the same old photo again.
+                        onStatus(
+                            if (error is GeminiLiveGlassesImageCapture.HotspotPhotoUnchangedException) {
+                                NO_NEW_GLASSES_PHOTO
+                            } else {
+                                "안경 시야: 사진을 받지 못했습니다 — ${stillFailureReason(error)}"
+                            },
+                        )
+                    }
                 }
             } finally {
                 client.recordVisionCaptureFinished(captured, captureError)
@@ -861,6 +871,10 @@ class GeminiLiveVisionController(
                 W630GlassesPhotoSaver.saveAsync(appContext, still.original)
                 Log.i(TAG, "Hotspot still ready (${still.original.size} B, sent ${still.jpeg.size} B)")
                 Result.success(still.jpeg)
+            } catch (unchanged: GeminiLiveGlassesImageCapture.HotspotPhotoUnchangedException) {
+                // P26: nothing was downloaded, saved or sent — the same photo must not come back.
+                Log.i(TAG, "Hotspot still unchanged (${unchanged.fileName}); nothing new was stored")
+                Result.failure(unchanged)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -1027,6 +1041,8 @@ class GeminiLiveVisionController(
         const val STILL_WAITING = "안경 시야: 안경 촬영 응답 대기 중..."
         /** P24: the W630 serves photos over its own hotspot, so the Live status says where it is going. */
         const val HOTSPOT_STILL_FETCHING = "안경 시야: 안경 핫스팟에서 방금 찍은 사진을 가져오는 중…"
+        /** P26: the shutter went out but the glasses stored nothing new, so no photo is sent this turn. */
+        const val NO_NEW_GLASSES_PHOTO = "안경 시야: 새 사진이 촬영되지 않았습니다 — 이전 사진은 다시 보내지 않습니다"
         /** The glasses store a fresh photo a moment after the shutter before the media list shows it. */
         const val HOTSPOT_STORE_WAIT_MS = 200L
         /** Sent once after a hotspot still, so Gemini answers about the photo it was just handed. */

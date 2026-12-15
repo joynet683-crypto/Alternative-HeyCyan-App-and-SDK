@@ -125,8 +125,8 @@ class GeminiDirectDestination : NavScreen() {
         val pinnedModes: List<String> = emptyList(),
         val idleSleepMinutes: Int = LiveIdleSleep.DEFAULT_MINUTES,
         val phoneCameraLive: Boolean = true,
-        /** 안경 연결 시에도 폰 카메라를 시야로 쓰고, 안경은 오디오로만. */
-        val phoneCameraForceWithGlasses: Boolean = false,
+        /** 안경 연결 시에도 폰 카메라를 시야로 쓰고, 안경은 오디오로만 (P26 기본 켜짐). */
+        val phoneCameraForceWithGlasses: Boolean = true,
         /** 👁 안경 시야 모드: [GeminiLiveVisionPreferences.EVERY_TURN] / [GeminiLiveVisionPreferences.LIVE_VIDEO]. */
         val imageDelaySeconds: Int = GeminiLiveVisionPreferences.EVERY_TURN,
         /** 🌐 통역 시 음성·대화 자동 저장(기본 꺼짐): 통역을 시작할 때부터 저장할지. */
@@ -984,7 +984,11 @@ class GeminiDirectDestination : NavScreen() {
                 )
                 Text(
                     if (PhoneCameraLive.glassesConnected(applicationContext)) {
-                        "안경이 연결되어 있어 안경 카메라를 씁니다."
+                        if (screen.phoneCameraForceWithGlasses) {
+                            "안경이 연결되어 있습니다 — 화면은 폰 카메라가 맡고, 안경은 마이크·이어폰으로만 씁니다(가장 빠른 방식)."
+                        } else {
+                            "안경이 연결되어 있어 안경 카메라로 봅니다 — 사진이 매 발화마다 핫스팟으로 오므로 몇 초 걸립니다."
+                        }
                     } else {
                         "안경이 연결되지 않았을 때 휴대전화 카메라로 봅니다."
                     },
@@ -994,7 +998,7 @@ class GeminiDirectDestination : NavScreen() {
                 if (screen.phoneCameraLive) {
                     Spacer(Modifier.height(4.dp))
                     PluginSwitchRow(
-                        label = "안경 연결 시에도 폰 카메라로 보기 (안경은 오디오만)",
+                        label = "안경 연결 시에도 폰 카메라로 보기 (안경은 오디오만 · 권장)",
                         checked = screen.phoneCameraForceWithGlasses,
                         onCheckedChange = {
                             PhoneCameraLive.setForceWithGlasses(applicationContext, it)
@@ -1003,10 +1007,11 @@ class GeminiDirectDestination : NavScreen() {
                     )
                     Text(
                         if (screen.phoneCameraForceWithGlasses) {
-                            "켜짐: 안경을 쓴 채로도 화면은 휴대전화 카메라를 보여 주고, 안경은 이어폰·마이크로만 씁니다. " +
-                                "안경의 Wi-Fi 영상과 블루투스 음성이 서로 밀어낼 때 이렇게 쓰면 음성이 끊기지 않습니다."
+                            "켜짐(기본): 안경을 쓴 채로도 화면은 휴대전화 카메라로 보고, 안경은 이어폰·마이크로만 씁니다. " +
+                                "1초대 반응에 Wi-Fi가 바뀌어도 Gemini Live가 끊기지 않습니다. 안경 카메라가 필요하면 이 스위치를 끄세요."
                         } else {
-                            "끄기: 안경이 연결되면 안경 카메라로 봅니다. 영상과 음성이 서로 간섭할 때 켜 보세요."
+                            "끄기: 안경이 연결되면 안경 카메라로 봅니다. 안경은 촬영할 때마다 핫스팟에서 사진을 넘겨주므로 반응이 몇 초 느리고, " +
+                                "핫스팟 연결 동안 음성이 잠깐 끊길 수 있습니다."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

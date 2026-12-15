@@ -138,7 +138,7 @@ class PrefsInventoryTest {
         assistant_secretary/feedback BOOLEAN true
         assistant_secretary/frame_gating BOOLEAN true
         assistant_secretary/phone_camera_live BOOLEAN true
-        assistant_secretary/phone_camera_force_with_glasses BOOLEAN false
+        assistant_secretary/phone_camera_force_with_glasses BOOLEAN true
         assistant_secretary/auto_recipe BOOLEAN true
         assistant_secretary/last_auto_recipe_date STRING ""
         assistant_secretary/memo_count INT 0
@@ -162,6 +162,7 @@ class PrefsInventoryTest {
         question_routing/speaker_npu_broken_build INT -1
         question_routing/speaker_gpu_broken_build INT -1
         glasses_photo_prefs/ble_thumbnail_unsupported_* BOOLEAN false
+        glasses_photo_prefs/last_hotspot_photo_* STRING ""
         local_agent_prefs/provider_type STRING null
         local_agent_prefs/glasses_assistant_mode STRING "CUSTOM_AI_PROVIDER" ios=cyanbridge_ios_glasses/assistant_mode
         local_agent_prefs/require_confirmation BOOLEAN true

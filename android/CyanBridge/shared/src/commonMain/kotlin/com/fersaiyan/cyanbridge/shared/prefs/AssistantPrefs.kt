@@ -70,8 +70,13 @@ object AssistantPrefs {
         val frameGating = boolean("frame_gating_enabled", true)
         /** "폰 카메라 Live": with no glasses connected, the phone camera is the vision source. */
         val phoneCameraLive = boolean("phone_camera_live", true)
-        /** 안경을 쓴 채로도 폰 카메라를 시야로 쓰고, 안경은 오디오(이어폰·마이크)로만 쓴다. */
-        val phoneCameraForceWithGlasses = boolean("phone_camera_force_with_glasses", false)
+        /**
+         * 안경을 쓴 채로도 폰 카메라를 시야로 쓰고, 안경은 오디오(이어폰·마이크)로만 쓴다.
+         * P26: 기본 켜짐 — 하이브리드가 가장 효율적이다. 안경 카메라(핫스팟·BLE 썸네일)는 매 턴
+         * 사진을 기다리는 느린 길이고, 폰 카메라는 1초대 반응에 연결도 끊기지 않는다.
+         * 명시적으로 끈 사용자는 `false`가 저장되어 안경 카메라로 돌아간다.
+         */
+        val phoneCameraForceWithGlasses = boolean("phone_camera_force_with_glasses", true)
         /** 🍳 오늘의 추천 레시피 자동 안내: once a day when Live starts, the recipe comes first. */
         val autoRecipe = boolean("auto_recipe", true)
         /** The day (yyyy-MM-dd) the daily recipe was already suggested, so it happens once a day. */
@@ -175,6 +180,12 @@ object AssistantPrefs {
     object GlassesPhoto : PrefsFile("glasses_photo_prefs") {
         /** True for a glasses key (its Bluetooth address) whose BLE thumbnail never starts. */
         val bleThumbnailUnsupported = booleanFamily("ble_thumbnail_unsupported_*", false)
+        /**
+         * P26: the newest photo file name this app already imported over the glasses hotspot, per
+         * glasses key (reader: ai/live/GlassesPhotoBook). A shutter that stores nothing leaves this
+         * name newest in the media list, which is how an old photo is told apart from a new one.
+         */
+        val lastHotspotPhoto = stringFamily("last_hotspot_photo_*", "")
     }
 
     val files: List<PrefsFile> = listOf(

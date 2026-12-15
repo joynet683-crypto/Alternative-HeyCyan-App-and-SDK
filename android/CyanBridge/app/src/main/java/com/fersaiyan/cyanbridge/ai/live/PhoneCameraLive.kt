@@ -53,13 +53,15 @@ object PhoneCameraLive {
     }
 
     /**
-     * "안경 연결 시에도 폰 카메라로 보기": the glasses stay the audio path (Bluetooth headset) while
-     * the phone's own camera supplies the image. Useful because the W630's 1.5 Mbit/s Wi-Fi video
-     * stream and its SCO voice interfere on the 2.4 GHz band.
+     * "안경 연결 시에도 폰 카메라로 보기" — P26 기본값은 켜짐(하이브리드). The glasses stay the audio
+     * path (Bluetooth headset) while the phone's own camera supplies the image: the response is about
+     * a second, nothing drops when Wi-Fi changes, and no per-turn hotspot wait. The W630's 1.5 Mbit/s
+     * Wi-Fi video stream and its SCO voice also interfere on the 2.4 GHz band, which the phone camera
+     * avoids. Only a user who turned it off gets the glasses camera back.
      */
     fun forceWithGlasses(context: Context): Boolean =
         runCatching { AssistantPrefs.AssistantSecretary.phoneCameraForceWithGlasses[context.applicationContext] }
-            .getOrDefault(false)
+            .getOrDefault(true)
 
     fun setForceWithGlasses(context: Context, enabled: Boolean) {
         runCatching { AssistantPrefs.AssistantSecretary.phoneCameraForceWithGlasses[context.applicationContext] = enabled }
@@ -79,10 +81,23 @@ object PhoneCameraLive {
         }
     }
 
-    /** The phone camera takes over when it is enabled and no glasses camera is connected, or when
-     *  "안경 연결 시에도 폰 카메라로 보기" keeps the glasses as the audio path only. */
-    fun shouldUse(context: Context): Boolean =
-        isEnabled(context) && (forceWithGlasses(context) || !glassesConnected(context))
+    /**
+     * The phone camera takes over when it is enabled and no glasses camera is connected, or — P26's
+     * default, the hybrid — when "안경 연결 시에도 폰 카메라로 보기" is on for the W630 line (or a phone
+     * profile): the glasses keep being the audio path only. Another glasses family (Meta, EyeVue,
+     * Mentra…) keeps its own capture path, because this camera is built for the W630 line.
+     */
+    fun shouldUse(context: Context): Boolean {
+        if (!isEnabled(context)) return false
+        if (!glassesConnected(context)) return true
+        return forceWithGlasses(context) && standsInForSelectedFamily(context)
+    }
+
+    /** The selected family whose vision the phone camera is allowed to take over. */
+    private fun standsInForSelectedFamily(context: Context): Boolean = when (DeviceProfileStore.selectedClass(context)) {
+        DeviceClass.HEY_CYAN, DeviceClass.UNKNOWN, DeviceClass.GENERIC_AUDIO -> true
+        else -> false
+    }
 
     /** What the preview label says about the glasses beside a phone-camera Live session. */
     fun visionSourceNote(context: Context): String =
