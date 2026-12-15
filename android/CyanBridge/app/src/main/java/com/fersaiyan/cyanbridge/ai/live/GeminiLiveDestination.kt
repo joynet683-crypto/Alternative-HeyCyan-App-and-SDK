@@ -5,6 +5,8 @@ import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +16,7 @@ import android.view.TextureView
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
@@ -191,17 +194,32 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
 
     /**
      * Saves a still into `Pictures/W630_Photos`: the newest phone-camera frame, or, when this session
-     * has no phone camera (glasses Live), the newest frame the session sent to Gemini — the glasses
-     * still it just took, a live-video frame or a gated assistant frame.
+     * has no phone camera (glasses Live), the newest still the glasses delivered, or the newest frame
+     * the session sent to Gemini — a live-video frame or a gated assistant frame.
+     *
+     * P22: a glasses still is written by [W630GlassesPhotoSaver] the moment it arrives, so this button
+     * then only tells the user where it is instead of writing a second copy.
      */
     private fun savePhoneCameraStill() {
         val phoneJpeg = phoneCamera.latestJpeg?.takeIf { it.isNotEmpty() }
-        val jpeg = phoneJpeg ?: GeminiLiveFrameArchive.shared.latest()?.jpeg
+        val glasses = W630GlassesPhotoSaver.latest.value
+        val glassesJpeg = glasses?.jpeg?.takeIf { it.isNotEmpty() }
+        val archivedJpeg = GeminiLiveFrameArchive.shared.latest()?.jpeg?.takeIf { it.isNotEmpty() }
+        val jpeg = phoneJpeg ?: glassesJpeg ?: archivedJpeg
         if (jpeg == null || jpeg.isEmpty()) {
             Toast.makeText(this, "아직 수신된 안경/카메라 사진이 없습니다", Toast.LENGTH_SHORT).show()
             return
         }
-        val label = if (phoneJpeg != null) "사진 저장" else "안경/Live 최근 화면 저장"
+        val label = when {
+            phoneJpeg != null -> "사진 저장"
+            glassesJpeg != null -> "안경 사진"
+            else -> "안경/Live 최근 화면 저장"
+        }
+        val alreadySaved = phoneJpeg == null && glassesJpeg?.contentEquals(jpeg) == true
+        if (alreadySaved && glasses?.savedPath != null) {
+            Toast.makeText(this, "이미 저장된 사진입니다: ${glasses.savedPath}", Toast.LENGTH_LONG).show()
+            return
+        }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -220,6 +238,17 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 Toast.makeText(this@GeminiLiveDestination, "사진 저장 실패: ${error.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    /** A small bitmap for the 72dp 안경 사진 thumbnail (never decodes the full still). */
+    private fun decodeThumbnail(jpeg: ByteArray, targetPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= targetPx) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options) }.getOrNull()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -395,6 +424,36 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             cameraLabel.text = "폰 카메라 · ${PhoneCameraLive.lensLabel(phoneCamera.isFront)} · ${PhoneCameraLive.visionSourceNote(this)}"
         }
         findViewById<View>(R.id.gemini_live_camera_shot).setOnClickListener { savePhoneCameraStill() }
+        // 👓 안경이 보낸 사진(P22): 방금 받은 안경 스틸을 72dp 썸네일로 보여 주고 바로 저장할 수 있다.
+        // 폰 카메라 카드 밖에 두어 안경 Live 에서도 사진 저장 버튼이 숨지 않는다.
+        val glassesCard = findViewById<View>(R.id.gemini_live_glasses_card)
+        val glassesThumb = findViewById<ImageView>(R.id.gemini_live_glasses_thumb)
+        val glassesCaption = findViewById<TextView>(R.id.gemini_live_glasses_caption)
+        val glassesSaved = findViewById<TextView>(R.id.gemini_live_glasses_saved)
+        findViewById<View>(R.id.gemini_live_glasses_shot).setOnClickListener { savePhoneCameraStill() }
+        var glassesStillSeen = false
+        // 사진이 아직 없어도 안경 Live 세션이면 카드를 띄워 사진 저장 버튼을 누를 수 있게 둔다.
+        fun updateGlassesCard() {
+            val show = glassesStillSeen ||
+                (sessionActive && !PhoneCameraLive.shouldUse(this@GeminiLiveDestination))
+            glassesCard.visibility = if (show) View.VISIBLE else View.GONE
+        }
+        lifecycleScope.launch {
+            W630GlassesPhotoSaver.latest.collect { still ->
+                glassesStillSeen = still != null
+                if (still != null) {
+                    val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(still.atMs))
+                    glassesCaption.text = "안경이 방금 보낸 사진 · $time · ${still.jpeg.size / 1024}KB"
+                    glassesSaved.text = still.savedPath?.let { "저장됨 · $it" } ?: "Pictures/W630_Photos 저장 중…"
+                    val bitmap = withContext(Dispatchers.IO) { decodeThumbnail(still.jpeg, GLASSES_THUMB_PX) }
+                    if (bitmap != null) glassesThumb.setImageBitmap(bitmap)
+                } else {
+                    glassesCaption.text = "안경이 보낸 사진 없음"
+                    glassesSaved.text = "안경에게 말하면 사진이 여기에 표시됩니다"
+                }
+                updateGlassesCard()
+            }
+        }
 
         startButton.setOnClickListener { viewModel.requestStart() }
         stopButton.setOnClickListener { viewModel.stop() }
@@ -427,6 +486,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 state.network?.let { network.text = W630KoreanUi.line(it) }
                 indicators.text = W630KoreanUi.indicators(state.indicators)
                 sessionActive = state.active
+                updateGlassesCard()
                 startButton.visibility = if (state.active) View.GONE else View.VISIBLE
                 stopButton.visibility = if (state.active) View.VISIBLE else View.GONE
                 if (state.active && PhoneCameraLive.shouldUse(this@GeminiLiveDestination)) {
@@ -1435,6 +1495,9 @@ private class AndroidGeminiLiveSession(
         const val TAG = "GeminiLiveActivity"
         /** Same wait as GeminiLiveForegroundService: stop even if the goodbye never completes. */
         const val END_AFTER_REPLY_TIMEOUT_MS = 8_000L
+
+        /** The 72dp 안경 사진 썸네일 is decoded at this edge, never at the still's full size. */
+        const val GLASSES_THUMB_PX = 192
 
         /** The running screen session, so a screen recreated by rotation can still reach it. */
         @Volatile

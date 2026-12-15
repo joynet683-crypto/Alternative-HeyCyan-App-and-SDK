@@ -420,8 +420,14 @@ class GeminiLiveClient(
      * Per-turn stills go in as labelled, in-order context (field test 2026-12-01: answers followed the
      * new photo every turn, against realtime video frames that were sometimes answered from an older
      * frame). Debug builds: `debug.cyanbridge.live_photo_label` = 0 sends them as video frames again.
+     *
+     * P22: a direct personal-key session (`gemini-4-live` over the realtime audio stream) is the
+     * exception — `clientContent` inlineData beside that stream is not recognised as sight, so the
+     * model kept describing the wrong thing while `🖼 N장` counted up (v54 실기). There the still goes
+     * through `realtimeInput.video` ([sendVideoFrame]) like every other frame, which the model sees.
+     * The relay/proxy path keeps the labelled turn it was tuned on.
      */
-    fun labelledStills(): Boolean = debugProp("live_photo_label") != "0"
+    fun labelledStills(): Boolean = !directPersonalKey() && debugProp("live_photo_label") != "0"
 
     /** A per-turn still as an in-order, labelled part of the user's open turn (see [GeminiLiveProtocol.buildClientImageNote]). */
     fun sendLabelledStill(jpegBytes: ByteArray): Boolean = queueImage(jpegBytes) {
