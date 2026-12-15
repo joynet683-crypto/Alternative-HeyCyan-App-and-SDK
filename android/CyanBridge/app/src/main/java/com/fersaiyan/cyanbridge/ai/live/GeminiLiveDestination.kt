@@ -1193,6 +1193,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         const val EXTRA_INTERPRETER = "gemini_live_interpreter"
         /** The interpreter's target language id; the stored choice when absent. */
         const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
+        /** The 72dp 안경 사진 썸네일 is decoded at this edge, never at the still's full size. */
+        const val GLASSES_THUMB_PX = 192
     }
 }
 
@@ -1495,9 +1497,6 @@ private class AndroidGeminiLiveSession(
         const val TAG = "GeminiLiveActivity"
         /** Same wait as GeminiLiveForegroundService: stop even if the goodbye never completes. */
         const val END_AFTER_REPLY_TIMEOUT_MS = 8_000L
-
-        /** The 72dp 안경 사진 썸네일 is decoded at this edge, never at the still's full size. */
-        const val GLASSES_THUMB_PX = 192
 
         /** The running screen session, so a screen recreated by rotation can still reach it. */
         @Volatile
