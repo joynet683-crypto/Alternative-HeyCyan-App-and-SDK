@@ -40,9 +40,13 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <!-- P27(v60): 230dp 는 화면 속 시야가 너무 작았습니다. 400dp 로 키우고,
+                 아래 PhoneCameraSource.applyPreviewTransform() 이 제미나이에 보내는 720×1280 프레임
+                 전체를 잘라내지 않고 이 박스 안에 맞춰(center-fit) 그리므로 화면 = 인식 범위입니다. -->
             <FrameLayout
+                android:id="@+id/gemini_live_camera_frame"
                 android:layout_width="match_parent"
-                android:layout_height="230dp"
+                android:layout_height="400dp"
                 android:background="@color/bg_dark">
 
                 <!-- 하드웨어 미리보기: 카메라가 이 SurfaceTexture에 직접 그립니다(CPU 변환 없음, 30fps). -->

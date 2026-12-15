@@ -409,17 +409,24 @@ class PhoneCameraSource(
     }
 
     /**
-     * Makes the hardware preview upright and edge-to-edge without stretching it.
+     * Makes the hardware preview upright and shows the whole frame without stretching it.
      *
      * A [TextureView] already receives the camera preview turned to the display's orientation (the
      * HAL gives a portrait buffer while the phone is upright) and stretches that buffer over the
      * whole view by itself. The earlier version rotated this upright picture by `sensorOrientation`
      * (90°) on top of that, which is exactly why the Galaxy showed the scene lying on its side.
      *
-     * So the transform starts by taking the view's own stretch back, then scales uniformly to fill
-     * the card (center crop, nothing squashed), rotates only when the display itself is turned, and
-     * mirrors a front camera like a mirror. The sensor angle stays in [rotationDegrees] for the JPEG
-     * frames, because the [ImageReader] does receive the raw sensor buffer.
+     * So the transform starts by taking the view's own stretch back, then scales uniformly to show
+     * the *whole* frame (center fit, nothing squashed or cut off), rotates only when the display
+     * itself is turned, and mirrors a front camera like a mirror. The sensor angle stays in
+     * [rotationDegrees] for the JPEG frames, because the [ImageReader] does receive the raw sensor
+     * buffer.
+     *
+     * P27(v60): this used to be a center *crop* (`max`) to fill the card. The [ImageReader] hands
+     * Gemini the full 720×1280 frame, so cropping the preview hid nearly half of the height the AI
+     * was actually looking at — the viewfinder and the recognition range disagreed. A center *fit*
+     * (`min`) keeps every pixel of the sent frame on screen; the leftover strip beside a 9:16
+     * picture is the card's own `bg_dark` background, so nothing looks cut.
      */
     private fun applyPreviewTransform() {
         val view = previewView ?: return
@@ -442,14 +449,14 @@ class PhoneCameraSource(
         val turned = angle == -90f || angle == 90f
         val shownWidth = if (turned) bufferHeight else bufferWidth
         val shownHeight = if (turned) bufferWidth else bufferHeight
-        val scale = max(viewWidth.toFloat() / shownWidth, viewHeight.toFloat() / shownHeight)
+        val scale = min(viewWidth.toFloat() / shownWidth, viewHeight.toFloat() / shownHeight)
         val centerX = viewWidth / 2f
         val centerY = viewHeight / 2f
         runCatching {
             val matrix = Matrix()
             // 1) Undo the stretch TextureView applies to the buffer by itself.
             matrix.postScale(bufferWidth.toFloat() / viewWidth, bufferHeight.toFloat() / viewHeight)
-            // 2) Uniform center crop: fill the card, never squashed or letterboxed.
+            // 2) Uniform center fit: the whole frame the AI sees, never squashed or cut off.
             matrix.postScale(scale, scale, centerX, centerY)
             // 3) A phone held sideways needs the quarter turn; upright portrait is already correct.
             if (angle != 0f) matrix.postRotate(angle, centerX, centerY)
