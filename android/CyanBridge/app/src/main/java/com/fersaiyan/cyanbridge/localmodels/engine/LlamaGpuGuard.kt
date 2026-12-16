@@ -1,7 +1,6 @@
 package com.fersaiyan.cyanbridge.localmodels.engine
 
 import android.content.Context
-import com.fersaiyan.cyanbridge.llama.BuildConfig as LlamaBuildConfig
 import com.fersaiyan.cyanbridge.shared.prefs.AgentPrefs
 import com.fersaiyan.cyanbridge.shared.prefs.edit
 import com.fersaiyan.cyanbridge.shared.prefs.get
@@ -23,7 +22,9 @@ object LlamaGpuGuard {
     @Volatile private var ownMarker = false
 
     /** The arm64 build packs the Vulkan backend module (it was built with a Vulkan SDK). */
-    val packaged: Boolean get() = LlamaBuildConfig.LLAMA_VULKAN
+    // 제미나이 포켓: this edition builds no llama.cpp native code at all (llama/LlamaRuntimeStub.kt),
+    // so there is no Vulkan backend module to guard.
+    val packaged: Boolean get() = false
 
     /** The GPU crashed the app during a guarded step on this app version. */
     fun blocked(context: Context): Boolean {
