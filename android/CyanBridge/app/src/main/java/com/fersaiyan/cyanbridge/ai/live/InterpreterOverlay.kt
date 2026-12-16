@@ -291,32 +291,41 @@ private fun PaneContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             label,
             fontSize = 11.sp,
+            lineHeight = 16.sp,
             color = InterpreterColors.Label,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         older.takeLast(2).forEach { text ->
             if (text.isNotBlank()) {
                 Text(
                     text,
+                    modifier = Modifier.fillMaxWidth(),
                     fontSize = 16.sp,
+                    // v4: 지난 교환도 줄이 붙어 보이지 않게 1.45배(16sp → 23sp) 줄간격을 준다.
+                    lineHeight = 23.sp,
                     color = InterpreterColors.OlderText,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
             }
         }
         Text(
             live.ifBlank { emptyHint },
+            modifier = Modifier.fillMaxWidth(),
             fontSize = if (live.isBlank()) 15.sp else 30.sp,
+            // v4: 마주보기 통역의 본문 줄간격. 기본 폰트 행간(≈1.2배)은 두 사람이 마주 보고 읽기에
+            // 너무 다닥다닥 붙어 있었다(성종님 "줄간격 적당하게 조정해줘요 현재 너무 붙어있음").
+            // 지금 말은 30sp → 42sp(1.4배), 안내 문구는 15sp → 23sp(1.53배)로 숨 쉴 자리를 준다.
+            lineHeight = if (live.isBlank()) 23.sp else 42.sp,
             fontWeight = if (live.isBlank()) FontWeight.Normal else FontWeight.Bold,
             color = if (live.isBlank()) InterpreterColors.Label else liveColor,
             textAlign = TextAlign.Center,
