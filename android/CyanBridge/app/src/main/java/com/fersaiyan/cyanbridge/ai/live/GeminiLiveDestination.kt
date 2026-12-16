@@ -1204,7 +1204,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             runCatching { phoneCamera.close() }
         }
         previewLayoutListener?.let { listener ->
-            val observer = findViewById<View?>(R.id.gemini_live_scroll)?.viewTreeObserver
+            val observer = findViewById<View>(R.id.gemini_live_scroll)?.viewTreeObserver
             if (observer != null && observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
         }
         previewLayoutListener = null
