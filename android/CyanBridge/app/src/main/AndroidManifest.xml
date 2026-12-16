@@ -184,7 +184,6 @@
                 <data android:scheme="cyanbridge" />
             </intent-filter>
         </activity>
-        <service android:name=".devices.meizumyvu.MeizuMyvuConnectionService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <!-- Deep-link entry: forwards to the Pro screen in MainActivity. -->
         <activity android:name=".agent.ProSubscriptionActivity" android:exported="true" android:label="Pro Subscription" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true">
             <intent-filter>

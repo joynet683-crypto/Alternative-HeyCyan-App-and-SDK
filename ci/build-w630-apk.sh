@@ -54,36 +54,7 @@ else
   echo "sdkmanager 없음 — AGP 자동 설치에 맡깁니다."
 fi
 
-echo "== 3) MYVU 서브모듈 =="
-SUB="android/CyanBridge/app/src/main/myvu-upstream"
-URL="$(git config -f .gitmodules --get "submodule.$SUB.url")"
-PINNED="$(git ls-tree HEAD "$SUB" | awk '{print $3}')"
-echo "경로: $SUB"
-echo "URL: $URL"
-echo "저장소에 기록된 커밋: $PINNED"
-# 알려진 문제: 상류에 고정된 커밋이 서브모듈 저장소(FerSaiyan/Meizu-Myvu-Client)에 남아 있지 않아
-# (clone 시 'not our ref', API 422) checkout 의 submodules: recursive 가 실패합니다.
-# 그래서 고정 커밋 -> CyanBridge 통합 브랜치 -> 기본 브랜치 순으로 시도합니다.
-git submodule init || true
-if git submodule update --init --depth 1 "$SUB" 2>/dev/null; then
-  echo "-> 고정 커밋으로 체크아웃"
-else
-  for REF in cyanbridge-myvu-connection-fixes HEAD; do
-    echo "-> 대체 시도: $REF"
-    rm -rf "$SUB"
-    if git clone --quiet --depth 1 --branch "$REF" "$URL" "$SUB" 2>/dev/null \
-       || git clone --quiet --depth 1 "$URL" "$SUB" 2>/dev/null; then
-      break
-    fi
-  done
-fi
-test -d "$SUB/android/app/src/main/java/com/myvu" || {
-  echo "오류: MYVU 서브모듈 소스를 준비하지 못했습니다." >&2
-  exit 1
-}
-echo "MYVU: $(git -C "$SUB" log -1 --format='%h %s' 2>/dev/null || echo '?')"
-
-echo "== 4) 디버그 APK 빌드 (ABI=$ABI) =="
+echo "== 3) 디버그 APK 빌드 (ABI=$ABI) =="
 if [ -f "$W630_DEBUG_KEY" ]; then
   echo "서명: $W630_DEBUG_KEY (고정 디버그 키 — 모든 CI 빌드가 같은 인증서)"
 else
@@ -98,7 +69,7 @@ if [ "$ABI" != "all" ]; then
 fi
 ./gradlew "${ARGS[@]}"
 
-echo "== 5) 결과 확인 =="
+echo "== 4) 결과 확인 =="
 APK="$(ls -1t app/build/outputs/apk/debug/*.apk | head -1)"
 test -f "$APK"
 SIZE="$(du -h "$APK" | cut -f1)"
@@ -106,10 +77,10 @@ SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
 echo "APK: $APK ($SIZE)"
 echo "SHA256: $SHA"
 # versionCode 는 app/build.gradle 이 유일한 출처이고, 요약표에 손으로 적으면 빌드마다 낡습니다.
-# 만들어진 APK 의 badging 에서 직접 읽어 표기합니다(aapt2 는 아래 5-1)에서 찾습니다).
+# 만들어진 APK 의 badging 에서 직접 읽어 표기합니다(aapt2 는 아래 4-1)에서 찾습니다).
 VCODE=""
 
-# == 5-1) 최종 APK의 병합 매니페스트 점검 ==============================================
+# == 4-1) 최종 APK의 병합 매니페스트 점검 ==============================================
 # W630 개인 빌드는 Play Protect / 삼성 Auto Blocker가 피싱으로 판단하는 권한 조합을 쓰지 않습니다.
 # 라이브러리가 같은 권한을 다시 병합해 넣는 일을 막기 위해, 만들어진 APK에서 직접 확인하고
 # 하나라도 남아 있으면 빌드를 실패시킵니다(그래야 사용자 손에 가는 APK가 항상 깨끗합니다).
@@ -120,7 +91,7 @@ done
 if [ -n "$AAPT2" ]; then
   VCODE="$("$AAPT2" dump badging "$APK" 2>/dev/null | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
   echo ""
-  echo "== 5-1) 병합된 권한/패키지 정보 ($AAPT2) =="
+  echo "== 4-1) 병합된 권한/패키지 정보 ($AAPT2) =="
   PERMS="$(mktemp)"
   "$AAPT2" dump permissions "$APK" | tee "$PERMS"
   echo "--- badging ---"
@@ -162,11 +133,11 @@ else
   echo "aapt2 없음 — 권한 점검을 건너뜁니다."
 fi
 
-# == 5-2) 서명 인증서 점검 ==============================================================
+# == 4-2) 서명 인증서 점검 ==============================================================
 # 같은 패키지의 APK를 덮어 설치하려면 서명이 같아야 합니다. 러너가 매번 새 디버그 키를 만들면
 # 폰이 업데이트를 거부하고(INSTALL_FAILED_UPDATE_INCOMPATIBLE) 데이터를 잃습니다.
 echo ""
-echo "== 5-2) 서명 인증서 점검 =="
+echo "== 4-2) 서명 인증서 점검 =="
 APKSIGNER=""
 for cand in "$ANDROID_HOME"/build-tools/*/apksigner; do
   if [ -x "$cand" ]; then APKSIGNER="$cand"; fi

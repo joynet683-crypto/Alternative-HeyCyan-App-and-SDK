@@ -36,6 +36,11 @@ object VlcFontCache {
     private const val TAG = "VlcFontCache"
     private const val START_DELAY_MS = 15_000L
     private const val MAX_WAIT_MS = 90_000L
+    /**
+     * 제미나이 포켓 v2: LibVLC 네이티브 엔진을 빌드에서 제거했습니다(org.videolan.libvlc.* 스텁만 남김).
+     * 스텁에는 스캔할 폰트 캐시가 없으므로 백그라운드 준비도 하지 않습니다.
+     */
+    private const val VLC_ENGINE_PRESENT = false
     /** The order LibVLC.loadLibraries() uses. */
     private val NATIVE_LIBRARIES = listOf("c++_shared", "vlc", "vlcjni")
 
@@ -47,6 +52,7 @@ object VlcFontCache {
 
     /** Called at app start: builds the cache a little later, at background priority. */
     fun prewarmInBackground(context: Context) {
+        if (!VLC_ENGINE_PRESENT) return
         val app = context.applicationContext
         if (isCurrent(app)) return
         start(app)
@@ -57,6 +63,7 @@ object VlcFontCache {
      * otherwise starts (or hurries) the build and waits for it, at most [MAX_WAIT_MS].
      */
     suspend fun awaitReady(context: Context) {
+        if (!VLC_ENGINE_PRESENT) return
         val app = context.applicationContext
         if (isCurrent(app)) return
         val pending = start(app)

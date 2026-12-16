@@ -37,9 +37,7 @@ import com.fersaiyan.cyanbridge.devices.DeviceClassifier
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueManager
 import com.fersaiyan.cyanbridge.devices.mentra.MentraLiveManager
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuManager
 import com.fersaiyan.cyanbridge.devices.memomind.MemoMindManager
-import com.fersaiyan.cyanbridge.devices.moyoung.MoyoungW620Manager
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsManager
 import com.fersaiyan.cyanbridge.devices.ScannedDevice
 import com.fersaiyan.cyanbridge.devices.mergeRowFor
@@ -468,11 +466,12 @@ class DeviceBindDestination : NavScreen() {
                 finish()
             }
 
-            DeviceClass.MOYOUNG_W620 -> {
-                MoyoungW620Manager.getInstance(this).connect(device.macAddress, device.advertisedName)
-                Toast.makeText(this@DeviceBindDestination, "Connecting as MoYoung / W620.", Toast.LENGTH_SHORT).show()
-                finish()
-            }
+            // 제미나이 포켓 v2: MoYoung 벤더 SDK를 걷어냈으므로 이 에디션에서는 연결하지 않는다.
+            DeviceClass.MOYOUNG_W620 -> Toast.makeText(
+                this@DeviceBindDestination,
+                "이 에디션(제미나이 포켓)은 MoYoung / W620 안경을 지원하지 않습니다. 폰 카메라 Live를 쓰세요.",
+                Toast.LENGTH_LONG,
+            ).show()
 
             // Selecting Meta in the normal scan flow routes directly into DAT pairing.
             DeviceClass.META_RAYBAN -> openMetaPairing()
@@ -502,10 +501,12 @@ class DeviceBindDestination : NavScreen() {
             DeviceClass.XINGYI_AR99,
             -> connectMentraDisplay(device, deviceClass)
 
-            DeviceClass.MEIZU_MYVU -> {
-                saveSelectedProfile(device, DeviceClass.MEIZU_MYVU, userOverridden = true)
-                connectMeizuMyvu(device)
-            }
+            // 제미나이 포켓 v2: MYVU 벤더 SDK를 걷어냈으므로 이 에디션에서는 연결하지 않는다.
+            DeviceClass.MEIZU_MYVU -> Toast.makeText(
+                this,
+                "이 에디션(제미나이 포켓)은 Meizu MYVU 안경을 지원하지 않습니다. 폰 카메라 Live를 쓰세요.",
+                Toast.LENGTH_LONG,
+            ).show()
 
             DeviceClass.MEMOMIND -> {
                 saveSelectedProfile(device, DeviceClass.MEMOMIND, userOverridden = true)
@@ -617,40 +618,6 @@ class DeviceBindDestination : NavScreen() {
                 userOverridden = userOverridden,
             ),
         )
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun connectMeizuMyvu(device: ScannedDevice) {
-        val bonded = runCatching {
-            BluetoothAdapter.getDefaultAdapter()
-                ?.getRemoteDevice(device.macAddress)
-                ?.bondState == BluetoothDevice.BOND_BONDED
-        }.getOrDefault(false)
-        if (!bonded) {
-            ExpressiveDialogs.alert(
-                activity,
-                title = "Pair MYVU in Android first",
-                message = "The upstream MYVU client expects a Classic Bluetooth bond before opening its RFCOMM relay. " +
-                    "Pair the glasses in Android Bluetooth settings, then force-stop the official MYVU app because the glasses accept only one app connection at a time.",
-                dismiss = ExpressiveDialogs.Action("Cancel"),
-                neutral = ExpressiveDialogs.Action("Bluetooth settings") {
-                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                },
-                confirm = ExpressiveDialogs.Action("Connect anyway") { startMeizuMyvuConnection(device.macAddress) },
-            )
-            return
-        }
-        startMeizuMyvuConnection(device.macAddress)
-    }
-
-    private fun startMeizuMyvuConnection(address: String) {
-        MeizuMyvuManager.getInstance(this).connect(address, this, userInitiated = true)
-        Toast.makeText(
-            this,
-            "Connecting to Meizu MYVU. Force-stop the official MYVU app while using CyanBridge.",
-            Toast.LENGTH_LONG,
-        ).show()
-        finish()
     }
 
     /**

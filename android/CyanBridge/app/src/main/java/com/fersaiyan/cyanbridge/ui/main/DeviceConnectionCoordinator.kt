@@ -11,9 +11,6 @@ import com.fersaiyan.cyanbridge.shared.devices.DeviceClass
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueLivePreviewManager
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueLivePreviewPolicy
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueState
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuFailure
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuManager
-import com.fersaiyan.cyanbridge.devices.moyoung.MoyoungW620State
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsLivePreviewManager
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsState
 import com.fersaiyan.cyanbridge.ota.LivePreviewState
@@ -49,7 +46,6 @@ internal class DeviceConnectionCoordinator(
     private val glasses: AndroidGlassesDevices,
     private val sessionGuard: GlassesSessionGuard,
     private val metaRaybanUi: MetaRaybanUiController,
-    private val meizuMyvuUi: MeizuMyvuUiController,
 ) : MainScreenController(host), DeviceManagerRegistry.Listener {
     private var pendingBatteryToast = false
     var batteryCallbackRegistered = false
@@ -58,20 +54,8 @@ internal class DeviceConnectionCoordinator(
         metaRaybanUi.updateMetaRaybanUiState()
     }
 
-    override fun onMeizuMyvuStateChanged(state: MeizuMyvuManager.MeizuMyvuUiState) {
-        if (state.relayReady) {
-            meizuMyvuUi.pendingMeizuMyvuFailure = null
-        }
-        meizuMyvuUi.updateMeizuMyvuUiState()
-    }
-
     override fun onSelectedGlassesStateChanged() {
         updateConnectionStatus(false)
-    }
-
-    override fun onMeizuMyvuFailure(failure: MeizuMyvuFailure) {
-        meizuMyvuUi.pendingMeizuMyvuFailure = failure
-        meizuMyvuUi.showPendingMeizuMyvuFailureIfNeeded()
     }
 
     override fun onEyevueStateChanged(eyevue: EyevueState) {
@@ -126,25 +110,6 @@ internal class DeviceConnectionCoordinator(
                         "Photos: ${it.images}  Videos: ${it.videos}  Audio: ${it.audio}"
                     } ?: state.transfer.countsLabel,
                 ),
-            )
-        }
-    }
-
-    override fun onMoyoungW620StateChanged(moyoung: MoyoungW620State) {
-        val counts = listOfNotNull(
-            moyoung.photoCount?.let { "$it photos" },
-            moyoung.videoCount?.let { "$it videos" },
-            moyoung.audioCount?.let { "$it audio" },
-        ).joinToString(" / ").ifBlank { "--" }
-        binding.statusText.text = moyoung.connectionLabel
-        binding.storageText.text = counts
-        updateBatteryText(moyoung.batteryPercent)
-        updateDashboardState { state ->
-            state.copy(
-                connectionLabel = moyoung.connectionLabel,
-                batteryPercent = moyoung.batteryPercent,
-                storageLabel = counts,
-                transfer = state.transfer.copy(countsLabel = counts),
             )
         }
     }

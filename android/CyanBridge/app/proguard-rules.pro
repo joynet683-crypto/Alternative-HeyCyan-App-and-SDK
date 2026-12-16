@@ -56,7 +56,6 @@
 -keep class com.moyoung.** { *; }
 -keep class org.a.** { *; }
 -keep class org.jvcompress.** { *; }
--keep class com.myvu.** { *; }
 -keep class com.mentra.** { *; }
 -keep class mentraos.** { *; }
 -keep class com.meta.** { *; }
@@ -65,7 +64,6 @@
 -keep class org.videolan.** { *; }
 -keep class com.google.ai.edge.** { *; }
 -keep class org.tensorflow.** { *; }
--keep class com.google.protobuf.** { *; }
 -keep class com.dokar.** { *; }
 -keep class io.github.jaredmdobson.** { *; }
 -keep class com.chad.library.** { *; }

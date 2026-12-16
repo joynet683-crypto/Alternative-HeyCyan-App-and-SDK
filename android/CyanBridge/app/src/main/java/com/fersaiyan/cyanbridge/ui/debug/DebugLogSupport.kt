@@ -37,7 +37,6 @@ import com.fersaiyan.cyanbridge.agent.ProSubscriptionServerPrefs
 import com.fersaiyan.cyanbridge.ai.router.AiProviderPrefs
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.devices.metarayban.MetaRaybanManager
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuManager
 import com.fersaiyan.cyanbridge.diagnostics.DiagnosticsCollector
 import com.fersaiyan.cyanbridge.localagent.LocalAgentDeviceState
 import com.fersaiyan.cyanbridge.agent.LocalAgentPrefs as RuntimePrefs
@@ -455,11 +454,6 @@ object DebugLogSupport {
         if (DeviceProfileStore.isMetaSelected(context)) {
             append("Meta DAT diagnostics:\n")
             append(runCatching { MetaRaybanManager.getInstance(context).diagnosticsSnapshot() }.getOrDefault("unavailable"))
-            append("\n")
-        }
-        if (DeviceProfileStore.isMeizuMyvuSelected(context)) {
-            append("MYVU diagnostics:\n")
-            append(runCatching { MeizuMyvuManager.getInstance(context).diagnosticsSnapshot() }.getOrDefault("unavailable"))
             append("\n")
         }
         if (extraInfo.isNotEmpty()) {

@@ -1,18 +1,4 @@
 import java.time.Duration
-import org.gradle.api.artifacts.transform.CacheableTransform
-import org.gradle.api.artifacts.transform.InputArtifact
-import org.gradle.api.artifacts.transform.TransformAction
-import org.gradle.api.artifacts.transform.TransformOutputs
-import org.gradle.api.artifacts.transform.TransformParameters
-import org.gradle.api.attributes.Attribute
-import org.gradle.api.artifacts.type.ArtifactTypeDefinition
-import org.gradle.api.file.FileSystemLocation
-import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 plugins {
     alias(libs.plugins.android.application)
@@ -20,52 +6,9 @@ plugins {
     alias(libs.plugins.kotlin.compose.compiler)
 }
 
-/** LibVLC's old STL cannot satisfy Meta fbjni. Keep VLC code, use the shared modern STL. */
-@CacheableTransform
-abstract class VlcWithoutBundledStl implements TransformAction<TransformParameters.None> {
-    @InputArtifact
-    @PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract Provider<FileSystemLocation> getInputArtifact()
-
-    @Override
-    void transform(TransformOutputs outputs) {
-        def input = inputArtifact.get().asFile
-        if (!(input.name.contains('libvlc-all') || input.name.startsWith('libvlc-cyan'))) {
-            outputs.file(input)
-            return
-        }
-        def output = outputs.file(input.name.replace('.aar', '-external-stl.aar'))
-        new ZipInputStream(new FileInputStream(input)).withCloseable { source ->
-            new ZipOutputStream(new FileOutputStream(output)).withCloseable { target ->
-                ZipEntry entry
-                while ((entry = source.nextEntry) != null) {
-                    if (!(entry.name ==~ /jni\/[^\/]+\/libc\+\+_shared\.so/)) {
-                        def copy = new ZipEntry(entry.name)
-                        copy.time = 0
-                        target.putNextEntry(copy)
-                        source.transferTo(target)
-                        target.closeEntry()
-                    }
-                    source.closeEntry()
-                }
-            }
-        }
-    }
-}
-
-def vlcStlAttribute = Attribute.of('com.fersaiyan.cyanbridge.vlc-stl', String)
-dependencies {
-    artifactTypes.maybeCreate('aar').attributes.attribute(vlcStlAttribute, 'bundled')
-    registerTransform(VlcWithoutBundledStl) {
-        from.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, 'aar').attribute(vlcStlAttribute, 'bundled')
-        to.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, 'aar').attribute(vlcStlAttribute, 'external')
-    }
-}
-
 configurations.configureEach {
-    if (name.endsWith('RuntimeClasspath')) attributes.attribute(vlcStlAttribute, 'external')
-    // Full protobuf includes GeneratedMessageLite and is required by the MoYoung SDK's
-    // GeneratedMessage classes. Do not package Meta DAT's duplicate javalite runtime.
+    // 제미나이 포켓 v2: MoYoung 벤더 SDK를 걷어내 app 코드에 protobuf 사용처가 없습니다.
+    // 다른 라이브러리가 같은 런타임을 중복으로 넣지 않도록 javalite 는 계속 제외합니다.
     exclude group: 'com.google.protobuf', module: 'protobuf-javalite'
     resolutionStrategy {
         // Compose Foundation 1.13 needs androidx.core 1.19 (compile SDK 37).
@@ -313,11 +256,6 @@ android {
 
     sourceSets {
         main {
-            java.srcDir("src/main/myvu-upstream/android/app/src/main/java")
-            assets.srcDir("src/main/myvu-upstream/android/app/src/main/assets")
-            java.exclude("com/myvu/client/ui/**")
-            java.exclude("com/myvu/client/service/MyvuService.java")
-            java.exclude("com/myvu/client/service/MirrorNotificationListener.java")
             java.srcDir("src/litertlm${liteRtLmVersion.replace(".", "")}/java")
             // CompiledModel NPU models need the NPU runtime AAR; otherwise a stub reports "unavailable".
             java.srcDir(localLiteRtNpuAarPath != null ? "src/litertnpu/java" : "src/litertnpuoff/java")
@@ -365,8 +303,7 @@ dependencies {
     // (16 KB page sizes). 3.5.0-dev.1493 is 16 KB-aligned, with the same classes and JNI exports.
     implementation "com.mentraglass:lc3Lib:3.5.0-dev.1493"
     implementation files("libs/glasses_sdk_20250723_v01.aar")
-    implementation files("libs/moyoung_glasses_sdk_0.0.7_20260624.aar")
-    implementation "com.google.protobuf:protobuf-java:4.29.3"
+    // 제미나이 포켓 v2: MoYoung SDK 전용이던 full protobuf-java(4.29.3)를 제거했습니다.
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation("androidx.core:core:1.19.0")
@@ -397,12 +334,6 @@ dependencies {
     implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
     implementation("com.github.CymChad:BaseRecyclerViewAdapterHelper:3.0.4")
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    // Vendor-matched live engine for EyeVue (official app uses LibVLC direct).
-    // LibVLC 3.7.7 trimmed to the RTSP/MPEG-TS, H.264/H.265/AAC live preview path:
-    // arm64 download 68.5 -> 49.1 MB. 16 KB aligned. Rebuilt from VideoLAN's sources by
-    // third_party/libvlc-trim/build.sh; same Java API as libvlc-all 3.7.7, whose
-    // transitive androidx deps (annotation, collection, core, lifecycle) the app already has.
-
     implementation "androidx.security:security-crypto:1.1.0-alpha06"
     implementation 'com.android.billingclient:billing-ktx:8.1.0'
     implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.0"
@@ -416,7 +347,8 @@ dependencies {
     // libggml ≈ 13 MB of native code) is not built into this edition. The local-model engines keep
     // compiling against a Kotlin stub (llama/UpstreamLlamaBridge.kt, SharedGemmaBridge.kt) and report
     // the engine as unavailable instead of loading a native library.
-    implementation files('libs/libvlc-cyan-3.7.7.aar')
+    // 제미나이 포켓 v2: 안경 라이브 영상 엔진(libvlc-cyan 3.7.7 AAR, libvlc.so 5.8MB) 제거.
+    // 라이브 영상 코드는 org.videolan.libvlc.* 무동작 스텁(src/main/java/org/videolan)으로 컴파일만 됩니다.
 
     // LiteRT-LM local multimodal/chat runtime.
     def liteRtDecisionPrototype = providers.gradleProperty("liteRtDecisionPrototype").orNull == "true"

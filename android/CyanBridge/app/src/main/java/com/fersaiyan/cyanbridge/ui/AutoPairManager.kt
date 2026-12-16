@@ -10,10 +10,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueManager
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuManager
 import com.fersaiyan.cyanbridge.devices.memomind.MemoMindManager
 import com.fersaiyan.cyanbridge.devices.mentra.MentraLiveManager
-import com.fersaiyan.cyanbridge.devices.moyoung.MoyoungW620Manager
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsManager
 import com.fersaiyan.cyanbridge.shared.devices.DeviceClass
 import com.fersaiyan.cyanbridge.shared.devices.mentra.MentraSdkModel
@@ -110,13 +108,6 @@ object AutoPairManager {
                         continue
                     }
                 }
-                if (selectedClass == DeviceClass.MOYOUNG_W620) {
-                    if (MoyoungW620Manager.getInstance(appContext).isConnected()) {
-                        backoffMs = 5_000L
-                        delay(20_000L)
-                        continue
-                    }
-                }
                 if (connected && selectedClass == DeviceClass.HEY_CYAN) {
                     scheduleHeyCyanMaximumDurations()
                     backoffMs = 5_000L
@@ -194,14 +185,6 @@ object AutoPairManager {
             TuneBudsManager.getInstance(context).connect(mac)
             return
         }
-        if (DeviceProfileStore.selectedClass(context) == DeviceClass.MOYOUNG_W620) {
-            if (suppressAutoReconnect) {
-                Log.d(TAG, "Skipping MoYoung reconnect ($reason): suppressed")
-                return
-            }
-            MoyoungW620Manager.getInstance(context).connect(mac)
-            return
-        }
         if (DeviceProfileStore.selectedClass(context) == DeviceClass.MEMOMIND) {
             if (suppressAutoReconnect) {
                 Log.d(TAG, "Skipping MemoMind reconnect ($reason): suppressed")
@@ -210,7 +193,7 @@ object AutoPairManager {
             MemoMindManager.getInstance(context).connect(mac)
             return
         }
-        if (DeviceProfileStore.isMetaSelected(context) || DeviceProfileStore.isMeizuMyvuSelected(context)) {
+        if (DeviceProfileStore.isMetaSelected(context)) {
             Log.d(TAG, "Skipping vendor reconnect for selected non-HeyCyan glasses ($reason)")
             return
         }
@@ -259,12 +242,8 @@ object AutoPairManager {
         // Pairing persists the user's explicit selection independently of the vendor SDK.
         // Prefer it so devices with names outside our fallback heuristics still reconnect.
         val profile = DeviceProfileStore.loadLastSelected(context)
-        if (profile?.selectedClass == DeviceClass.MOYOUNG_W620) {
-            profile.macAddress.takeIf { it.isNotBlank() }?.let {
-                MoyoungW620Manager.getInstance(context).connect(it, profile.advertisedName)
-            }
-            return null
-        }
+        // 제미나이 포켓 v2: MoYoung 벤더 SDK가 없어 이 가족의 자동 연결은 하지 않는다.
+        if (profile?.selectedClass == DeviceClass.MOYOUNG_W620) return null
         if (profile?.selectedClass == DeviceClass.META_RAYBAN) {
             // Meta owns its transport through DAT. Never hand its Bluetooth identity to
             // the Oudmon connector, even when the device is also visible to Android BLE.
@@ -344,17 +323,10 @@ object AutoPairManager {
         }
 
         val profile = DeviceProfileStore.loadLastSelected(context)
+        // 제미나이 포켓 v2: MYVU 벤더 SDK가 없어 이 가족의 자동 연결은 하지 않는다.
         if (profile?.selectedClass == DeviceClass.MEIZU_MYVU) {
-            val address = profile.macAddress.takeIf { it.isNotBlank() } ?: return false
-            val manager = MeizuMyvuManager.getInstance(context)
-            if (manager.isReady()) return true
-            if (!manager.shouldRequestConnection()) {
-                Log.d(TAG, "Auto-pair ($reason): MYVU transport or upstream retry already active")
-                return true
-            }
-            Log.i(TAG, "Auto-pair ($reason): starting MYVU foreground connection")
-            manager.connect(address)
-            return true
+            Log.d(TAG, "Auto-pair ($reason): MYVU is not supported in this edition")
+            return false
         }
         if (profile?.selectedClass == DeviceClass.MEMOMIND) {
             val address = profile.macAddress.takeIf { it.isNotBlank() } ?: return false
@@ -368,12 +340,6 @@ object AutoPairManager {
             val address = profile.macAddress.takeIf { it.isNotBlank() } ?: return false
             Log.i(TAG, "Auto-pair ($reason): TuneBuds RFCOMM $address")
             TuneBudsManager.getInstance(context).connect(address, profile.advertisedName)
-            return true
-        }
-        if (profile?.selectedClass == DeviceClass.MOYOUNG_W620) {
-            val address = profile.macAddress.takeIf { it.isNotBlank() } ?: return false
-            Log.i(TAG, "Auto-pair ($reason): MoYoung BLE $address")
-            MoyoungW620Manager.getInstance(context).connect(address, profile.advertisedName)
             return true
         }
 
@@ -421,10 +387,6 @@ object AutoPairManager {
         }
         if (DeviceProfileStore.selectedClass(context) == DeviceClass.TUNEBUDS) {
             TuneBudsManager.getInstance(context).connect(mac)
-            return true
-        }
-        if (DeviceProfileStore.selectedClass(context) == DeviceClass.MOYOUNG_W620) {
-            MoyoungW620Manager.getInstance(context).connect(mac)
             return true
         }
 

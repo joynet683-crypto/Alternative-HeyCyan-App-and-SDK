@@ -71,7 +71,6 @@ import com.fersaiyan.cyanbridge.ui.AutoPairManager
 import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueManager
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueLivePreviewManager
-import com.fersaiyan.cyanbridge.devices.moyoung.MoyoungW620Manager
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsManager
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsLivePreviewManager
 import com.fersaiyan.cyanbridge.ui.MyApplication
@@ -141,7 +140,6 @@ import com.fersaiyan.cyanbridge.ui.main.LegacyControlsHost
 import com.fersaiyan.cyanbridge.ui.main.LegacyGlassesControlsBinder
 import com.fersaiyan.cyanbridge.ui.main.MainScreenHost
 import com.fersaiyan.cyanbridge.ui.main.MeetingCaptureUiController
-import com.fersaiyan.cyanbridge.ui.main.MeizuMyvuUiController
 import com.fersaiyan.cyanbridge.ui.main.MetaRaybanUiController
 import com.fersaiyan.cyanbridge.ui.main.NativePluginShortcutController
 import com.fersaiyan.cyanbridge.ui.main.TaskerCommandHandler
@@ -542,7 +540,6 @@ class MainActivity : AppCompatActivity() {
                 connectionProvider = { deviceConnection },
                 heyCyanSettingsProvider = { heyCyanSettings },
                 metaRaybanUiProvider = { metaRaybanUi },
-                meizuMyvuUiProvider = { meizuMyvuUi },
                 hostProvider = { glassesDeviceHost },
                 transportPermissionsProvider = { transportPermissions },
             ),
@@ -565,9 +562,6 @@ class MainActivity : AppCompatActivity() {
             metaWearablePermissionLauncher,
         )
     }
-    private val meizuMyvuUi: MeizuMyvuUiController by lazy {
-        MeizuMyvuUiController(mainScreenHost, deviceManagers)
-    }
     private val deviceConnection: DeviceConnectionCoordinator by lazy {
         DeviceConnectionCoordinator(
             mainScreenHost,
@@ -575,15 +569,12 @@ class MainActivity : AppCompatActivity() {
             glassesDevices,
             glassesSessionGuard,
             metaRaybanUi,
-            meizuMyvuUi,
         )
     }
     private val eyevueManager: EyevueManager?
         get() = deviceManagers.eyevueManager
     private val tuneBudsManager: TuneBudsManager?
         get() = deviceManagers.tuneBudsManager
-    private val moyoungW620Manager: MoyoungW620Manager?
-        get() = deviceManagers.moyoungW620Manager
     private val meetingCaptureUi: MeetingCaptureUiController by lazy {
         MeetingCaptureUiController(mainScreenHost) { refreshNativePluginShortcutState() }
     }
@@ -619,20 +610,12 @@ class MainActivity : AppCompatActivity() {
             this@MainActivity.startTuneBudsMediaSync()
         }
 
-        override fun startMoyoungW620MediaSync() {
-            this@MainActivity.startMoyoungW620MediaSync()
-        }
-
         override fun stopEyevueMediaSync() {
             this@MainActivity.stopEyevueMediaSync()
         }
 
         override fun stopTuneBudsMediaSync() {
             this@MainActivity.stopTuneBudsMediaSync()
-        }
-
-        override fun stopMoyoungW620MediaSync() {
-            this@MainActivity.stopMoyoungW620MediaSync()
         }
 
         override fun requestOtaFirmware(source: OtaFirmwareSource) {
@@ -1007,7 +990,7 @@ class MainActivity : AppCompatActivity() {
         eyevueLiveStopReceiver = null
         livePreviewCoordinator.unregisterHeyCyanLiveStopReceiver()
         com.fersaiyan.cyanbridge.devices.heycyan.HeyCyanLiveForegroundService.stop(this)
-        vendorMediaSync.cancelSyncJobsForDestroy(moyoungW620Manager)
+        vendorMediaSync.cancelSyncJobsForDestroy()
         otaCoordinator.onActivityDestroyed()
         if (GlassesSessionCoordinator.currentSession() == GlassesSession.MEDIA_SYNC) {
             glassesDevices.selected().stopMediaSyncForActivityDestroy()
@@ -1028,7 +1011,6 @@ class MainActivity : AppCompatActivity() {
         glassesDevices.selected().onActivityResumed()
         // Tasker may have been installed or removed meanwhile: keep the cached question system turn in step.
         com.fersaiyan.cyanbridge.ai.questions.SpokenSystemTurnPrimer.onPhoneSetupMaybeChanged(this, "resume")
-        showPendingMeizuMyvuFailureIfNeeded()
         handleExternalImageAutomationStatus()
         if (
             com.fersaiyan.cyanbridge.localmodels.remote.RemoteOpenAiPrefs.isBridgeConfigured(this) &&
@@ -1260,18 +1242,12 @@ class MainActivity : AppCompatActivity() {
     private fun getOrCreateMetaRaybanManager(): com.fersaiyan.cyanbridge.devices.metarayban.MetaRaybanManager =
         deviceManagers.getOrCreateMetaRaybanManager()
 
-    private fun showPendingMeizuMyvuFailureIfNeeded() {
-        meizuMyvuUi.showPendingMeizuMyvuFailureIfNeeded()
-    }
-
     private fun getOrCreateEyevueManager(): EyevueManager = deviceManagers.getOrCreateEyevueManager()
 
     private fun getOrCreateTuneBudsManager(): TuneBudsManager = deviceManagers.getOrCreateTuneBudsManager()
 
     private fun getOrCreateTuneBudsLivePreviewManager(): TuneBudsLivePreviewManager =
         deviceManagers.getOrCreateTuneBudsLivePreviewManager()
-
-    private fun getOrCreateMoyoungW620Manager(): MoyoungW620Manager = deviceManagers.getOrCreateMoyoungW620Manager()
 
     private fun getOrCreateEyevueLivePreviewManager(): EyevueLivePreviewManager =
         deviceManagers.getOrCreateEyevueLivePreviewManager()
@@ -1586,9 +1562,6 @@ class MainActivity : AppCompatActivity() {
 
         override fun getOrCreateTuneBudsManager(): TuneBudsManager = this@MainActivity.getOrCreateTuneBudsManager()
 
-        override fun getOrCreateMoyoungW620Manager(): MoyoungW620Manager =
-            this@MainActivity.getOrCreateMoyoungW620Manager()
-
         override fun isTuneBudsAiPhotoInProgress(): Boolean = this@MainActivity.isTuneBudsAiPhotoInProgress()
 
         override fun isImageQuestionWorkActive(): Boolean = this@MainActivity.isImageQuestionWorkActive()
@@ -1641,14 +1614,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopTuneBudsMediaSync() {
         vendorMediaSync.stopTuneBudsMediaSync()
-    }
-
-    private fun startMoyoungW620MediaSync() {
-        vendorMediaSync.startMoyoungW620MediaSync()
-    }
-
-    private fun stopMoyoungW620MediaSync() {
-        vendorMediaSync.stopMoyoungW620MediaSync()
     }
 
     private fun startDataDownload(mode: GlassesSyncFlow = GlassesSyncFlow.CUSTOM) {

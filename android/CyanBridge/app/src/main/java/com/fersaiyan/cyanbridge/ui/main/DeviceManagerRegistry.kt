@@ -7,11 +7,7 @@ import com.fersaiyan.cyanbridge.devices.DeviceProfileStore
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueLivePreviewManager
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueManager
 import com.fersaiyan.cyanbridge.devices.eyevue.EyevueState
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuFailure
-import com.fersaiyan.cyanbridge.devices.meizumyvu.MeizuMyvuManager
 import com.fersaiyan.cyanbridge.devices.memomind.MemoMindManager
-import com.fersaiyan.cyanbridge.devices.moyoung.MoyoungW620Manager
-import com.fersaiyan.cyanbridge.devices.moyoung.MoyoungW620State
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsLiveForegroundService
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsLivePreviewManager
 import com.fersaiyan.cyanbridge.devices.tunebuds.TuneBudsManager
@@ -41,8 +37,6 @@ internal class DeviceManagerRegistry(
      */
     interface Listener {
         fun onMetaRaybanStateChanged()
-        fun onMeizuMyvuStateChanged(state: MeizuMyvuManager.MeizuMyvuUiState)
-        fun onMeizuMyvuFailure(failure: MeizuMyvuFailure)
 
         /** The selected family's manager reported a change its connection status shows. */
         fun onSelectedGlassesStateChanged()
@@ -50,7 +44,6 @@ internal class DeviceManagerRegistry(
         fun onEyevueWakeWord()
         fun onTuneBudsStateChanged(tuneBuds: TuneBudsState)
         fun onTuneBudsWakeWord()
-        fun onMoyoungW620StateChanged(moyoung: MoyoungW620State)
         fun onEyevueLivePreviewStateChanged(manager: EyevueLivePreviewManager, lp: LivePreviewState)
         fun onTuneBudsLivePreviewStateChanged(manager: TuneBudsLivePreviewManager, lp: LivePreviewState)
     }
@@ -58,10 +51,6 @@ internal class DeviceManagerRegistry(
     var metaRaybanManager: com.fersaiyan.cyanbridge.devices.metarayban.MetaRaybanManager? = null
         private set
     private var metaRaybanUiJob: Job? = null
-    var meizuMyvuManager: MeizuMyvuManager? = null
-        private set
-    private var meizuMyvuUiJob: Job? = null
-    private var meizuMyvuFailureJob: Job? = null
     var memoMindManager: MemoMindManager? = null
         private set
     private var memoMindUiJob: Job? = null
@@ -73,9 +62,6 @@ internal class DeviceManagerRegistry(
         private set
     private var tuneBudsUiJob: Job? = null
     private var tuneBudsWakeWordJob: Job? = null
-    var moyoungW620Manager: MoyoungW620Manager? = null
-        private set
-    private var moyoungW620UiJob: Job? = null
     var eyevueLivePreviewManager: EyevueLivePreviewManager? = null
         private set
     private var eyevueLivePreviewUiJob: Job? = null
@@ -131,27 +117,6 @@ internal class DeviceManagerRegistry(
             }
         }
     }
-
-    fun getOrCreateMeizuMyvuManager(): MeizuMyvuManager =
-        meizuMyvuManager ?: MeizuMyvuManager.getInstance(activity).also { manager ->
-            meizuMyvuManager = manager
-            if (meizuMyvuUiJob == null) {
-                meizuMyvuUiJob = activity.lifecycleScope.launch {
-                    manager.state.collect { state ->
-                        listener().onMeizuMyvuStateChanged(state)
-                        if (isSelected(DeviceClass.MEIZU_MYVU)) listener().onSelectedGlassesStateChanged()
-                    }
-                }
-            }
-            if (meizuMyvuFailureJob == null) {
-                meizuMyvuFailureJob = activity.lifecycleScope.launch {
-                    manager.failurePrompt.collect { failure ->
-                        if (failure == null) return@collect
-                        listener().onMeizuMyvuFailure(failure)
-                    }
-                }
-            }
-        }
 
     fun getOrCreateMemoMindManager(): MemoMindManager =
         memoMindManager ?: MemoMindManager.getInstance(activity).also { manager ->
@@ -220,18 +185,6 @@ internal class DeviceManagerRegistry(
             androidx.core.content.ContextCompat.registerReceiver(activity, receiver,
                 android.content.IntentFilter(TuneBudsLiveForegroundService.ACTION_TUNEBUDS_LIVE_STOP),
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
-        }
-
-    fun getOrCreateMoyoungW620Manager(): MoyoungW620Manager =
-        moyoungW620Manager ?: MoyoungW620Manager.getInstance(activity).also { manager ->
-            moyoungW620Manager = manager
-            if (moyoungW620UiJob == null) {
-                moyoungW620UiJob = activity.lifecycleScope.launch {
-                    manager.state.collect { moyoung ->
-                        if (isSelected(DeviceClass.MOYOUNG_W620)) listener().onMoyoungW620StateChanged(moyoung)
-                    }
-                }
-            }
         }
 
     fun getOrCreateEyevueLivePreviewManager(): EyevueLivePreviewManager =

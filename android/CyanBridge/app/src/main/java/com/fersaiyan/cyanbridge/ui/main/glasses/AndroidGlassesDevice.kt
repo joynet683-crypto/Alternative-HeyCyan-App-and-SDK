@@ -18,7 +18,6 @@ import com.fersaiyan.cyanbridge.ui.main.GlassesTransportPermissions
 import com.fersaiyan.cyanbridge.ui.main.HeyCyanSettingsController
 import com.fersaiyan.cyanbridge.ui.main.MainScreenHost
 import com.fersaiyan.cyanbridge.ui.main.MetaRaybanUiController
-import com.fersaiyan.cyanbridge.ui.main.MeizuMyvuUiController
 
 /**
  * Android side of a glasses family: the shared [GlassesDevice] capabilities plus the hooks the
@@ -89,7 +88,6 @@ internal class GlassesDeviceContext(
     private val connectionProvider: () -> DeviceConnectionCoordinator,
     private val heyCyanSettingsProvider: () -> HeyCyanSettingsController,
     private val metaRaybanUiProvider: () -> MetaRaybanUiController,
-    private val meizuMyvuUiProvider: () -> MeizuMyvuUiController,
     private val hostProvider: () -> GlassesDeviceHost,
     private val transportPermissionsProvider: () -> GlassesTransportPermissions,
 ) {
@@ -99,7 +97,6 @@ internal class GlassesDeviceContext(
     val connection: DeviceConnectionCoordinator get() = connectionProvider()
     val heyCyanSettings: HeyCyanSettingsController get() = heyCyanSettingsProvider()
     val metaRaybanUi: MetaRaybanUiController get() = metaRaybanUiProvider()
-    val meizuMyvuUi: MeizuMyvuUiController get() = meizuMyvuUiProvider()
     val host: GlassesDeviceHost get() = hostProvider()
     val transportPermissions: GlassesTransportPermissions get() = transportPermissionsProvider()
 
@@ -122,9 +119,11 @@ internal class AndroidGlassesDevices(context: GlassesDeviceContext) {
         DeviceClass.HEY_CYAN to lazy { HeyCyanGlasses(context) },
         DeviceClass.EYEVUE to lazy { EyevueGlasses(context) },
         DeviceClass.TUNEBUDS to lazy { TuneBudsGlasses(context) },
-        DeviceClass.MOYOUNG_W620 to lazy { MoyoungW620Glasses(context) },
+        // 제미나이 포켓 v2: MoYoung 벤더 SDK 제거 — 안경 제어는 비활성 대체 구현을 쓴다.
+        DeviceClass.MOYOUNG_W620 to lazy { LegacySdkGlasses(GlassesFamilyProfiles.moyoungW620, context) },
         DeviceClass.META_RAYBAN to lazy { MetaRaybanGlasses(context) },
-        DeviceClass.MEIZU_MYVU to lazy { MeizuMyvuGlasses(context) },
+        // 제미나이 포켓 v2: MYVU 벤더 SDK 제거 — 안경 제어는 비활성 대체 구현을 쓴다.
+        DeviceClass.MEIZU_MYVU to lazy { LegacySdkGlasses(GlassesFamilyProfiles.meizuMyvu, context) },
         DeviceClass.MEMOMIND to lazy { MemoMindGlasses(context) },
         DeviceClass.MENTRA_LIVE to lazy { MentraLiveGlasses(context) },
         DeviceClass.EVEN_G1 to lazy { MentraDisplayGlasses(context, GlassesFamilyProfiles.evenG1) },
