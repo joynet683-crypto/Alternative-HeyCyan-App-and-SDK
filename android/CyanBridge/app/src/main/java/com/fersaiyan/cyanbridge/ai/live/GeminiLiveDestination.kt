@@ -187,6 +187,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
+    /** v2: 미리보기 크기를 재는 동안만 붙여 두는 1회용 전역 레이아웃 리스너. */
+    private var previewLayoutListener: android.view.ViewTreeObserver.OnGlobalLayoutListener? = null
+
     /** The camera behind the preview card; it hands its frames to the Live session's vision gate. */
     private val phoneCamera: PhoneCameraSource by lazy {
         PhoneCameraSource(
@@ -211,36 +214,48 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     /**
      * v2: 폰 카메라 미리보기를 이 화면에서 가능한 최대로 키운다.
      *
-     * 화면 높이는 기기마다 다르고 위아래 조작(제목·오디오 칩·전·후면 전환·사진 저장·시작·중지)이
-     * 늘 보여야 하므로 숫자를 고정하지 않는다. 미리보기 높이를 최소값([PREVIEW_MIN_DP])으로 둔 채
-     * 내용 전체를 다시 재고, 스크롤 뷰포트에서 남는 세로 공간을 남김없이 미리보기에 더한다.
-     * 그래서 미리보기는 "다른 조작을 하나도 가리지 않는 최대 크기"가 되고, 더 큰 화면일수록 더 커진다.
-     * 미리보기 박스가 커지면 TextureView 크기 변경 콜백이 [PhoneCameraSource.applyPreviewTransform] 을
-     * 다시 돌려서, 제미나이에 보내는 720×1280 프레임 전체가 새 박스에 맞춰(center-fit) 그려진다.
+     * 화면 높이는 기기마다 다르므로 숫자를 고정하지 않고, **미리보기 위아래에서 반드시 보여야 하는 것들**의
+     * 실제 높이를 재서 그만큼만 남긴다:
+     * - 위: 제목·🎧 오디오 경로 한 줄
+     * - 아래: 전·후면 전환·사진 저장 줄, 상태 한 줄, `Start Gemini Live`, `Stop`
+     * (통역·숏츠·길안내·레시피·모드·도움말 줄은 스크롤로 내려서 쓰는 보조 조작이라 미리보기 크기를
+     *  줄이지 않는다.)
+     *
+     * 그래서 미리보기 높이 = 스크롤 뷰포트 − 위/아래 필수 조작 − 여백 이 되고, 그 박스 안에 제미나이에
+     * 보내는 720×1280 프레임 전체가 잘리지 않고(center-fit) 그려진다. 박스가 커지면 `TextureView`
+     * 크기 변경 콜백이 [PhoneCameraSource.applyPreviewTransform] 을 다시 돌려 화면 = 인식 화각이
+     * 새 크기에서도 유지된다.
      */
     private fun growCameraPreview() {
         if (cameraCard.visibility != View.VISIBLE) return
+        if (previewLayoutListener != null) return
         val scroll = findViewById<View>(R.id.gemini_live_scroll)
-        val content = findViewById<View>(R.id.gemini_live_content)
-        val frame = findViewById<View>(R.id.gemini_live_camera_frame)
-        scroll.post {
-            if (isFinishing || isDestroyed) return@post
-            val viewport = scroll.height - scroll.paddingTop - scroll.paddingBottom
-            val width = scroll.width - scroll.paddingLeft - scroll.paddingRight
-            if (viewport <= 0 || width <= 0) return@post
-            val minHeight = (PREVIEW_MIN_DP * resources.displayMetrics.density).toInt()
-            frame.layoutParams = frame.layoutParams.also { it.height = minHeight }
-            frame.requestLayout()
-            // 미리보기를 최소 높이로 둔 상태의 내용 높이를 재어, 남는 공간을 전부 미리보기에 준다.
-            content.measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            val free = viewport - content.measuredHeight
-            val height = if (free > 0) minHeight + free else minHeight
-            frame.layoutParams = frame.layoutParams.also { it.height = height }
-            frame.requestLayout()
+        // 카드가 막 보이게 된 직후에는 자식 뷰의 높이가 아직 0이라, 다음 레이아웃이 끝난 뒤 한 번만 잰다.
+        val listener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                val observer = scroll.viewTreeObserver
+                if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
+                previewLayoutListener = null
+                val frame = findViewById<View>(R.id.gemini_live_camera_frame)
+                val viewport = scroll.height - scroll.paddingTop - scroll.paddingBottom
+                if (viewport <= 0) return
+                val density = resources.displayMetrics.density
+                var used = (PREVIEW_SAFE_MARGIN_DP * density).toInt()
+                PREVIEW_RESERVED_IDS.forEach { id ->
+                    val view = findViewById<View>(id)
+                    if (view != null && view.visibility != View.GONE && view.height > 0) {
+                        val lp = view.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+                        used += view.height + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+                    }
+                }
+                val minHeight = (PREVIEW_MIN_DP * density).toInt()
+                val height = (viewport - used).coerceAtLeast(minHeight)
+                frame.layoutParams = frame.layoutParams.also { it.height = height }
+                frame.requestLayout()
+            }
         }
+        previewLayoutListener = listener
+        scroll.viewTreeObserver.addOnGlobalLayoutListener(listener)
     }
 
     /**
@@ -1188,6 +1203,11 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             if (::cameraPreview.isInitialized) phoneCamera.unbindPreview(cameraPreview)
             runCatching { phoneCamera.close() }
         }
+        previewLayoutListener?.let { listener ->
+            val observer = findViewById<View?>(R.id.gemini_live_scroll)?.viewTreeObserver
+            if (observer != null && observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
+        }
+        previewLayoutListener = null
         if (audioRouteRegistered) {
             audioRouteRegistered = false
             runCatching {
@@ -1206,8 +1226,21 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         /** The interpreter's target language id; the stored choice when absent. */
         const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
         /** 안경 사진 썸네일 상수는 v2에서 쓰이지 않는다(안경 사진 카드 제거). */
-        /** v2: 폰 카메라 미리보기의 최소 높이. 이 위에 화면의 남는 공간이 더해진다. */
+        /** v2: 폰 카메라 미리보기의 최소 높이(작은 화면에서도 이보다 작아지지 않는다). */
         const val PREVIEW_MIN_DP = 420
+        /** v2: 미리보기와 위/아래 필수 조작 사이에 남기는 여백. */
+        const val PREVIEW_SAFE_MARGIN_DP = 12
+        /**
+         * v2: 미리보기 높이를 줄이지 않고 화면에 남겨 두는 조작들 — 제목·오디오 칩, 전·후면 전환·사진 저장,
+         * 상태 한 줄, 시작·중지. 나머지 보조 줄은 스크롤로 내려서 쓴다.
+         */
+        val PREVIEW_RESERVED_IDS = intArrayOf(
+            R.id.gemini_live_header,
+            R.id.gemini_live_camera_buttons,
+            R.id.gemini_live_status,
+            R.id.gemini_live_start,
+            R.id.gemini_live_stop,
+        )
     }
 }
 

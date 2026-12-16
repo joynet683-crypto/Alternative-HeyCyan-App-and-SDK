@@ -23,6 +23,7 @@
 
     <!-- 제목과 🎧 오디오 경로 칩을 한 줄에 두어, 미리보기에 세로 공간을 더 준다. -->
     <LinearLayout
+        android:id="@+id/gemini_live_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
@@ -102,6 +103,7 @@
             </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/gemini_live_camera_buttons"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="end"
