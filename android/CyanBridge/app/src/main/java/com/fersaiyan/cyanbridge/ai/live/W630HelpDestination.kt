@@ -29,12 +29,12 @@ class W630HelpDestination : NavScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            PluginSettingsScaffold(title = "도움말 · W630 제미나이", onBack = ::finish) {
+            PluginSettingsScaffold(title = "도움말 · 제미나이 포켓", onBack = ::finish) {
                 PluginSettingsCard {
-                    Text("W630 AI 비서관", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("제미나이 포켓 AI 비서관", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "안경(또는 안경이 없을 때는 휴대전화 카메라)의 시야와 음성을 Gemini Live로 보내 " +
+                        "휴대전화 카메라의 시야와 이어폰(또는 폰) 마이크의 음성을 Gemini Live로 보내 " +
                             "2문장 안으로 답하는 실시간 비서관입니다. 메모와 쇼츠 영상은 휴대전화 저장소에 바로 쌓입니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -95,7 +95,7 @@ class W630HelpDestination : NavScreen() {
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "🌿 말없는 동행자: 걷는 동안에는 추임새 없이 완전히 침묵합니다. 폰 카메라(또는 안경)의 64×64 흑백 프레임 " +
+                        "🌿 말없는 동행자: 걷는 동안에는 추임새 없이 완전히 침묵합니다. 폰 카메라의 64×64 흑백 프레임 " +
                             "차이를 앱 안에서 직접 계산해, 같은 장면이 3초 이상 유지되면 [GAZE_FIXED] 신호를 보내 한 번만 짧게 " +
                             "해설합니다(2~3문장, 음성 15초 내외 — 생태·역사·관점 1가지). 화면 위에 '🌿 시선 고정 감지 · 해설 요청' " +
                             "칩이 잠깐 뜨고, 다시 걷기 시작하면 해제되어 다음 멈춤에서 또 한 번 해설합니다. \"여기 풍경 남겨줘\"는 " +
@@ -318,7 +318,7 @@ class W630HelpDestination : NavScreen() {
                     Spacer(Modifier.height(6.dp))
                     HelpRow("🔄 180° 회전", "나란히 앉았을 때 한 번 눌러 상대방 화면을 바로 세웁니다(다시 누르면 되돌아갑니다)")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("🎤 폰 마이크 우선", "기본 켜짐. 안경 마이크 대신 휴대전화 마이크로 건너편 목소리를 받습니다")
+                    HelpRow("🎤 폰 마이크 우선", "기본 켜짐. 이어폰 마이크 대신 휴대전화 마이크로 건너편 목소리를 받습니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("🔇 조용한 통역", "통역 음성을 내보내지 않고 큰 글자만 보여줍니다(도서관·조용한 식당)")
                     Spacer(Modifier.height(6.dp))
@@ -357,12 +357,11 @@ class W630HelpDestination : NavScreen() {
                     )
                 }
 
-                PluginSettingsSectionTitle("4. 폰 카메라 Live · W630 안경")
+                PluginSettingsSectionTitle("4. 폰 카메라 Live")
                 PluginSettingsCard {
                     Text(
-                        "· W630 안경이 블루투스로 연결되어 있으면 안경 카메라가 시야가 됩니다.\n" +
-                            "· 연결되지 않았으면 휴대전화 카메라가 대신합니다(기본 켜짐). Live 화면의 미리보기 카드에서 " +
-                            "전·후면을 바꾸고 '사진 저장'으로 Pictures/W630_Photos에 남길 수 있습니다.\n" +
+                        "· Live를 시작하면 휴대전화 카메라(전·후면)가 그대로 제미나이의 눈이 됩니다. Live 화면의 " +
+                            "미리보기 카드에서 전·후면을 바꾸고 '사진 저장'으로 Pictures/W630_Photos에 남길 수 있습니다.\n" +
                             "· 미리보기는 카메라 하드웨어가 직접 그리는 화면이라 빠르고 선명합니다. 폰을 세로로 들어도 가로로 돌려도 정방향이고, " +
                             "전면 카메라는 거울처럼 좌우가 바뀝니다(Gemini에 보내는 사진은 좌우를 바꾸지 않습니다).\n" +
                             "· 미리보기에는 제미나이에 보내는 프레임이 잘리지 않고 전체가 보입니다(화면 = 인식 범위, P27). 화면이 세로로 길기 때문에 " +
