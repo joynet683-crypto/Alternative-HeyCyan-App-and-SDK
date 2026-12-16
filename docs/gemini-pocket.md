@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `1` / `1.0.0` |
+| versionCode / versionName | `2` / `1.0.1` (v2, 2026-12-16) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -57,8 +57,51 @@ Live 아래에 안경 대시보드가 깔리지 않고 뒤로 가면 포켓 홈�
   `load()`가 0을 돌려주어 "엔진 없음"으로 실패합니다(Gemini Live/직접 연결로 대체).
 - `settings.gradle.kts`에서 `include(":llama-runtime")`을 주석 처리했고
   `app/build.gradle`의 `implementation project(":llama-runtime")`도 제거했습니다.
-- 나머지 덩치(디버그 dex 110MB, libvlc·libLiteRt·liblitertlm 등 안경/로컬모델 스택)는
-  후속 경량화 대상입니다.
+- 나머지 덩치(디버그 dex 110MB, libLiteRt·liblitertlm·Meta DAT·Mentra·Oudmon 등
+  로컬모델/안경 잔여 스택)는 후속 경량화 대상입니다.
+
+## v2 (2026-12-16) — 미리보기 확대 · 안경 설정 정리 · 벤더 SDK 2차 제거
+
+### 1) Gemini Live 폰 카메라 미리보기 최대 확대
+
+- `activity_gemini_live.xml`: 제목과 `🎧 오디오 경로` 칩을 한 줄로 합치고, 카메라 카드를
+  화면 폭 전체(카드 모서리 0dp, 가장자리까지)로 바꿨습니다. 미리보기 박스의 최소 높이는 420dp.
+- `GeminiLiveDestination.growCameraPreview()`: 앱이 그려진 뒤 미리보기 높이를 최소값으로 두고
+  내용 전체를 다시 재어, 스크롤 뷰포트에서 **남는 세로 공간을 전부** 미리보기에 더합니다.
+  그래서 화면이 클수록 미리보기가 커지고, 위(오디오 칩)·아래(전·후면 전환·사진 저장·시작·중지)
+  조작은 한 화면에 그대로 남습니다. 박스가 커지면 `TextureView` 크기 변경 콜백이
+  `PhoneCameraSource.applyPreviewTransform()`을 다시 돌려 **center-fit**(제미나이에 보내는
+  720×1280 프레임 전체가 보이는 화각 일치)이 새 크기에 맞춰 유지됩니다.
+- 안경이 보낸 사진 카드(72dp 썸네일)와 `W630GlassesPhotoSaver` 배선은 Live 화면에서 제거.
+
+### 2) 안경 벤더 SDK 2차 제거 (경량화)
+
+빌드에서 완전히 걷어낸 것:
+
+| 대상 | 제거 내용 | 크기 |
+| --- | --- | --- |
+| LibVLC (EyeVue/TuneBuds/HeyCyan/Mentra 라이브 영상) | `libvlc-cyan-3.7.7.aar`(arm64 `libvlc.so` 5.8MB)와 STL 변환 플러그인 제거. `org.videolan.libvlc.*` 무동작 스텁만 남김 | -5.8MB 네이티브 |
+| Meizu MYVU | `devices/meizumyvu`, MYVU 어댑터·UI 컨트롤러, `myvu-upstream` 서브모듈/.gitmodules, CI 서브모듈 단계 | -0.35MB dex |
+| MoYoung / W620 | `devices/moyoung`, 어댑터, W620 미디어 동기화·Wi-Fi 자격증명 UI, `moyoung_glasses_sdk` AAR, MoYoung 전용 `protobuf-java` | -0.6MB dex + AAR |
+
+- 제거한 가족은 `AndroidGlassesDevices` 기기표에서 `LegacySdkGlasses`(비활성)로 대체해
+  `check(keys == DeviceClass.entries)`를 유지합니다. 기기 연결·자동 페어링·진단·바인드 화면에는
+  연결 경로 대신 "이 에디션은 지원하지 않습니다" 안내만 남겼습니다.
+- **추가 검증 필요**: LibVLC 스텁은 네이티브를 부르지 않으므로 안경 라이브 미리보기를 누르면
+  아무 것도 그려지지 않습니다(크래시 없음). 폰 카메라 Live·12모드·통역·보관함은 영향이 없습니다.
+
+남은 안경/로컬 스택(다음 차수 후보): Meta DAT(`mwdat-*`, 네이티브 ≈3MB), Mentra SDK + lc3 +
+QuickJS(≈1MB), HeyCyan/Oudmon `glasses_sdk`(0.44MB, 앱의 45개 파일이 직접 사용), LiteRT/LiteRT-LM
+(≈20MB, 로컬 모델 엔진).
+
+### 3) W630 안경 카메라 설정 정리
+
+- `Gemini 직접 연결` 화면에서 **👁 안경 시야 모드**(실시간 영상/말할 때마다) 섹션과
+  **안경 연결 시에도 폰 카메라로 보기** 토글, 안경 연결 상태 문구를 제거했습니다.
+  남은 것은 `폰 카메라 Live` 스위치와 폰 카메라 기준 설명입니다.
+- Live 화면 상태 표시의 `👁 안경 시야` → `👁 시야`, 시작 대화상자의 "안경 이미지" → "카메라 영상".
+- API 키·Live 모델(`Gemini 3.8 Live`)·통역 자동 저장·무발화 절전·개인 기억·음성 길안내·요리 안내·
+  12모드·보관함 설정은 그대로 둡니다.
 
 ## 빌드
 
