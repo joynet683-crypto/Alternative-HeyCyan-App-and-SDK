@@ -84,10 +84,10 @@ android {
         // Meta DAT declares minSdk 29.
         minSdk = 29
         targetSdk = 36
-        // 2026-12-16 (v3): 시스템 바 인셋·하단 고정 독·모드 패널 레이아웃 수정, 분실물 기억 제거(11모드),
-        // 보관함 폴더별 개수 집계/표시 수정, 홈 카드 균등 높이·정렬 개선.
-        versionCode = 3
-        versionName = "1.0.2"
+        // 2026-12-16 (v4): 카메라 미리보기 높이를 「화면 폭 × 16/9」로 잡아 9:16 center-fit 영상이 화면 폭을
+        // 꽉 채우게 되돌린 버전(v3 의 시스템 바 인셋·고정 하단 독·모드 패널은 그대로).
+        versionCode = 4
+        versionName = "1.0.3"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }

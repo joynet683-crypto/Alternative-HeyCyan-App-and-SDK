@@ -27,6 +27,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fersaiyan.cyanbridge.ui.nav.viewModels
+import kotlin.math.max
+import kotlin.math.roundToInt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -204,7 +206,15 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         PhoneCameraSource(
             context = applicationContext,
             onFrame = { jpeg, atMs -> liveSession?.onPhoneFrame(jpeg, atMs) },
-            onStatus = { message -> runOnUiThread { if (!isFinishing) statusView.text = message } },
+            // 카메라가 실제 고른 크기(예: 720×1280)를 알려 오면 그 비율로 미리보기 높이를 한 번 다시 잡는다.
+            onStatus = { message ->
+                runOnUiThread {
+                    if (!isFinishing) {
+                        statusView.text = message
+                        growCameraPreview()
+                    }
+                }
+            },
         )
     }
 
@@ -221,23 +231,30 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     }
 
     /**
-     * v3: 폰 카메라 미리보기 높이를 지금 실제로 쓸 수 있는 세로 공간에 맞춘다.
+     * v4: 폰 카메라 미리보기를 **화면 폭을 꽉 채우는 크기**로 되돌린다(제미나이 포켓 v4).
      *
-     * v2에서는 화면 전체 높이(스크롤 뷰포트)에서 몇몇 뷰 높이만 빼서 계산했기 때문에, 시스템 바(상태바·내비게이션 바)
-     * 안쪽까지 차지하고 과외/회의 패널이 겹치면 필수 버튼이 화면 밖으로 밀렸다. 이제 레이아웃은
-     * ① 고정 헤더 ② 스크롤 본문 ③ 모드 패널(ComposeView) ④ 고정 하단 독 순서이고, 스크롤 뷰는 그 사이의 남는 높이를
-     * 차지한다. 따라서 `scroll.height` 는 이미 (시스템 바 안쪽 화면) − (헤더) − (모드 패널) − (하단 독) 이다.
-     * 여기서 본문 위 패딩과 아래 여백만 빼면 미리보기·모드 패널·하단 독이 한 화면에 모두 들어온다.
-     * 박스가 커지거나 작아지면 `TextureView` 크기 변경 콜백이 [PhoneCameraSource.applyPreviewTransform] 을
-     * 다시 돌려 720×1280 프레임 전체가 잘리지 않는 center-fit(화면 = 인식 화각)이 새 크기에서도 유지된다.
+     * v3 는 박스 높이를 "스크롤 뷰포트 − 본문 위 패딩 − 여백"으로 맞췄다. 그것만 보면 맞는 계산이지만,
+     * v60(P27)부터 [PhoneCameraSource.applyPreviewTransform] 이 제미나이에 보내는 720×1280 프레임 **전체**를
+     * 잘림 없이 그리는 center-fit 이라, 박스 높이가 `폭 × 16/9` 보다 작아지면 그 차이만큼 그림이 작아지고
+     * 좌우에 검은 여백이 생긴다. 실기(412dp 폭)에서 v3 박스는 600dp대여서 그림 폭이 약 350dp(85%),
+     * 과외·회의 패널이 뜰 때는 박스가 300dp대로 줄어 그림 폭이 180dp(43%)까지 쪼그라들었다 —
+     * 성종님 "제미나이 포켓앱내 미리보기 다시 작아짐 적당한 크기로 재 수정해줘요"가 이것이다.
+     *
+     * 그래서 v4는 높이를 **가용 폭 × 프레임 세로/가로 비율(16/9)** 로 잡는다. 박스가 정확히 그림 비율이라
+     * 9:16 영상이 한 픽셀도 잘리지 않고 화면 폭을 100% 채운다(v2처럼 꽉 차게 보이면서, v2의 center-crop
+     * 처럼 프레임을 잘라내지도 않는다). 이 높이는 뷰포트보다 클 수 있지만 미리보기는 스크롤 본문 안에
+     * 있으므로 아래쪽 상태 문구·보조 버튼은 스크롤로 내려 보면 되고, v3의 고정 헤더·모드 패널·고정 하단
+     * 독(Start/Stop·전·후면 전환·사진 저장·모드 액션)은 그대로라 어떤 모드에서도 가려지지 않는다.
+     * 가로 화면처럼 창 높이가 더 작은 경우에만 창 높이로 상한을 두고, 아주 좀은 화면을 위해 최소
+     * [PREVIEW_MIN_DP] 를 둔다. 박스 크기가 바뀌면 `TextureView` 크기 변경 콜백이
+     * [PhoneCameraSource.applyPreviewTransform] 을 다시 돌려 화면 = 인식 화각이 새 크기에서도 유지된다.
      */
     private fun growCameraPreview() {
         if (!::cameraCard.isInitialized || cameraCard.visibility != View.VISIBLE) return
         val scroll = findViewById<View>(R.id.gemini_live_scroll)
-        val content = findViewById<View>(R.id.gemini_live_content)
         val frame = findViewById<View>(R.id.gemini_live_camera_frame)
-        val viewport = scroll.height
-        if (viewport <= 0) {
+        val width = frame.width.takeIf { it > 0 } ?: scroll.width
+        if (width <= 0) {
             // 카드가 막 보이게 된 직후에는 아직 측정 전일 수 있어, 다음 레이아웃이 끝난 뒤 한 번 다시 잰다.
             if (previewLayoutListener == null) {
                 val listener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
@@ -254,10 +271,17 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             return
         }
         val density = resources.displayMetrics.density
-        val margin = (PREVIEW_SAFE_MARGIN_DP * density).toInt()
-        val available = viewport - content.paddingTop - margin
+        // 프레임의 실제 세로/가로 비율(기본 720×1280 = 16/9). 카메라가 다른 크기를 골랐으면 그 비율을 쓴다.
+        val ratio = phoneCamera.previewAspectRatio
+            .takeIf { it.isFinite() && it in 0.5f..3f } ?: PREVIEW_FRAME_RATIO
+        val fullWidthHeight = (width * ratio).roundToInt()
         val minHeight = (PREVIEW_MIN_DP * density).toInt()
-        val height = available.coerceAtLeast(minHeight)
+        val windowHeight = findViewById<View>(R.id.gemini_live_root).height
+        val height = if (windowHeight > minHeight) {
+            fullWidthHeight.coerceIn(minHeight, windowHeight)
+        } else {
+            max(fullWidthHeight, minHeight)
+        }
         val lp = frame.layoutParams
         if (lp.height != height) {
             lp.height = height
@@ -1267,12 +1291,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         /** The interpreter's target language id; the stored choice when absent. */
         const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
         /**
-         * v3: 폰 카메라 미리보기의 최소 높이. v2의 420dp 는 작은 화면 + 모드 패널에서 하단 버튼을 밀어냈으므로,
-         * 이제는 실제 남는 공간을 먼저 쓰고 아주 좁은 화면에서만 이 값 아래로 내려가지 않는다.
+         * v4: 폰 카메라 미리보기의 최소 높이. 실제 높이는 「화면 폭 × 프레임 비율(16/9)」로 잡고, 아주 좀은
+         * 화면에서만 이 값이 바닥이 된다(412dp 폭 실기 기준 약 733dp).
          */
-        const val PREVIEW_MIN_DP = 200
-        /** v3: 미리보기와 스크롤 본문 아래(모드 패널·하단 독 경계) 사이에 남기는 여백. */
-        const val PREVIEW_SAFE_MARGIN_DP = 8
+        const val PREVIEW_MIN_DP = 460
+        /** v4: 카메라가 프레임 크기를 알려주기 전에 쓰는 기본 세로/가로 비율(720×1280). */
+        const val PREVIEW_FRAME_RATIO = 16f / 9f
     }
 }
 

@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 제미나이 포켓 v3 (2026-12-16): 시스템 바(상태바·내비게이션 바)와 겹치지 않도록 Compose 루트가
+<!-- 제미나이 포켓 v4 (2026-12-16): v3 의 가림 없는 구조(고정 헤더·스크롤 본문·모드 패널·고정 하단 독)는 그대로 두고,
+     카메라 미리보기 높이만 「화면 폭 × 16/9」로 잡아 9:16 center-fit 영상이 화면 폭을 꽉 채우게 되돌렸습니다. -->
+<!-- v3 (2026-12-16): 시스템 바(상태바·내비게이션 바)와 겹치지 않도록 Compose 루트가
      WindowInsets.safeDrawing 안에 이 화면을 둡니다.
      구조: ① 고정 헤더(제목·경과 칩 / 🎧 오디오 경로) ② 스크롤 본문(카메라 미리보기·상태·보조 버튼)
            ③ 모드 패널(과외/회의일 때만 ComposeView 가 그림) ④ 고정 하단 독(모드별 액션·전·후면 전환·사진 저장·Start/Stop)
      하단 독과 모드 패널은 스크롤 밖에 있어 어떤 모드에서도 필수 버튼이 화면 안에 있고 바로 누를 수 있습니다.
-     카메라 미리보기 높이는 growCameraPreview() 가 ScrollView 의 실제 가용 높이에 맞춰 계산합니다. -->
+     카메라 미리보기 높이는 growCameraPreview() 가 화면 폭과 프레임 비율(16/9)로 계산합니다. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/gemini_live_root"
@@ -78,7 +80,7 @@
             android:orientation="vertical"
             android:paddingVertical="8dp">
 
-            <!-- 폰 카메라 Live 미리보기: 화면 폭을 꽉 채우고, 높이는 growCameraPreview() 가 계산한다.
+            <!-- 폰 카메라 Live 미리보기: 화면 폭을 꽉 채우고, 높이는 growCameraPreview() 가 「폭 × 16/9」로 계산한다(기본값 480dp 는 첫 측정 전 임시값).
                  PhoneCameraSource.applyPreviewTransform() 이 720×1280 프레임 전체를 이 박스 안에 center-fit 으로
                  그리므로 화면 = 제미나이가 보는 인식 화각이 그대로 유지된다. -->
             <com.google.android.material.card.MaterialCardView
@@ -93,7 +95,7 @@
                 <FrameLayout
                     android:id="@+id/gemini_live_camera_frame"
                     android:layout_width="match_parent"
-                    android:layout_height="320dp"
+                    android:layout_height="480dp"
                     android:background="@color/bg_dark">
 
                     <!-- 하드웨어 미리보기: 카메라가 이 SurfaceTexture에 직접 그립니다(CPU 변환 없음, 30fps). -->

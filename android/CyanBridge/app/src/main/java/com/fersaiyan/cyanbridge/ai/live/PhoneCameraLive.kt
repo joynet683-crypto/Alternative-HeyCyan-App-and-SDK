@@ -164,6 +164,23 @@ class PhoneCameraSource(
     val isFront: Boolean get() = facing == CameraCharacteristics.LENS_FACING_FRONT
 
     /**
+     * 제미나이에 보내는 프레임의 **세로/가로 비율** (720×1280 이면 1.78 = 16/9).
+     *
+     * [applyPreviewTransform] 이 이 프레임 전체를 잘림 없이 center-fit 으로 그리므로, 미리보기 박스 높이가
+     * `폭 × 이 비율` 보다 작으면 그림이 그만큼 작아지고 좌우에 배경 여백이 생긴다(제미나이 포켓 v3의 "미리보기가
+     * 다시 작아짐"). Live 화면은 이 값으로 박스 높이를 잡아 화면 폭을 꽉 채운다. 카메라가 실제로 고른
+     * [captureSize] 가 9:16 이 아니면(예: 4:3) 그 비율이 그대로 쓰이므로 여백이 생기지 않는다.
+     */
+    val previewAspectRatio: Float
+        get() {
+            val shortSide = min(captureSize.width, captureSize.height).toFloat()
+            val longSide = max(captureSize.width, captureSize.height).toFloat()
+            if (shortSide <= 0f) return 16f / 9f
+            val turned = displayRotation() == Surface.ROTATION_90 || displayRotation() == Surface.ROTATION_270
+            return if (turned) shortSide / longSide else longSide / shortSide
+        }
+
+    /**
      * Hands the [TextureView] that shows the live picture. The session is rebuilt with the view's
      * surface as a second target as soon as the surface exists (and again if the card is hidden).
      */
