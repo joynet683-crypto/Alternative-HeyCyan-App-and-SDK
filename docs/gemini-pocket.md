@@ -137,6 +137,34 @@ QuickJS(≈1MB), HeyCyan/Oudmon `glasses_sdk`(0.44MB, 앱의 45개 파일이 직
 - `python3 work/pocket-verify.py` **PASS**: 패키지 `com.joynet.geminipocket`, versionCode 3 / versionName 1.0.2, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**, 권한 31개·**민감 권한 0건**, 네이티브 31개 24.7MB(llama·vlc 0개), 시크릿 prefs 4/4 제외, DEX `11가지 AI 모드`·`PocketHomeActivity`·`pocket_no_root` 등 확인. `aapt2`: `application-label:'Gemini Pocket'`, `application-label-ko:'제미나이 포켓'`, `launchable-activity: …ui.pocket.PocketHomeActivity`, 컴파일된 `activity_gemini_live.xml`에 고정 헤더·ScrollView·ComposeView·하단 독 구조 확인.
 - 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-30T07:14:17Z**. 직전 run 49739581087은 `W630HelpDestination` 문자열 연결 `+` 누락으로 컴파일 실패(`5ad9d6fb`에서 수정).
 
+## v4 (2026-12-16) — Live 카메라 미리보기 크기 복원(폭 꽉 채움) · 마주보기 통역 줄간격
+
+성종님이 v3를 실기 확인한 뒤 "제미나이 포켓앱내 미리보기 다시 작아짐 적당한 크기로 재 수정해줘요", 이어 "마주보기 통역 기능에서 줄간격 적당하게 조정해줘요 현재 너무 붙어있음"이라고 요청했습니다. v3의 가림 방지 구조(시스템 바 인셋·고정 하단 독·모드 패널)는 그대로 두고 크기와 읽기 편의만 손봤습니다.
+
+### 1) 미리보기가 작아진 원인
+
+v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 − 8dp`로 계산했습니다. 그런데 v60(P27)부터 `PhoneCameraLive.applyPreviewTransform()`이 제미나이에 보내는 **720×1280 프레임 전체**를 잘림 없이 그리는 **center-fit**이라, 박스 높이가 `폭 × 16/9`보다 작아지는 만큼 그림이 통째로 작아지고 좌우에 어두운 여백이 생깁니다. 실기(412dp 폭)에서 v3 박스는 약 600dp(그림 폭 약 350dp = 화면의 85%)였고, 과외·회의 패널이 뜨면 박스가 300dp대로 줄어 그림 폭이 약 180dp(43%)까지 쪼그라들었습니다. v2가 크게 보였던 것은 당시 center-**crop**이라 프레임을 잘라내고 폭을 꽉 채웠기 때문입니다.
+
+### 2) v4 미리보기 크기 계산 (`GeminiLiveDestination.growCameraPreview()`)
+
+- 높이 = **미리보기 폭 × 프레임 세로/가로 비율**. 비율은 새로 추가한 `PhoneCameraSource.previewAspectRatio`(720×1280 → 16/9 ≈ 1.78, 카메라가 4:3 등 다른 크기를 고르면 그 비율)을 씁니다. 즉 박스가 정확히 그림 비율이 되어 9:16 영상이 한 픽셀도 잘리지 않고 **화면 폭을 100%** 채웁니다(412dp 폭 실기 기준 약 733dp).
+- 최소 460dp, 가로 화면처럼 창이 더 낮을 때만 창 높이를 상한·바닥으로 씁니다. 카메라가 실제 프레임 크기를 보고하면 높이를 한 번 더 계산합니다(`onStatus` → `growCameraPreview()`).
+- 박스가 뷰포트보다 커질 수 있지만 미리보기는 스크롤 본문 안에 있어, 아래쪽 상태 문구·통역/숏츠/길안내/레시피/모드 버튼은 스크롤로 내려 보면 됩니다. **v3의 고정 헤더·모드 패널·고정 하단 독은 그대로**라 `Start`/`Stop`·`전·후면 전환`·`사진 저장`·모드 액션은 어떤 모드에서도 화면 안에 있고 가려지지 않습니다. 프레임 전체가 그려지므로 화면 = 제미나이 인식 화각 1:1도 유지됩니다.
+- `activity_gemini_live.xml`의 미리보기 기본 높이는 320dp → 480dp(첫 측정 전 임시값).
+
+### 3) 마주보기 통역 줄간격 (`InterpreterOverlay.kt`)
+
+- 지금 말(30sp) `lineHeight` **42sp**(1.4배), 지난 교환(16sp) **23sp**, 안내 문구(15sp) **23sp**, 라벨 **16sp** 로 행간을 지정했습니다(기본 폰트 행간 ≈1.2배에서 늘림).
+- 지난 교환 사이 여백 6dp → **10dp**, 라벨과 본문 사이 8dp → **10dp**, 패널 세로 패딩 12dp → **16dp**. 본문 `Text` 는 `fillMaxWidth()` 로 폭을 고정해 줄바꿈·가운데 정렬이 일정합니다.
+
+### v4 빌드 기록
+
+- run [49820985261](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/49820985261) **success** (빌드 스텝 14:34:22Z → 14:40:32Z, 6분 10초), 코드 `d21fc832`, versionCode **4**, versionName **1.0.3**.
+- APK `downloads/gemini-pocket/app-debug-v4.apk`, **152,653,669 bytes (145.6 MB)**, SHA256 `15ff4cf5196b055c86e4e62834184abe33581c6f5c8852ece3ca08852c890b6c`.
+- `python3 work/pocket-verify.py` **PASS**: 패키지 `com.joynet.geminipocket`, versionCode 4 / versionName 1.0.3, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**, 권한 31개·**민감 권한 0건**, 네이티브 31개 24.7MB(llama·vlc 0개), 백업 제외 7/14·시크릿 prefs 4/4, DEX `11가지 AI 모드`·`PocketHomeActivity`·`pocket_no_root` 등 확인. 컴파일된 `res/layout/activity_gemini_live.xml`에서 미리보기 `FrameLayout` 높이 **480.000000dip**, 헤더·ScrollView·ComposeView·하단 독 구조 유지 확인. DEX 에 v4 코드(`previewAspectRatio`·`PREVIEW_FRAME_RATIO`·`growCameraPreview`·`PaneContent`) 존재 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-30T14:40:36Z**.
+- 실기 미검증: ① Live 시작 시 미리보기가 화면 폭을 꽉 채우는지(과외/회의 패널을 켰을 때도 같은 크기인지) ② 미리보기 아래 상태 문구가 스크롤로 잘 내려가는지, 하단 독이 그대로 눌리는지 ③ 마주보기 통역에서 여러 줄 문장의 행간이 읽기 편한지.
+
 ## 빌드
 
 `ci/build-w630-apk.sh` 그대로: `Build W630 debug APK` 워크플로가 `main` 푸시에서 실행되고
