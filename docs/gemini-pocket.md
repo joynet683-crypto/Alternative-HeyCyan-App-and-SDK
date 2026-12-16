@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `2` / `1.0.1` (v2, 2026-12-16) |
+| versionCode / versionName | `3` / `1.0.2` (v3, 2026-12-16) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -24,9 +24,9 @@
 - 상단: 오디오 경로 칩 — `🎧 <이어폰 이름> · 이어폰 마이크` 또는 `📱 폰 스피커 · 폰 마이크`
   (`AudioDeviceCallback`으로 이어폰 연결/해제 시 즉시 갱신)
 - `▶ Gemini Live 시작` — 바로 Live 세션
-- 12가지 AI 모드 타일: AI 비서관 · 초서 & 사색 · 말없는 동행자 · 분실물 기억 · 팩트체크 귓속말 ·
+- 11가지 AI 모드 타일: AI 비서관 · 초서 & 사색 · 말없는 동행자 · 팩트체크 귓속말 ·
   마주보기 통역(`EXTRA_INTERPRETER`) · 수학·영어 풀이 · 그림 도슨트 · 고등학생 과외 ·
-  회의·칠판 요약 · 턴바이턴 길안내 · 개인 기억
+  회의·칠판 요약 · 턴바이턴 길안내 · 개인 기억 (v3에서 분실물 기억 제거)
 - 보관함: `W630_Memos` / `W630_Photos` / `W630_Videos`·`W630_Shorts` 파일 수와 폴더 열기,
   전체 기록(녹음·통역·노트)
 - `🔑 Gemini 직접 연결` — API 키·모델·연결 시험 화면
@@ -88,7 +88,7 @@ Live 아래에 안경 대시보드가 깔리지 않고 뒤로 가면 포켓 홈�
   `check(keys == DeviceClass.entries)`를 유지합니다. 기기 연결·자동 페어링·진단·바인드 화면에는
   연결 경로 대신 "이 에디션은 지원하지 않습니다" 안내만 남겼습니다.
 - **추가 검증 필요**: LibVLC 스텁은 네이티브를 부르지 않으므로 안경 라이브 미리보기를 누르면
-  아무 것도 그려지지 않습니다(크래시 없음). 폰 카메라 Live·12모드·통역·보관함은 영향이 없습니다.
+  아무 것도 그려지지 않습니다(크래시 없음). 폰 카메라 Live·11모드·통역·보관함은 영향이 없습니다.
 
 남은 안경/로컬 스택(다음 차수 후보): Meta DAT(`mwdat-*`, 네이티브 ≈3MB), Mentra SDK + lc3 +
 QuickJS(≈1MB), HeyCyan/Oudmon `glasses_sdk`(0.44MB, 앱의 45개 파일이 직접 사용), LiteRT/LiteRT-LM
@@ -101,7 +101,41 @@ QuickJS(≈1MB), HeyCyan/Oudmon `glasses_sdk`(0.44MB, 앱의 45개 파일이 직
   남은 것은 `폰 카메라 Live` 스위치와 폰 카메라 기준 설명입니다.
 - Live 화면 상태 표시의 `👁 안경 시야` → `👁 시야`, 시작 대화상자의 "안경 이미지" → "카메라 영상".
 - API 키·Live 모델(`Gemini 3.8 Live`)·통역 자동 저장·무발화 절전·개인 기억·음성 길안내·요리 안내·
-  12모드·보관함 설정은 그대로 둡니다.
+  11모드·보관함 설정은 그대로 둡니다. (v2 당시 12모드였고 v3에서 분실물 기억을 빼 11모드가 됐습니다.)
+
+## v3 (2026-12-16) — 시스템 바 인셋·하단 고정 독·모드 패널 수정 · 분실물 기억 제거 · 보관함 개수/디자인 개선
+
+### 1) 상·하단 가림(Edge-to-Edge) 완전 해결
+
+- `GeminiLiveDestination`의 Compose 루트를 `WindowInsets.safeDrawing` 안쪽으로 패딩해 상태바·내비게이션 바(3버튼·제스처 모두)·컷아웃에 헤더나 버튼이 겹치지 않습니다.
+- `activity_gemini_live.xml`을 **① 고정 헤더(제목 줄 + 🎧 오디오 경로 두 줄) ② 가중치 ScrollView 본문 ③ 모드 패널 ComposeView(과외·회의일 때만) ④ 고정 하단 독** 으로 재구성했습니다. `Start`/`Stop`, `전·후면 전환`, `사진 저장`, 모드별 액션(🎧 용어/팩트·📚 문제 풀이·🎨 도슨트·🎓 과외·📝 회의 요약)이 스크롤 밖 하단 독에 있어 어떤 모드에서도 화면 안에서 바로 누를 수 있습니다.
+- `growCameraPreview()`는 v2의 고정 420dp 최소값·부분 높이 합산 대신, 헤더·모드 패널·하단 독을 뺀 **실제 ScrollView 높이**에서 본문 위 패딩과 여백만 빼 미리보기 높이를 계산합니다(최소 200dp). 패널·독 높이가 바뀔 때마다 `OnLayoutChangeListener`로 다시 계산하고, 720×1280 프레임의 center-fit 화각 일치는 그대로입니다.
+- 상단 텔레메트리(`⏱ 00:05 · 🖼 0장`)는 헤더 첫 줄 오른쪽에 자리를 비워 겹치지 않게 하고, 위치·시선 고정 칩은 헤더 아래 미리보기 위쪽에 배치했습니다.
+- `PocketHomeActivity`는 `statusBarsPadding()`·`navigationBarsPadding()`을 유지합니다. `GeminiDirectDestination`·`W630HelpDestination`은 Material3 `Scaffold`/`TopAppBar` 인셋을 쓰고, 전체 기록(`RecordingsScreen`)은 `WindowInsets.safeDrawing` Scaffold 그대로입니다.
+
+### 2) 분실물 기억 제거 (12모드 → 11모드)
+
+- 포켓 홈의 `분실물 기억` 타일, `GeminiLiveTools`의 `save_item_location`·`find_item_location` 도구와 선언, `AssistantToolRunner` 처리부, `AssistantPrompt`/초서 프롬프트의 위치 기억 규칙, `W630MemoFilter`의 `🔍 분실물` 칩, 도움말의 분실물·열쇠 위치 안내를 제거하고 `ItemLocationTracker.kt`를 삭제했습니다.
+- 예전 prefs/도구 호출에 남은 `LOST_ITEM`·`ITEM_LOCATION`·`분실물 기억` 등의 id/이름은 `AssistantMode.fromId()`가 `DEFAULT`(기본 모드)로 안전하게 폴백합니다.
+- 포켓 홈 문구는 `11가지 AI 모드`로 맞췄습니다.
+
+### 3) 보관함 폴더별 파일 개수
+
+- `W630DocumentStore.files()`가 ① `MediaStore.Files`(+ 사진은 `MediaStore.Images`, 영상은 `MediaStore.Video` 컬렉션) ② 공용 폴더(`Documents/W630_Memos`, `Pictures/W630_Photos`, `Movies/W630_Videos`·`W630_Shorts`, `Documents/W630_Shorts`) 직접 탐색 ③ 앱 외부 저장소 fallback 폴더를 모두 합쳐 중복 없이 셉니다. `RELATIVE_PATH LIKE`가 기기에서 걸리지 않으면 전체 행을 받아 Kotlin에서 판별합니다.
+- `PocketHomeActivity`는 `onCreate`·`onResume`마다 IO 스레드에서 개수를 다시 세어 상태에 반영하고, 보관함 요약 줄과 **각 카드 안(`N개`)** 에 표시합니다. 사진 저장 후 Live에서 돌아오면 즉시 늘어난 개수가 보입니다.
+- 보관함의 `메모·과외·통역`·`사진`·`영상·쇼츠` 카드는 외부 파일 앱 호출 대신 `GeminiDirectDestination`의 해당 폴더 목록 다이얼로그(`EXTRA_OPEN_FOLDER`)를 바로 열어 앱 안에서 파일 열기·공유·삭제를 할 수 있습니다.
+
+### 4) 포켓 홈 디자인 정리
+
+- AI 모드 2열 카드와 보관함 카드 행에 `IntrinsicSize.Min`·`fillMaxHeight()`를 적용해 같은 행의 카드가 항상 같은 높이입니다. 제목 13sp·패딩 12dp로 줄여 `턴바이턴 길안내` 같은 제목이 잘리지 않고, `고등학생 과외` 부제는 `펜 표시 해설 · 학습 패널`로 다듬었습니다.
+- `🔑 Gemini 직접 연결` 제목은 12sp로 줄여 온전히 들어가고, `🎧 오디오 경로` 카드와 같은 높이로 정렬됩니다.
+
+### v3 빌드 기록
+
+- run [49740708959](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/49740708959) **success** (빌드 스텝 07:06:39Z → 07:14:17Z, 7분 38초), 코드 `5ad9d6fb`, versionCode **3**, versionName **1.0.2**.
+- APK `downloads/gemini-pocket/app-debug-v3.apk`, **152,653,673 bytes (145.6 MB)**, SHA256 `de64b52733126e6308b953df06603793734b6eb9727cb0b7283ec255a1cc4e1d`.
+- `python3 work/pocket-verify.py` **PASS**: 패키지 `com.joynet.geminipocket`, versionCode 3 / versionName 1.0.2, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**, 권한 31개·**민감 권한 0건**, 네이티브 31개 24.7MB(llama·vlc 0개), 시크릿 prefs 4/4 제외, DEX `11가지 AI 모드`·`PocketHomeActivity`·`pocket_no_root` 등 확인. `aapt2`: `application-label:'Gemini Pocket'`, `application-label-ko:'제미나이 포켓'`, `launchable-activity: …ui.pocket.PocketHomeActivity`, 컴파일된 `activity_gemini_live.xml`에 고정 헤더·ScrollView·ComposeView·하단 독 구조 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-30T07:14:17Z**. 직전 run 49739581087은 `W630HelpDestination` 문자열 연결 `+` 누락으로 컴파일 실패(`5ad9d6fb`에서 수정).
 
 ## 빌드
 
