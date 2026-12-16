@@ -111,15 +111,6 @@ class W630HelpDestination : NavScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "🧷 분실물·위치 기억: 기본·초서 모드에서 열쇠·지갑·안경·리모컨 같은 물건을 특정 자리에 내려놓는 장면이 보이면 " +
-                            "말없이 자리와 시각을 기록합니다(그 순간의 사진 포함). \"내 열쇠 어디 뒀지?\"라고 물으면 " +
-                            "\"10분 전 현관 신발장 위 파란 트레이 옆에 두셨습니다\"처럼 경과 시간과 자리로 답합니다. " +
-                            "기록과 사진은 Documents/W630_Memos/ItemLocations 에만 저장되고 밖으로 나가지 않습니다.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
 
                 PluginSettingsSectionTitle("1-2. 📚 수학·영어 문제 풀이")
@@ -209,7 +200,7 @@ class W630HelpDestination : NavScreen() {
                 PluginSettingsSectionTitle("1-6. 🧠 개인 기억 (내 메모로 답하기)")
                 PluginSettingsCard {
                     Text(
-                        "이 휴대전화에 저장된 메모·회의 요약·풀이 노트·과외 노트·분실물 기록을 Live가 알고 시작합니다. " +
+                        "이 휴대전화에 저장된 메모·회의 요약·풀이 노트·과외 노트를 Live가 알고 시작합니다. "
                             "\"내가 아까 찍은 메모 뭐였지\", \"지난 회의 결정사항 알려 줘\", \"저번에 정리한 오답\", \"내가 어디 뒀다고 했지\"처럼 " +
                             "물으면 search_my_notes 도구로 실제 기록을 찾아 날짜와 함께 1~2문장으로 답합니다. 기록에 없으면 지어내지 않고 " +
                             "\"기록에서 찾지 못했어요\"라고 말합니다.\n" +
@@ -225,7 +216,7 @@ class W630HelpDestination : NavScreen() {
                 PluginSettingsCard {
                     HelpRow("📌 즐겨찾기 모드", "설정 → Gemini 직접 연결에서 최대 4개까지 고정하면, 설정 칩과 Live '📖 모드' 목록 맨 앞에 📌 로 나옵니다")
                     Spacer(Modifier.height(6.dp))
-                    HelpRow("📝 메모 칩", "메모 목록 위의 전체 · 일반 메모 · 📝 회의노트 · 🎙️ 북마크 · 🔍 분실물 · 📚 풀이노트 · 🎓 과외노트 칩으로 종류별로 골라 봅니다")
+                    HelpRow("📝 메모 칩", "메모 목록 위의 전체 · 일반 메모 · 📝 회의노트 · 🎙️ 북마크 · 📚 풀이노트 · 🎓 과외노트 칩으로 종류별로 골라 봅니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("⏱ 01:23 · 🖼 12장", "Live 중 오른쪽 위에 이번 세션의 경과 시간과 보낸 사진 장수가 뜹니다")
                     Spacer(Modifier.height(6.dp))
@@ -249,8 +240,6 @@ class W630HelpDestination : NavScreen() {
                     HelpRow("\"도슨트 모드\"", "🎨 그림 도슨트로 바꿉니다(3초 시선 고정으로 작품 해설)")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"과외 모드\"", "🎓 고등학생 1:1 과외로 바꿉니다(펜 밑줄·톡톡으로 단어·문장 해설)")
-                    Spacer(Modifier.height(6.dp))
-                    HelpRow("\"내 열쇠 어디 뒀지?\"", "기록해 둔 가장 최근 자리를 경과 시간과 함께 알려 줍니다")
                     Spacer(Modifier.height(6.dp))
                     HelpRow("\"조용히 해\"", "침묵 대기 모드. 다시 부를 때까지 말하지 않습니다")
                     Spacer(Modifier.height(6.dp))

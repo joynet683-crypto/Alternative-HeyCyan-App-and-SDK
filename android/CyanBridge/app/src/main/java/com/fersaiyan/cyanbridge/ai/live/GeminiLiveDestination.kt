@@ -35,15 +35,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -165,6 +171,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var cameraCard: View
     private lateinit var cameraPreview: TextureView
     private lateinit var cameraLabel: TextView
+    private lateinit var cameraButtonsRow: View
+    private lateinit var modeActionBar: View
+    private var shownMode: AssistantMode? = null
     /** 🎧 Which audio device the session uses (Bluetooth earphone or the phone speaker). */
     private lateinit var audioRouteView: TextView
     private var audioRouteRegistered = false
@@ -212,50 +221,49 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     }
 
     /**
-     * v2: 폰 카메라 미리보기를 이 화면에서 가능한 최대로 키운다.
+     * v3: 폰 카메라 미리보기 높이를 지금 실제로 쓸 수 있는 세로 공간에 맞춘다.
      *
-     * 화면 높이는 기기마다 다르므로 숫자를 고정하지 않고, **미리보기 위아래에서 반드시 보여야 하는 것들**의
-     * 실제 높이를 재서 그만큼만 남긴다:
-     * - 위: 제목·🎧 오디오 경로 한 줄
-     * - 아래: 전·후면 전환·사진 저장 줄, 상태 한 줄, `Start Gemini Live`, `Stop`
-     * (통역·숏츠·길안내·레시피·모드·도움말 줄은 스크롤로 내려서 쓰는 보조 조작이라 미리보기 크기를
-     *  줄이지 않는다.)
-     *
-     * 그래서 미리보기 높이 = 스크롤 뷰포트 − 위/아래 필수 조작 − 여백 이 되고, 그 박스 안에 제미나이에
-     * 보내는 720×1280 프레임 전체가 잘리지 않고(center-fit) 그려진다. 박스가 커지면 `TextureView`
-     * 크기 변경 콜백이 [PhoneCameraSource.applyPreviewTransform] 을 다시 돌려 화면 = 인식 화각이
-     * 새 크기에서도 유지된다.
+     * v2에서는 화면 전체 높이(스크롤 뷰포트)에서 몇몇 뷰 높이만 빼서 계산했기 때문에, 시스템 바(상태바·내비게이션 바)
+     * 안쪽까지 차지하고 과외/회의 패널이 겹치면 필수 버튼이 화면 밖으로 밀렸다. 이제 레이아웃은
+     * ① 고정 헤더 ② 스크롤 본문 ③ 모드 패널(ComposeView) ④ 고정 하단 독 순서이고, 스크롤 뷰는 그 사이의 남는 높이를
+     * 차지한다. 따라서 `scroll.height` 는 이미 (시스템 바 안쪽 화면) − (헤더) − (모드 패널) − (하단 독) 이다.
+     * 여기서 본문 위 패딩과 아래 여백만 빼면 미리보기·모드 패널·하단 독이 한 화면에 모두 들어온다.
+     * 박스가 커지거나 작아지면 `TextureView` 크기 변경 콜백이 [PhoneCameraSource.applyPreviewTransform] 을
+     * 다시 돌려 720×1280 프레임 전체가 잘리지 않는 center-fit(화면 = 인식 화각)이 새 크기에서도 유지된다.
      */
     private fun growCameraPreview() {
-        if (cameraCard.visibility != View.VISIBLE) return
-        if (previewLayoutListener != null) return
+        if (!::cameraCard.isInitialized || cameraCard.visibility != View.VISIBLE) return
         val scroll = findViewById<View>(R.id.gemini_live_scroll)
-        // 카드가 막 보이게 된 직후에는 자식 뷰의 높이가 아직 0이라, 다음 레이아웃이 끝난 뒤 한 번만 잰다.
-        val listener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                val observer = scroll.viewTreeObserver
-                if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
-                previewLayoutListener = null
-                val frame = findViewById<View>(R.id.gemini_live_camera_frame)
-                val viewport = scroll.height - scroll.paddingTop - scroll.paddingBottom
-                if (viewport <= 0) return
-                val density = resources.displayMetrics.density
-                var used = (PREVIEW_SAFE_MARGIN_DP * density).toInt()
-                PREVIEW_RESERVED_IDS.forEach { id ->
-                    val view = findViewById<View>(id)
-                    if (view != null && view.visibility != View.GONE && view.height > 0) {
-                        val lp = view.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-                        used += view.height + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+        val content = findViewById<View>(R.id.gemini_live_content)
+        val frame = findViewById<View>(R.id.gemini_live_camera_frame)
+        val viewport = scroll.height
+        if (viewport <= 0) {
+            // 카드가 막 보이게 된 직후에는 아직 측정 전일 수 있어, 다음 레이아웃이 끝난 뒤 한 번 다시 잰다.
+            if (previewLayoutListener == null) {
+                val listener = object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                    override fun onGlobalLayout() {
+                        val observer = scroll.viewTreeObserver
+                        if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
+                        previewLayoutListener = null
+                        growCameraPreview()
                     }
                 }
-                val minHeight = (PREVIEW_MIN_DP * density).toInt()
-                val height = (viewport - used).coerceAtLeast(minHeight)
-                frame.layoutParams = frame.layoutParams.also { it.height = height }
-                frame.requestLayout()
+                previewLayoutListener = listener
+                scroll.viewTreeObserver.addOnGlobalLayoutListener(listener)
             }
+            return
         }
-        previewLayoutListener = listener
-        scroll.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        val density = resources.displayMetrics.density
+        val margin = (PREVIEW_SAFE_MARGIN_DP * density).toInt()
+        val available = viewport - content.paddingTop - margin
+        val minHeight = (PREVIEW_MIN_DP * density).toInt()
+        val height = available.coerceAtLeast(minHeight)
+        val lp = frame.layoutParams
+        if (lp.height != height) {
+            lp.height = height
+            frame.layoutParams = lp
+            frame.requestLayout()
+        }
     }
 
     /**
@@ -313,47 +321,22 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         setContentView(layout)
         // 🌐 마주보기 실시간 통역 draws over the Live screen and leaves it untouched when the mode is off.
         setContent {
-            // 🎓 과외 (P18): the phone's Study Panel appears only while the tutor mode is active.
-            // The mode can change by voice (`set_assistant_mode`), by this screen's dialog or from the
-            // settings screen, so it is read again every 700 ms instead of once at start.
-            val activity = this@GeminiLiveDestination
-            var tutorActive by remember {
-                mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.TUTOR_COACH)
-            }
-            // 📝 회의·칠판 요약 (P19): the meeting panel appears only while that mode is active.
-            var meetingActive by remember {
-                mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.MEETING_SUMMARY)
-            }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    val mode = AssistantSecretary.mode(activity)
-                    tutorActive = mode == AssistantMode.TUTOR_COACH
-                    meetingActive = mode == AssistantMode.MEETING_SUMMARY
-                    delay(700L)
-                }
-            }
-            val tutorState by TutorSessionState.state.collectAsState()
-            val meetingState by MeetingSummaryState.state.collectAsState()
-            // The panel floats over the bottom of the screen: give the scroll content room so the
-            // Stop button and the help text are never hidden behind it.
-            LaunchedEffect(tutorActive, meetingActive) {
-                layout.findViewById<View>(R.id.gemini_live_content)?.let { content ->
-                    val pad = ((when {
-                        tutorActive -> 264
-                        meetingActive -> 268
-                        else -> 24
-                    }) * resources.displayMetrics.density).toInt()
-                    content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, pad)
-                }
-            }
-            Box(Modifier.fillMaxSize()) {
+            // v3: 시스템 바(상태바·내비게이션 바·컷아웃) 안쪽에만 이 화면을 그린다. 안드로이드 15+의
+            // edge-to-edge 강제에서도 헤더가 상태바에 잘리거나 하단 버튼이 내비게이션 바 아래로 밀리지 않는다.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0B0F14))
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+            ) {
                 AndroidView(factory = { layout }, modifier = Modifier.fillMaxSize())
                 // 🧭 길안내 중에만 뜨는 위치 칩: "📍 사남면 · 북동쪽". 그 아래 🌿 시선 고정 칩이 잠깐 뜬다.
+                // 헤더(제목·오디오 경로 두 줄) 아래 미리보기 위쪽에 겹치도록 top 여백을 둔다.
                 val navigationState by NavigationMode.state.collectAsState()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 8.dp),
+                        .padding(top = 84.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -364,11 +347,11 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         GazeFixStatusChip()
                     }
                 }
-                // ⏱🖼 API·배터리 텔레메트리 (#2098): 이번 세션의 경과 시간과 보낸 사진 장수.
+                // ⏱🖼 API·배터리 텔레메트리 (#2098): 헤더 첫 줄 오른쪽 끝에 맞춰, 제목·오디오 경로와 겹치지 않게 둔다.
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 8.dp, end = 10.dp),
+                        .padding(top = 8.dp, end = 16.dp),
                     contentAlignment = Alignment.TopEnd,
                 ) { LiveTelemetryBadge() }
                 val interpreterState by InterpreterMode.state.collectAsState()
@@ -402,48 +385,6 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         if (running != null) running.exitInterpreter() else InterpreterMode.deactivate(this@GeminiLiveDestination)
                     },
                 )
-                // 🎓 과외 Study Panel: the badge, the problem frame, and the four one-touch chips.
-                if (tutorActive) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        TutorStudyPanel(
-                            state = tutorState,
-                            onHint = { sendTutorHint() },
-                            onEasy = { sendTutorEasy() },
-                            onAnswer = { sendTutorAnswer() },
-                            onSave = { sendTutorSave() },
-                            onSubject = { cycleTutorSubject() },
-                        )
-                    }
-                }
-                // 📝 회의·칠판 요약 (P19): the summary just saved, with 📤 공유 / 📋 복사 / ✍️ 지금 요약.
-                if (meetingActive) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        MeetingSummaryPanel(
-                            state = meetingState,
-                            onRequest = { askMeetingSummary() },
-                            onShare = {
-                                if (W630NoteShare.shareText(this@GeminiLiveDestination, meetingState.title, meetingState.plainText)) {
-                                    Toast.makeText(this@GeminiLiveDestination, "공유할 앱을 고르세요", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(this@GeminiLiveDestination, "공유할 내용이 아직 없습니다", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onCopy = {
-                                val copied = W630NoteShare.copyText(this@GeminiLiveDestination, meetingState.plainText)
-                                Toast.makeText(
-                                    this@GeminiLiveDestination,
-                                    if (copied) "회의 요약을 복사했습니다" else "복사할 내용이 아직 없습니다",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            },
-                            onOpenFolder = {
-                                if (!W630StorageActions.openFolder(this@GeminiLiveDestination, W630Folder.MEMOS)) {
-                                    Toast.makeText(this@GeminiLiveDestination, "파일 앱을 열지 못했습니다", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        )
-                    }
-                }
             }
         }
         // A face-to-face interpreter keeps the phone awake on the table between two people.
@@ -458,6 +399,16 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         cameraCard = findViewById(R.id.gemini_live_camera_card)
         cameraPreview = findViewById(R.id.gemini_live_camera_preview)
         cameraLabel = findViewById(R.id.gemini_live_camera_label)
+        cameraButtonsRow = findViewById(R.id.gemini_live_camera_buttons)
+        modeActionBar = findViewById(R.id.gemini_live_mode_action_bar)
+        // v3: 모드 패널(과외·회의)이나 하단 독(모드별 액션·전/후면 버튼)이 나타나 스크롤 뷰 높이가 바뀔 때마다
+        // 미리보기 높이를 다시 계산해 카메라·패널·필수 버튼이 한 화면에 나란히 들어오게 한다.
+        val liveScroll = findViewById<View>(R.id.gemini_live_scroll)
+        liveScroll.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if ((bottom - top) != (oldBottom - oldTop) || (right - left) != (oldRight - oldLeft)) {
+                growCameraPreview()
+            }
+        }
         // 🎧 오디오 경로(블루투스 이어폰 / 폰 스피커): 이어폰을 꽂거나 빼면 즉시 갱신한다.
         audioRouteView = findViewById(R.id.gemini_live_audio_route)
         updateAudioRoute()
@@ -495,6 +446,77 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         docentButton.setOnClickListener { askDocentNarration() }
         tutorButton.setOnClickListener { askTutorMark() }
         meetingButton.setOnClickListener { askMeetingSummary() }
+        // 🎓 과외 Study Panel / 📝 회의·칠판 요약 패널: 스크롤과 하단 독 사이의 ComposeView 가 차지한다.
+        // 패널이 있을 때는 스크롤 뷰 높이가 줄어 미리보기도 그만큼 작아지고, 패널·미리보기·필수 버튼이 겹치지 않는다.
+        val panelHost = findViewById<ComposeView>(R.id.gemini_live_panel_host)
+        panelHost.setContent {
+            val activity = this@GeminiLiveDestination
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFF35E0D0),
+                    onPrimary = Color(0xFF00201C),
+                    background = Color(0xFF0B0F14),
+                    onBackground = Color(0xFFE6EDF3),
+                    surface = Color(0xFF161B22),
+                    onSurface = Color(0xFFE6EDF3),
+                ),
+            ) {
+                // 🎓 과외 (P18) / 📝 회의·칠판 요약 (P19): 모드는 음성(`set_assistant_mode`)·이 화면의 대화상자·
+                // 설정 화면에서 바뀔 수 있어 700 ms 마다 다시 읽는다.
+                var tutorActive by remember {
+                    mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.TUTOR_COACH)
+                }
+                var meetingActive by remember {
+                    mutableStateOf(AssistantSecretary.mode(activity) == AssistantMode.MEETING_SUMMARY)
+                }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        val mode = AssistantSecretary.mode(activity)
+                        tutorActive = mode == AssistantMode.TUTOR_COACH
+                        meetingActive = mode == AssistantMode.MEETING_SUMMARY
+                        activity.updateModeButtons()
+                        delay(700L)
+                    }
+                }
+                val tutorState by TutorSessionState.state.collectAsState()
+                val meetingState by MeetingSummaryState.state.collectAsState()
+                if (tutorActive) {
+                    TutorStudyPanel(
+                        state = tutorState,
+                        onHint = { sendTutorHint() },
+                        onEasy = { sendTutorEasy() },
+                        onAnswer = { sendTutorAnswer() },
+                        onSave = { sendTutorSave() },
+                        onSubject = { cycleTutorSubject() },
+                    )
+                } else if (meetingActive) {
+                    MeetingSummaryPanel(
+                        state = meetingState,
+                        onRequest = { askMeetingSummary() },
+                        onShare = {
+                            if (W630NoteShare.shareText(activity, meetingState.title, meetingState.plainText)) {
+                                Toast.makeText(activity, "공유할 앱을 고르세요", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(activity, "공유할 내용이 아직 없습니다", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCopy = {
+                            val copied = W630NoteShare.copyText(activity, meetingState.plainText)
+                            Toast.makeText(
+                                activity,
+                                if (copied) "회의 요약을 복사했습니다" else "복사할 내용이 아직 없습니다",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        onOpenFolder = {
+                            if (!W630StorageActions.openFolder(activity, W630Folder.MEMOS)) {
+                                Toast.makeText(activity, "파일 앱을 열지 못했습니다", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
+            }
+        }
         updateModeButtons()
         lifecycleScope.launch {
             viewModel.state.collect { state ->
@@ -510,12 +532,17 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 if (state.active && PhoneCameraLive.shouldUse(this@GeminiLiveDestination)) {
                     val wasHidden = cameraCard.visibility != View.VISIBLE
                     cameraCard.visibility = View.VISIBLE
-                    // v2: 카드가 처음 보일 때 화면의 남는 세로 공간을 재서 미리보기를 최대로 키운다.
-                    if (wasHidden) growCameraPreview()
+                    cameraButtonsRow.visibility = View.VISIBLE
+                    // v3: 카드가 처음 보일 때 지금 남는 세로 공간(헤더·패널·하단 독 제외)에 맞춰 미리보기를 키운다.
+                    if (wasHidden) {
+                        growCameraPreview()
+                        liveScroll.post { growCameraPreview() }
+                    }
                     startPhoneCamera()
-                } else if (!state.active) {
-                    cameraCard.visibility = View.GONE
-                    if (phoneCameraStarted) {
+                } else {
+                    if (cameraCard.visibility == View.VISIBLE) cameraCard.visibility = View.GONE
+                    if (cameraButtonsRow.visibility == View.VISIBLE) cameraButtonsRow.visibility = View.GONE
+                    if (!state.active && phoneCameraStarted) {
                         phoneCamera.stop()
                         phoneCameraStarted = false
                     }
@@ -608,10 +635,16 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             .show()
     }
 
-    /** Shows the mode on the button, and reveals 🎧 in the whisper mode, 📚 in the study mode, 🎨 in the docent mode, 🎓 in the tutor mode, 📝 in the meeting mode. */
+    /**
+     * Shows the mode on the button and puts the current mode's action button in the fixed bottom dock:
+     * 🎧 whisper, 📚 study, 🎨 docent, 🎓 tutor or 📝 meeting. The dock stays outside the scroll view so the
+     * action is always visible and tappable above the system navigation bar.
+     */
     private fun updateModeButtons() {
         if (!::modeButton.isInitialized) return
         val mode = AssistantSecretary.mode(this)
+        if (shownMode == mode) return
+        shownMode = mode
         modeButton.text = "📖 모드 · ${mode.shortLabel}"
         whisperButton.visibility = if (mode == AssistantMode.WHISPER_FACT_CHECK) View.VISIBLE else View.GONE
         if (::studyButton.isInitialized) {
@@ -625,6 +658,14 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
         if (::meetingButton.isInitialized) {
             meetingButton.visibility = if (mode == AssistantMode.MEETING_SUMMARY) View.VISIBLE else View.GONE
+        }
+        if (::modeActionBar.isInitialized) {
+            val anyVisible = (::whisperButton.isInitialized && whisperButton.visibility == View.VISIBLE) ||
+                (::studyButton.isInitialized && studyButton.visibility == View.VISIBLE) ||
+                (::docentButton.isInitialized && docentButton.visibility == View.VISIBLE) ||
+                (::tutorButton.isInitialized && tutorButton.visibility == View.VISIBLE) ||
+                (::meetingButton.isInitialized && meetingButton.visibility == View.VISIBLE)
+            modeActionBar.visibility = if (anyVisible) View.VISIBLE else View.GONE
         }
     }
 
@@ -1225,22 +1266,13 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         const val EXTRA_INTERPRETER = "gemini_live_interpreter"
         /** The interpreter's target language id; the stored choice when absent. */
         const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
-        /** 안경 사진 썸네일 상수는 v2에서 쓰이지 않는다(안경 사진 카드 제거). */
-        /** v2: 폰 카메라 미리보기의 최소 높이(작은 화면에서도 이보다 작아지지 않는다). */
-        const val PREVIEW_MIN_DP = 420
-        /** v2: 미리보기와 위/아래 필수 조작 사이에 남기는 여백. */
-        const val PREVIEW_SAFE_MARGIN_DP = 12
         /**
-         * v2: 미리보기 높이를 줄이지 않고 화면에 남겨 두는 조작들 — 제목·오디오 칩, 전·후면 전환·사진 저장,
-         * 상태 한 줄, 시작·중지. 나머지 보조 줄은 스크롤로 내려서 쓴다.
+         * v3: 폰 카메라 미리보기의 최소 높이. v2의 420dp 는 작은 화면 + 모드 패널에서 하단 버튼을 밀어냈으므로,
+         * 이제는 실제 남는 공간을 먼저 쓰고 아주 좁은 화면에서만 이 값 아래로 내려가지 않는다.
          */
-        val PREVIEW_RESERVED_IDS = intArrayOf(
-            R.id.gemini_live_header,
-            R.id.gemini_live_camera_buttons,
-            R.id.gemini_live_status,
-            R.id.gemini_live_start,
-            R.id.gemini_live_stop,
-        )
+        const val PREVIEW_MIN_DP = 200
+        /** v3: 미리보기와 스크롤 본문 아래(모드 패널·하단 독 경계) 사이에 남기는 여백. */
+        const val PREVIEW_SAFE_MARGIN_DP = 8
     }
 }
 

@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 🧠 개인 기억 (Personal Intelligence, P19, 2026-12-15) — the notes this app already wrote (memos,
- * meeting summaries, study solutions, tutor corrections, interpreter summaries, lost-item records)
+ * meeting summaries, study solutions, tutor corrections, interpreter summaries)
  * become something the assistant can answer from: "내가 아까 찍은 메모 뭐였지?", "지난 회의 결정사항
  * 알려줘".
  *
@@ -161,7 +161,7 @@ object PersonalMemory {
         "[개인 기억 · search_my_notes]\n" +
             "- 사용자가 자기 기록을 물으면(\"내가 아까 찍은 메모 뭐였지\", \"지난 회의 결정사항 알려 줘\", " +
             "\"저번에 정리한 오답\", \"내가 어디 뒀다고 했지\") search_my_notes 도구로 저장된 메모·회의 요약·풀이 " +
-            "노트·과외 노트·분실물 기록을 먼저 찾아보십시오.\n" +
+            "노트·과외 노트를 먼저 찾아보십시오.\n" +
             "- 답은 찾은 기록의 날짜와 내용에 근거해 1~2문장으로 하고, 기록에 없는 것은 지어내지 말고 " +
             "\"기록에서 찾지 못했어요\"라고 말하십시오.\n" +
             "- 묻지 않았는데 지난 기록을 먼저 꺼내 읽지 마십시오(대화가 산만해집니다)."

@@ -100,6 +100,11 @@ import kotlinx.coroutines.withContext
  */
 class GeminiDirectDestination : NavScreen() {
 
+    companion object {
+        /** 제미나이 포켓 홈의 보관함 카드에서 해당 폴더 목록을 바로 열 때 넘기는 W630Folder.folder 이름. */
+        const val EXTRA_OPEN_FOLDER = "gemini_direct_open_folder"
+    }
+
     private data class FolderSummary(val count: Int, val label: String)
 
     private data class ScreenState(
@@ -189,6 +194,10 @@ class GeminiDirectDestination : NavScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refresh()
+        // 제미나이 포켓 홈의 보관함 카드(메모·사진·영상·쇼츠) → 파일 아이콘을 누르지 않아도 해당 목록을 바로 연다.
+        intent.getStringExtra(EXTRA_OPEN_FOLDER)?.let { raw ->
+            W630Folder.entries.firstOrNull { it.folder == raw }?.let { folder -> openViewer(folder) }
+        }
         setContent { GeminiDirectScreen() }
     }
 
@@ -1661,7 +1670,7 @@ class GeminiDirectDestination : NavScreen() {
         busy: Boolean = false,
         onOpenTutorNotebook: () -> Unit = {},
     ) {
-        // 📝 메모만 종류가 섮여 있다: 음성 북마크·분실물·풀이노트를 한 번에 골라 본다.
+        // 📝 메모만 종류가 섞여 있다: 회의·음성 북마크·풀이노트를 한 번에 골라 본다.
         val showFilters = folder == W630Folder.MEMOS
         val shown = if (showFilters) W630MemoFilter.apply(files, filter) else files
         AlertDialog(

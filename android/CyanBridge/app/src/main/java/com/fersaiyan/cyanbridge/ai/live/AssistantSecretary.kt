@@ -32,7 +32,7 @@ enum class AssistantMode(
         id = "DEFAULT",
         label = "기본 모드",
         shortLabel = "기본",
-        help = "묻는 말에만 2문장으로 답하고, 메모·분실물 위치·영상 트리거를 조용히 챙깁니다.",
+        help = "묻는 말에만 2문장으로 답하고, 메모·영상 트리거를 조용히 챙깁니다.",
         currentModeLine = "현재 모드: 기본 모드. 묻는 말에만 2문장 이내로 답하고, 메모와 영상 트리거를 기다립니다.",
     ),
     INSPECTION(
@@ -103,6 +103,17 @@ enum class AssistantMode(
     companion object {
         /** Ids other builds/requests used for the same mode, so a stored or spoken name still lands. */
         private val ALIASES: Map<String, AssistantMode> = mapOf(
+            // 분실물 기억 모드는 v3에서 제거됐다. 예전 설정·도구 호출에 남은 id/이름이 들어와도
+            // 앱이 멈추거나 없는 모드를 찾지 않도록 기본 모드(AI 비서관)로 안전하게 폴백한다.
+            "LOST_ITEM" to DEFAULT,
+            "LOST_ITEM_MEMORY" to DEFAULT,
+            "ITEM_LOCATION" to DEFAULT,
+            "ITEM_LOCATIONS" to DEFAULT,
+            "분실물" to DEFAULT,
+            "분실물 기억" to DEFAULT,
+            "분실물 기억 모드" to DEFAULT,
+            "분실물 위치" to DEFAULT,
+            "분실물 위치 기억" to DEFAULT,
             "CHOSEO_REFLECTION" to CHOSEO,
             "READING_NOTE" to CHOSEO,
             "CHOSEO_REFLECTION_MODE" to CHOSEO,
@@ -220,7 +231,7 @@ object AssistantPrompt {
         "STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, TUTOR_COACH=🎓 고등학생 1:1 과외, " +
         "MEETING_SUMMARY=📝 회의·칠판 요약). " +
         "도구가 성공하면 위의 한 문장만 말하십시오.\n" +
-        "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
+        "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
     /**
      * The mode-switch and failure lines every instruction ends with. The specialized modes carry their
@@ -240,7 +251,7 @@ object AssistantPrompt {
             "- 회의·칠판·문서를 비추며 \"회의 요약\", \"회의록 정리\", \"칠판 정리해 줘\"라고 하면 save_meeting_summary를 " +
             "호출하십시오(kind: 회의·칠판·강의·문서). 핵심 안건·결정사항·할 일을 빠짐없이 나누어 전달하고, " +
             "저장 뒤에는 \"회의 노트에 정리했습니다.\"라고 한 문장만 말하십시오.\n" +
-            "- 메모·쇼츠·위치 기록 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오.\n" +
+            "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오.\n" +
             PersonalMemory.RULES
 
     /** The whole instruction for [mode], ending with the mode the app currently holds. */
@@ -264,9 +275,6 @@ object AssistantPrompt {
                 append(RecipeGuide.NAVIGATION_RULES)
                 append('\n')
                 append(RecipeGuide.SHOPPING_RULES)
-                append('\n')
-                // 🧷 분실물·위치 기억: 조용히 색인하고, 물으면 경과 시간과 자리로 답한다.
-                append(ItemLocationRules.RULES)
             }
         }
         append('\n')

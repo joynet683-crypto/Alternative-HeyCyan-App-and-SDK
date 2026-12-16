@@ -15,8 +15,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,13 +42,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,13 +54,15 @@ import androidx.compose.ui.unit.sp
 import com.fersaiyan.cyanbridge.MainActivity
 import com.fersaiyan.cyanbridge.ai.live.AssistantMode
 import com.fersaiyan.cyanbridge.ai.live.AssistantSecretary
+import com.fersaiyan.cyanbridge.ai.live.GeminiDirectDestination
 import com.fersaiyan.cyanbridge.ai.live.GeminiLiveDestination
 import com.fersaiyan.cyanbridge.ai.live.PersonalMemory
 import com.fersaiyan.cyanbridge.ai.live.W630DocumentStore
 import com.fersaiyan.cyanbridge.ai.live.W630Folder
-import com.fersaiyan.cyanbridge.ai.live.W630StorageActions
 import com.fersaiyan.cyanbridge.ui.nav.AppRoute
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -67,7 +70,7 @@ import kotlinx.coroutines.withContext
  *
  * The W630 glasses build opened on its glasses dashboard (device scan/pairing, glasses battery,
  * Wi-Fi P2P, hotspot, gallery sync, "안경 미연결" warnings). This edition has no glasses at all, so
- * the app opens here instead: twelve AI modes, one-tap Gemini Live, the memo/photo/shorts archives
+ * the app opens here instead: eleven AI modes, one-tap Gemini Live, the memo/photo/shorts archives
  * and the direct Gemini connection are one tap away, and the audio route in use is always visible
  * at the top (🎧 블루투스 이어폰 / 📱 폰 스피커).
  *
@@ -79,6 +82,9 @@ class PocketHomeActivity : ComponentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioRoute by mutableStateOf("")
+    /** 보관함 카드에 표시할 폴더별 파일 수 — 메모, 사진, 영상, 쇼츠 순서. */
+    private var folderCounts by mutableStateOf(List(4) { 0 })
+    private var countsLoaded by mutableStateOf(false)
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
@@ -95,10 +101,13 @@ class PocketHomeActivity : ComponentActivity() {
         audioRoute = PocketAudioRoute.label(this)
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         runCatching { audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
+        refreshFolderCounts()
         setContent {
             PocketTheme {
                 PocketHomeScreen(
                     audioRoute = audioRoute,
+                    folderCounts = folderCounts,
+                    countsLoaded = countsLoaded,
                     onStartLive = { openLive() },
                     onStartInterpreter = { openLive(interpreter = true) },
                     onMode = { mode -> openLive(mode = mode) },
@@ -107,9 +116,9 @@ class PocketHomeActivity : ComponentActivity() {
                         openLive(mode = AssistantMode.DEFAULT)
                         toast("Live에서 \"○○까지 길안내\"라고 말하면 귀로 한 단계씩 안내합니다.")
                     },
-                    onMemoFolder = { openFolder(W630Folder.MEMOS) },
-                    onPhotoFolder = { openFolder(W630Folder.PHOTOS) },
-                    onShortsFolder = { openFolder(W630Folder.SHORTS) },
+                    onMemoFolder = { openArchiveFolder(W630Folder.MEMOS) },
+                    onPhotoFolder = { openArchiveFolder(W630Folder.PHOTOS) },
+                    onShortsFolder = { openArchiveFolder(W630Folder.SHORTS) },
                     onOpenArchive = { openArchive() },
                     onOpenDirect = { openRoute(AppRoute.GEMINI_DIRECT) },
                 )
@@ -120,6 +129,22 @@ class PocketHomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         audioRoute = PocketAudioRoute.label(this)
+        // 🖼 Live에서 사진 저장·기록을 남기고 돌아오면 보관함 개수를 즉시 다시 센다.
+        refreshFolderCounts()
+    }
+
+    /** MediaStore + 앱 저장소를 함께 조회해 보관함 카드 개수를 최신 상태로 유지한다. */
+    private fun refreshFolderCounts() {
+        lifecycleScope.launch {
+            val counts = withContext(Dispatchers.IO) {
+                val store = W630DocumentStore(applicationContext)
+                POCKET_ARCHIVE_FOLDERS.map { folder ->
+                    runCatching { store.files(folder).size }.getOrDefault(0)
+                }
+            }
+            folderCounts = counts
+            countsLoaded = true
+        }
     }
 
     override fun onDestroy() {
@@ -132,10 +157,14 @@ class PocketHomeActivity : ComponentActivity() {
         Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }
 
-    private fun openFolder(folder: W630Folder) {
-        if (!W630StorageActions.openFolder(this, folder)) {
-            toast("파일 앱을 열지 못했습니다. ${W630DocumentStore(this).pathLabel(folder)}")
-        }
+    /** 보관함 카드 → 앱 안의 Gemini 직접 연결 화면에서 해당 폴더 목록(열기·공유·삭제)을 바로 연다. */
+    private fun openArchiveFolder(folder: W630Folder) {
+        startActivity(
+            AppRoute.GEMINI_DIRECT.intent(this).apply {
+                putExtra(MainActivity.EXTRA_POCKET_NO_ROOT, true)
+                putExtra(GeminiDirectDestination.EXTRA_OPEN_FOLDER, folder.folder)
+            },
+        )
     }
 
     /** One Live session for [mode] (stored first), the interpreter, personal memory or plain Live. */
@@ -234,12 +263,6 @@ private val POCKET_MODES = listOf(
         mode = AssistantMode.SILENT_COMPANION,
     ),
     PocketMode(
-        emoji = "🧷",
-        title = "분실물 기억",
-        subtitle = "\"내가 방금 어디 뒀지\"",
-        mode = AssistantMode.DEFAULT,
-    ),
-    PocketMode(
         emoji = "🎧",
         title = "팩트체크 귓속말",
         subtitle = "낯선 용어·주장만 한 줄로",
@@ -266,7 +289,7 @@ private val POCKET_MODES = listOf(
     PocketMode(
         emoji = "🎓",
         title = "고등학생 과외",
-        subtitle = "펜 표시 해설 · Study Panel",
+        subtitle = "펜 표시 해설 · 학습 패널",
         mode = AssistantMode.TUTOR_COACH,
     ),
     PocketMode(
@@ -287,6 +310,14 @@ private val POCKET_MODES = listOf(
         subtitle = "내 메모를 기억하고 답하기",
         personalMemory = true,
     ),
+)
+
+/** 보관함 요약 줄과 카드가 같은 순서로 쓰는 폴더 목록. */
+private val POCKET_ARCHIVE_FOLDERS = listOf(
+    W630Folder.MEMOS,
+    W630Folder.PHOTOS,
+    W630Folder.VIDEOS,
+    W630Folder.SHORTS,
 )
 
 private val PocketBackground = Color(0xFF08111A)
@@ -313,6 +344,8 @@ private fun PocketTheme(content: @Composable () -> Unit) {
 @Composable
 private fun PocketHomeScreen(
     audioRoute: String,
+    folderCounts: List<Int>,
+    countsLoaded: Boolean,
     onStartLive: () -> Unit,
     onStartInterpreter: () -> Unit,
     onMode: (AssistantMode?) -> Unit,
@@ -324,15 +357,7 @@ private fun PocketHomeScreen(
     onOpenArchive: () -> Unit,
     onOpenDirect: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val counts by produceState(initialValue = List(4) { 0 }) {
-        value = withContext(Dispatchers.IO) {
-            val store = W630DocumentStore(context)
-            listOf(W630Folder.MEMOS, W630Folder.PHOTOS, W630Folder.VIDEOS, W630Folder.SHORTS).map { folder ->
-                runCatching { store.files(folder).size }.getOrDefault(0)
-            }
-        }
-    }
+    fun countOf(index: Int): Int = folderCounts.getOrElse(index) { 0 }
 
     Box(
         modifier = Modifier
@@ -344,6 +369,7 @@ private fun PocketHomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // 상태바·내비게이션 바(3버튼/제스처 모두) 안쪽에만 내용을 그려 상단/하단 잘림을 막는다.
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
@@ -380,7 +406,7 @@ private fun PocketHomeScreen(
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "12가지 AI 모드 — 누르면 그 모드로 Live가 시작합니다",
+                text = "11가지 AI 모드 — 누르면 그 모드로 Live가 시작합니다",
                 color = PocketMuted,
                 fontSize = 12.sp,
             )
@@ -389,11 +415,13 @@ private fun PocketHomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp),
+                        .padding(bottom = 10.dp)
+                        // 같은 행의 두 카드가 더 긴 설명을 가진 쪽에 맞춰 같은 높이가 되게 한다.
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     pair.forEach { mode ->
-                        Box(Modifier.weight(1f)) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
                             ModeTile(mode) {
                                 when {
                                     mode.interpreter -> onStartInterpreter()
@@ -404,15 +432,18 @@ private fun PocketHomeScreen(
                             }
                         }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    if (pair.size == 1) Spacer(Modifier.weight(1f).fillMaxHeight())
                 }
             }
 
             Spacer(Modifier.height(6.dp))
             Text("보관함", color = PocketText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = "메모 ${counts.getOrElse(0) { 0 }} · 사진 ${counts.getOrElse(1) { 0 }} · " +
-                    "영상 ${counts.getOrElse(2) { 0 }} · 쇼츠 ${counts.getOrElse(3) { 0 }}",
+                text = if (!countsLoaded) {
+                    "보관함 개수 확인 중…"
+                } else {
+                    "메모 ${countOf(0)} · 사진 ${countOf(1)} · 영상 ${countOf(2)} · 쇼츠 ${countOf(3)}"
+                },
                 color = PocketMuted,
                 fontSize = 12.sp,
             )
@@ -420,29 +451,41 @@ private fun PocketHomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 10.dp)
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.weight(1f)) { ArchiveCard("📝 메모·과외·통역", "W630_Memos", onMemoFolder) }
-                Box(Modifier.weight(1f)) { ArchiveCard("🖼 사진", "W630_Photos", onPhotoFolder) }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    ArchiveCard("📝 메모·과외·통역", "W630_Memos", countOf(0), onMemoFolder)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    ArchiveCard("🖼 사진", "W630_Photos", countOf(1), onPhotoFolder)
+                }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 10.dp)
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.weight(1f)) { ArchiveCard("🎬 영상·쇼츠", "Videos · Shorts", onShortsFolder) }
-                Box(Modifier.weight(1f)) { ArchiveCard("🗂 전체 기록", "통역·녹음·노트", onOpenArchive) }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    ArchiveCard("🎬 영상·쇼츠", "Videos · Shorts", countOf(3), onShortsFolder)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    ArchiveCard("🗂 전체 기록", "통역·녹음·노트", folderCounts.sum(), onOpenArchive)
+                }
             }
 
             Spacer(Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.weight(1f)) { DirectCard(onOpenDirect) }
-                Box(Modifier.weight(1f)) { AudioCard(audioRoute) }
+                Box(Modifier.weight(1f).fillMaxHeight()) { DirectCard(onOpenDirect) }
+                Box(Modifier.weight(1f).fillMaxHeight()) { AudioCard(audioRoute) }
             }
 
             Spacer(Modifier.height(14.dp))
@@ -480,23 +523,25 @@ private fun ModeTile(mode: PocketMode, onClick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = PocketCardColor),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 92.dp)
+            .fillMaxHeight()
+            .heightIn(min = 88.dp)
             .clickable(onClick = onClick),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mode.emoji, fontSize = 20.sp)
-                Spacer(Modifier.size(6.dp))
+                Text(mode.emoji, fontSize = 18.sp)
+                Spacer(Modifier.size(5.dp))
                 Text(
                     text = mode.title,
                     color = PocketText,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
                 text = mode.subtitle,
                 color = PocketMuted,
@@ -509,18 +554,45 @@ private fun ModeTile(mode: PocketMode, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ArchiveCard(title: String, subtitle: String, onClick: () -> Unit) {
+private fun ArchiveCard(title: String, subtitle: String, count: Int, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = PocketCardColor),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .fillMaxHeight()
+            .heightIn(min = 74.dp)
             .clickable(onClick = onClick),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(title, color = PocketText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(subtitle, color = PocketMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Text(
+                title,
+                color = PocketText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    subtitle,
+                    color = PocketMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
+                // 보관함 카드 안에서 바로 보이는 파일 개수(예: 12개).
+                Text(
+                    text = "${count}개",
+                    color = PocketAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -530,12 +602,30 @@ private fun DirectCard(onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = PocketCardColor),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text("🔑 Gemini 직접 연결", color = PocketText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text("API 키·모델·연결 시험", color = PocketMuted, fontSize = 11.sp, maxLines = 1)
-            TextButton(onClick = onClick) { Text("열기", color = PocketAccent) }
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Text(
+                "🔑 Gemini 직접 연결",
+                color = PocketText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "API 키·모델·연결 시험",
+                color = PocketMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(
+                onClick = onClick,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            ) { Text("열기", color = PocketAccent, fontSize = 13.sp) }
         }
     }
 }
@@ -545,10 +635,19 @@ private fun AudioCard(audioRoute: String) {
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = PocketCardColor),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text("🎧 오디오 경로", color = PocketText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Text(
+                "🎧 오디오 경로",
+                color = PocketText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = audioRoute.ifBlank { "이어폰을 연결하면 자동 전환" },
                 color = PocketMuted,

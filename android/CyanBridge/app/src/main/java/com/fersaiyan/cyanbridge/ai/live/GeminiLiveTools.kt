@@ -18,13 +18,6 @@ internal object GeminiLiveTools {
     const val TRIGGER_SHORTS = "trigger_shorts_pipeline"
     const val SET_ASSISTANT_MODE = "set_assistant_mode"
 
-    /** 🧷 분실물·위치 기억 (#1894): 조용히 색인하고, 물으면 경과 시간·자리로 답한다. */
-    const val SAVE_ITEM_LOCATION = "save_item_location"
-    const val FIND_ITEM_LOCATION = "find_item_location"
-    const val ITEM_NAME_ARG = "item_name"
-    const val ITEM_LOCATION_ARG = "location_description"
-    const val ITEM_QUERY_ARG = "query"
-
     /** 🎙 음성 북마크 (#1931): "방금 거 저장" → 지난 30초 음성 + 스냅샷 + 위치. */
     const val SAVE_VOICE_BOOKMARK = "save_voice_bookmark"
     const val BOOKMARK_NOTE_ARG = "note"
@@ -97,8 +90,6 @@ internal object GeminiLiveTools {
         SAVE_MEMORY_LOG,
         TRIGGER_SHORTS,
         SET_ASSISTANT_MODE,
-        SAVE_ITEM_LOCATION,
-        FIND_ITEM_LOCATION,
         SAVE_VOICE_BOOKMARK,
         SAVE_STUDY_SOLUTION,
         SAVE_TUTOR_NOTE,
@@ -189,57 +180,6 @@ internal object GeminiLiveTools {
                                 .put(MEMO_USER_INTENT, JSONObject().put("type", "STRING").put("description", "What the user wanted from this moment, in their words.")),
                         )
                         .put("required", JSONArray().put(MEMO_SUMMARY)),
-                ),
-        )
-        if (SAVE_ITEM_LOCATION in names) functions.put(
-            JSONObject()
-                .put("name", SAVE_ITEM_LOCATION)
-                .put(
-                    "description",
-                    "Quietly remember where the user put something down: the item, the spot in the latest camera view, " +
-                        "the time and that frame are stored on the phone. Call it by yourself when the frames clearly show " +
-                        "the user's hand leaving an everyday item (열쇠·차키, 지갑, 안경, 휴대전화, 리모컨, 공구, 문서, 가방) in a " +
-                        "specific place — and say nothing to the user afterwards. Also call it when the user asks to remember " +
-                        "(여기 열쇠 뒀다고 기록해 둬).",
-                )
-                .put(
-                    "parameters",
-                    JSONObject()
-                        .put("type", "OBJECT")
-                        .put(
-                            "properties",
-                            JSONObject()
-                                .put(ITEM_NAME_ARG, JSONObject().put("type", "STRING").put("description", "The item in Korean, one or two words: 열쇠, 지갑, 안경, 리모컨."))
-                                .put(
-                                    ITEM_LOCATION_ARG,
-                                    JSONObject().put("type", "STRING").put(
-                                        "description",
-                                        "Where it went down, in Korean, as specifically as the frame shows: 현관 신발장 위 파란 트레이 옆, 거실 소파 오른쪽 팔걸이, 식탁 위 책상 서랍 두 번째 칸.",
-                                    ),
-                                ),
-                        )
-                        .put("required", JSONArray().put(ITEM_NAME_ARG).put(ITEM_LOCATION_ARG)),
-                ),
-        )
-        if (FIND_ITEM_LOCATION in names) functions.put(
-            JSONObject()
-                .put("name", FIND_ITEM_LOCATION)
-                .put(
-                    "description",
-                    "Look up where the user last left an item, from the placements this app remembered. Call it whenever " +
-                        "the user asks 내 OO 어디 뒀지? / OO 어디 놨더라? / OO 못 찾겠어. Then answer in one sentence with " +
-                        "the elapsed time and the exact spot from the newest record (\"10분 전 현관 신발장 위 파란 트레이 " +
-                        "옆에 두셨습니다\"). If nothing is remembered, say so in one sentence instead of guessing.",
-                )
-                .put(
-                    "parameters",
-                    JSONObject()
-                        .put("type", "OBJECT")
-                        .put(
-                            "properties",
-                            JSONObject().put(ITEM_QUERY_ARG, JSONObject().put("type", "STRING").put("description", "The item the user is asking about, in Korean: 열쇠, 지갑, 리모컨.")),
-                        )
-                        .put("required", JSONArray().put(ITEM_QUERY_ARG)),
                 ),
         )
         if (SAVE_VOICE_BOOKMARK in names) functions.put(

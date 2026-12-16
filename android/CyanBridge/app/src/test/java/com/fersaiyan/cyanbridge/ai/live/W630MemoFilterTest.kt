@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * 📝 메모 종류 필터 (#2098): the memo viewer's chips recognise each kind of note by where the app
- * wrote it — 음성 북마크 file names, the ItemLocations, StudyNotes and TutorNotes sub-folders, plain memos.
+ * wrote it — 음성 북마크 file names, the StudyNotes and TutorNotes sub-folders, plain memos.
  */
 class W630MemoFilterTest {
 
@@ -27,14 +27,6 @@ class W630MemoFilterTest {
         "Documents/W630_Memos/2026-12-08_101500_음성북마크.md",
     )
     private val bookmarkWav = file("북마크_20261208_101500.wav", "Documents/W630_Memos/북마크_20261208_101500.wav")
-    private val itemIndex = file(
-        "item_locations.json",
-        "Documents/W630_Memos/ItemLocations/item_locations.json",
-    )
-    private val itemPhoto = file(
-        "item_20261208_물병.jpg",
-        "Documents/W630_Memos/ItemLocations/item_20261208_물병.jpg",
-    )
     private val studyMath = file(
         "2026-12-08.md",
         "Documents/W630_Memos/StudyNotes/수학/2026-12-08.md",
@@ -57,14 +49,14 @@ class W630MemoFilterTest {
     )
 
     private val all = listOf(
-        memo, choseo, bookmarkMd, bookmarkWav, itemIndex, itemPhoto, studyMath, studyEnglishPhoto,
+        memo, choseo, bookmarkMd, bookmarkWav, studyMath, studyEnglishPhoto,
         tutorEnglish, tutorMathPhoto, meetingNote,
     )
 
     @Test
     fun `the chips are the six the brief asks for`() {
         assertEquals(
-            listOf("전체", "일반 메모", "📝 회의노트", "🎙️ 북마크", "🔍 분실물", "📚 풀이노트", "🎓 과외노트"),
+            listOf("전체", "일반 메모", "📝 회의노트", "🎙️ 북마크", "📚 풀이노트", "🎓 과외노트"),
             W630MemoFilter.CHIPS.map { it.label },
         )
     }
@@ -75,8 +67,6 @@ class W630MemoFilterTest {
         assertEquals(W630MemoFilter.MEMO, W630MemoFilter.kindOf(choseo))
         assertEquals(W630MemoFilter.BOOKMARK, W630MemoFilter.kindOf(bookmarkMd))
         assertEquals(W630MemoFilter.BOOKMARK, W630MemoFilter.kindOf(bookmarkWav))
-        assertEquals(W630MemoFilter.ITEM_LOCATION, W630MemoFilter.kindOf(itemIndex))
-        assertEquals(W630MemoFilter.ITEM_LOCATION, W630MemoFilter.kindOf(itemPhoto))
         assertEquals(W630MemoFilter.STUDY, W630MemoFilter.kindOf(studyMath))
         assertEquals(W630MemoFilter.STUDY, W630MemoFilter.kindOf(studyEnglishPhoto))
         // 🎓 과외 (P15): the TutorNotes sub-folder is its own kind, so the 과외노트 chip finds it.
@@ -92,7 +82,6 @@ class W630MemoFilterTest {
 
         assertEquals(listOf(memo, choseo), W630MemoFilter.apply(all, W630MemoFilter.MEMO))
         assertEquals(listOf(bookmarkMd, bookmarkWav), W630MemoFilter.apply(all, W630MemoFilter.BOOKMARK))
-        assertEquals(listOf(itemIndex, itemPhoto), W630MemoFilter.apply(all, W630MemoFilter.ITEM_LOCATION))
         assertEquals(listOf(studyMath, studyEnglishPhoto), W630MemoFilter.apply(all, W630MemoFilter.STUDY))
         assertEquals(listOf(tutorEnglish, tutorMathPhoto), W630MemoFilter.apply(all, W630MemoFilter.TUTOR))
         assertEquals(listOf(meetingNote), W630MemoFilter.apply(all, W630MemoFilter.MEETING))

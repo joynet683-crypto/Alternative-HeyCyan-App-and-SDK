@@ -1,320 +1,340 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 화면이 작은 폰에서도 미리보기 카드·버튼이 잘리지 않도록 스크롤 안에 둡니다.
-     v2 (2026-12-16): 폰 카메라 미리보기를 화면 폭 전체 + 남는 세로 공간 전부로 키웁니다.
-     GeminiLiveDestination.growCameraPreview() 가 처음 그려진 뒤 사용하지 않는 세로 공간을 재어
-     미리보기 높이에 더하므로, 위(제목·오디오 칩)와 아래(전·후면 전환·사진 저장·시작·중지) 조작이
-     한 화면에 그대로 남은 채 미리보기만 가능한 최대 크기가 됩니다. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 제미나이 포켓 v3 (2026-12-16): 시스템 바(상태바·내비게이션 바)와 겹치지 않도록 Compose 루트가
+     WindowInsets.safeDrawing 안에 이 화면을 둡니다.
+     구조: ① 고정 헤더(제목·경과 칩 / 🎧 오디오 경로) ② 스크롤 본문(카메라 미리보기·상태·보조 버튼)
+           ③ 모드 패널(과외/회의일 때만 ComposeView 가 그림) ④ 고정 하단 독(모드별 액션·전·후면 전환·사진 저장·Start/Stop)
+     하단 독과 모드 패널은 스크롤 밖에 있어 어떤 모드에서도 필수 버튼이 화면 안에 있고 바로 누를 수 있습니다.
+     카메라 미리보기 높이는 growCameraPreview() 가 ScrollView 의 실제 가용 높이에 맞춰 계산합니다. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/gemini_live_scroll"
+    android:id="@+id/gemini_live_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
-    android:fillViewport="true">
+    android:orientation="vertical">
 
-<LinearLayout
-    android:id="@+id/gemini_live_content"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@color/bg_dark"
-    android:gravity="center_horizontal"
-    android:orientation="vertical"
-    android:paddingVertical="12dp">
-
-    <!-- 제목과 🎧 오디오 경로 칩을 한 줄에 두어, 미리보기에 세로 공간을 더 준다. -->
+    <!-- ① 고정 헤더: 제목 줄과 🎧 오디오 경로 줄을 두 줄로 나눠 좁은 화면에서도 잘리지 않는다. -->
     <LinearLayout
         android:id="@+id/gemini_live_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="6dp"
+        android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Gemini Live"
-            android:textColor="@color/text_primary"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <!-- 🎧 제미나이 포켓: 지금 세션이 쓰는 오디오 경로. 이어폰을 연결/해제하면 바로 바뀐다. -->
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Gemini Live"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <!-- 오른쪽 끝 Compose LiveTelemetryBadge(⏱ 00:05 · 🖼 0장)가 겹칠 자리를 비워 둔다. -->
+            <Space
+                android:layout_width="132dp"
+                android:layout_height="1dp" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/gemini_live_audio_route"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1"
+            android:layout_marginTop="6dp"
             android:background="@color/card_bg"
             android:ellipsize="end"
             android:maxLines="1"
             android:paddingHorizontal="10dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="4dp"
             android:text="🎧 오디오 경로 확인 중"
             android:textColor="@color/cyan_accent"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- 폰 카메라 Live: shown only while the phone camera stands in for the glasses camera.
-         v2: 화면 폭을 꽉 채운다(내용 패딩 없이 가장자리까지). -->
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/gemini_live_camera_card"
+    <!-- ② 스크롤 본문: 미리보기·상태·보조 조작. 가중치(weight)로 남는 높이를 모두 차지하고, 모드 패널·하단 독이
+         나타나면 그 높이만큼 줄어들어 growCameraPreview() 가 미리보기 높이를 다시 계산합니다. -->
+    <ScrollView
+        android:id="@+id/gemini_live_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:visibility="gone"
-        app:cardBackgroundColor="@color/card_bg"
-        app:cardCornerRadius="0dp"
-        app:cardElevation="0dp">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/bg_dark"
+        android:fillViewport="true">
 
         <LinearLayout
+            android:id="@+id/gemini_live_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:background="@color/bg_dark"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingVertical="8dp">
 
-            <!-- P27(v60): 400dp 로 키우고 아래 PhoneCameraSource.applyPreviewTransform() 이 제미나이에
-                 보내는 720×1280 프레임 전체를 잘라내지 않고 이 박스 안에 맞춰(center-fit) 그리므로
-                 화면 = 인식 범위입니다. v2: 이 높이(420dp)는 최소값이고, 화면에 그려진 뒤
-                 growCameraPreview() 가 남는 세로 공간을 더해 화면 높이에 맞춰 최대한 키웁니다. -->
-            <FrameLayout
-                android:id="@+id/gemini_live_camera_frame"
-                android:layout_width="match_parent"
-                android:layout_height="420dp"
-                android:background="@color/bg_dark">
-
-                <!-- 하드웨어 미리보기: 카메라가 이 SurfaceTexture에 직접 그립니다(CPU 변환 없음, 30fps). -->
-                <TextureView
-                    android:id="@+id/gemini_live_camera_preview"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-
-                <TextView
-                    android:id="@+id/gemini_live_camera_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="start|top"
-                    android:layout_margin="10dp"
-                    android:background="@color/bg_dark"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
-                    android:text="폰 카메라 · 후면"
-                    android:textColor="@color/cyan_accent"
-                    android:textSize="12sp" />
-            </FrameLayout>
-
-            <LinearLayout
-                android:id="@+id/gemini_live_camera_buttons"
+            <!-- 폰 카메라 Live 미리보기: 화면 폭을 꽉 채우고, 높이는 growCameraPreview() 가 계산한다.
+                 PhoneCameraSource.applyPreviewTransform() 이 720×1280 프레임 전체를 이 박스 안에 center-fit 으로
+                 그리므로 화면 = 제미나이가 보는 인식 화각이 그대로 유지된다. -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/gemini_live_camera_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="end"
-                android:orientation="horizontal"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="4dp">
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/card_bg"
+                app:cardCornerRadius="0dp"
+                app:cardElevation="0dp">
+
+                <FrameLayout
+                    android:id="@+id/gemini_live_camera_frame"
+                    android:layout_width="match_parent"
+                    android:layout_height="320dp"
+                    android:background="@color/bg_dark">
+
+                    <!-- 하드웨어 미리보기: 카메라가 이 SurfaceTexture에 직접 그립니다(CPU 변환 없음, 30fps). -->
+                    <TextureView
+                        android:id="@+id/gemini_live_camera_preview"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+
+                    <TextView
+                        android:id="@+id/gemini_live_camera_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start|top"
+                        android:layout_margin="10dp"
+                        android:background="@color/bg_dark"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:text="폰 카메라 · 후면"
+                        android:textColor="@color/cyan_accent"
+                        android:textSize="12sp" />
+                </FrameLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                android:id="@+id/gemini_live_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="10dp"
+                android:gravity="center"
+                android:text="Preview is ready"
+                android:textColor="@color/cyan_accent"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/gemini_live_elapsed"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:text="Session not running"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/gemini_live_network"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="2dp"
+                android:gravity="center"
+                android:text="Network: checking"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/gemini_live_indicators"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="2dp"
+                android:gravity="center"
+                android:text="Microphone: off"
+                android:textColor="@color/text_secondary" />
+
+            <!-- 🌐 마주보기 실시간 통역 / 🎬 숏츠: 목소리로 "통역 시작"·"쇼츠 만들어 줘"라고 해도 같은 동작입니다. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/gemini_live_camera_switch"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/gemini_live_interpreter"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="전·후면 전환" />
+                    android:layout_weight="1"
+                    android:text="🌐 실시간 통역" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/gemini_live_camera_shot"
-                    style="@style/Widget.MaterialComponents.Button.TextButton"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/gemini_live_shorts"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="사진 저장" />
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="🎬 숏츠" />
             </LinearLayout>
+
+            <!-- 🧭 길안내(지도 앱 + GPS·나침반 음성 안내) / 🍳 오늘의 레시피. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/gemini_live_nav"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🧭 길안내" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/gemini_live_recipe"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="🍳 오늘의 레시피" />
+            </LinearLayout>
+
+            <!-- 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이·도슨트·과외·회의). -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_mode"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:text="📖 모드 · 기본" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:text="The microphone remains available for follow-up questions. Free sessions use the secure CyanBridge Live proxy; paid Pro sessions connect with a constrained token."
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+    </ScrollView>
 
-    <TextView
-        android:id="@+id/gemini_live_status"
+    <!-- ③ 모드 카드(과외 Study Panel / 회의 요약 패널): 있을 때만 높이를 차지한다. -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/gemini_live_panel_host"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="14dp"
-        android:gravity="center"
-        android:text="Preview is ready"
-        android:textColor="@color/cyan_accent"
-        android:textSize="17sp" />
+        android:layout_height="wrap_content" />
 
-    <TextView
-        android:id="@+id/gemini_live_elapsed"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="6dp"
-        android:gravity="center"
-        android:text="Session not running"
-        android:textColor="@color/text_secondary" />
-
-    <TextView
-        android:id="@+id/gemini_live_network"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="4dp"
-        android:gravity="center"
-        android:text="Network: checking"
-        android:textColor="@color/text_secondary" />
-
-    <TextView
-        android:id="@+id/gemini_live_indicators"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="4dp"
-        android:gravity="center"
-        android:text="Microphone: off"
-        android:textColor="@color/text_secondary" />
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_start"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="14dp"
-        android:text="Start Gemini Live" />
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_stop"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:text="Stop" />
-
-    <!-- 🌐 마주보기 실시간 통역 / 🎬 숏츠: 목소리로 "통역 시작"·"쇼츠 만들어 줘"라고 해도 같은 동작입니다. -->
+    <!-- ④ 고정 하단 독: 모드별 액션 버튼, 전·후면 전환·사진 저장, Start/Stop 이 언제나 화면 안에 보인다. -->
     <LinearLayout
+        android:id="@+id/gemini_live_bottom_dock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+        android:background="@drawable/bg_gemini_dock"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+            android:id="@+id/gemini_live_mode_action_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_whisper"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="🎧 용어/팩트"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_study"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="📚 문제 풀이 · 2.5초 시선 고정"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_docent"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="🎨 그림 도슨트 · 3초 시선 고정"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_tutor"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="🎓 과외 · 펜 표시 해설"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_meeting"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="📝 회의 요약 · 지금 화면 정리"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/gemini_live_camera_buttons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_camera_switch"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="전·후면 전환" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_camera_shot"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="사진 저장" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/gemini_live_interpreter"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
+            android:id="@+id/gemini_live_start"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="🌐 실시간 통역" />
+            android:text="Start Gemini Live" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/gemini_live_shorts"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
+            android:id="@+id/gemini_live_stop"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:text="🎬 숏츠" />
-    </LinearLayout>
-
-    <!-- 🧭 길안내(지도 앱 + GPS·나침반 음성 안내) / 🍳 오늘의 레시피. -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/gemini_live_nav"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="🧭 길안내" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/gemini_live_recipe"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:text="🍳 오늘의 레시피" />
-    </LinearLayout>
-
-    <!-- 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이) / 🎧 용어·팩트: 🎧 는 귓속말 모드에서만, 📚 는 풀이 모드에서만 보입니다. -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/gemini_live_mode"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="📖 모드 · 기본" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/gemini_live_whisper"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:text="🎧 용어/팩트"
+            android:text="Stop"
             android:visibility="gone" />
     </LinearLayout>
-
-    <!-- 📚 문제 풀이: 수학·영어 풀이 모드에서만 보이는 한 탭 버튼(2.5초 시선 고정과 같은 요청을 보냅니다). -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_study"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:text="📚 문제 풀이 · 2.5초 시선 고정"
-        android:visibility="gone" />
-
-    <!-- 🎨 그림 도슨트: 도슨트 모드에서만 보이는 한 탭 버튼(3초 시선 고정과 같은 요청을 보냅니다). -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_docent"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:text="🎨 그림 도슨트 · 3초 시선 고정"
-        android:visibility="gone" />
-
-    <!-- 🎓 과외: 과외 모드에서만 보이는 한 탭 버튼(1.5초 펜 표시 감지와 같은 요청을 보냅니다). -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_tutor"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:text="🎓 과외 · 펜 표시 해설"
-        android:visibility="gone" />
-
-    <!-- 📝 회의·칠판 요약: 회의 요약 모드에서만 보이는 한 탭 버튼(화면의 회의·칠판·안건을 정리해 저장). -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/gemini_live_meeting"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="8dp"
-        android:text="📝 회의 요약 · 지금 화면 정리"
-        android:visibility="gone" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="14dp"
-        android:text="The microphone remains available for follow-up questions. Free sessions use the secure CyanBridge Live proxy; paid Pro sessions connect with a constrained token."
-        android:textColor="@color/text_secondary"
-        android:textSize="13sp" />
 </LinearLayout>
-</ScrollView>

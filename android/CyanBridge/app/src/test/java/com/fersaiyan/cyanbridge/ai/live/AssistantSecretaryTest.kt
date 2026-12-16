@@ -25,8 +25,10 @@ class AssistantSecretaryTest {
         assertTrue(prompt.contains("침묵 대기 모드"))
         assertTrue(prompt.contains("save_memory_log"))
         assertTrue(prompt.contains("trigger_shorts_pipeline"))
-        assertTrue(prompt.contains("save_item_location"))
         assertTrue(prompt.contains("save_voice_bookmark"))
+        // v3: 분실물 기억 기능이 제거되어 프롬프트에도 해당 도구가 없다.
+        assertFalse(prompt.contains("save_item_location"))
+        assertFalse(prompt.contains("find_item_location"))
         assertTrue(prompt.endsWith(AssistantMode.DEFAULT.currentModeLine))
     }
 
@@ -73,6 +75,10 @@ class AssistantSecretaryTest {
         assertEquals(AssistantMode.PASSIVE, AssistantMode.fromId("침묵 대기"))
         assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId("nonsense"))
         assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId(null))
+        // v3: 예전 분실물 기억 설정이 남아 있어도 기본 모드로 안전하게 폴백한다.
+        assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId("ITEM_LOCATION"))
+        assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId("LOST_ITEM_MEMORY"))
+        assertEquals(AssistantMode.DEFAULT, AssistantMode.fromId("분실물 기억"))
         assertEquals(AssistantMode.CHOSEO, AssistantMode.fromId("CHOSEO_REFLECTION"))
         assertEquals(AssistantMode.CHOSEO, AssistantMode.fromId("reading_note"))
         assertEquals(AssistantMode.SILENT_COMPANION, AssistantMode.fromId("🌿 말없는 동행자"))

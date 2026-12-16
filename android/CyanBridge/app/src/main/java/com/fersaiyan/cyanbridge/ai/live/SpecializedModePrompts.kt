@@ -30,10 +30,7 @@ object SpecializedModePrompts {
             "단상이면 \"idea\"로 지정하고, 원문 인용과 사용자 감상 코멘트를 구분해 summary에 담으십시오. " +
             "호출이 끝나면 \"초서 노트에 기록했습니다.\"라고 한 문장만 말하십시오.\n" +
             "2. trigger_shorts_pipeline (쇼츠 대본): 사용자가 \"이 주제로 쇼츠 대본 짜줘\", \"방금 이야기 " +
-            "영상으로 만들어\"라고 하면 mood: \"calm\"으로 호출하십시오(에세이형 30초 내외 나레이션 대본).\n" +
-            "3. save_item_location / find_item_location: 사용자가 책·안경·필기구 같은 물건을 내려놓는 장면이 " +
-            "보이면 조용히 기록하고, \"내 OO 어디 뒀지?\"라고 물으면 기록으로 경과 시간과 자리를 한 문장으로 " +
-            "답하십시오.\n"
+            "영상으로 만들어\"라고 하면 mood: \"calm\"으로 호출하십시오(에세이형 30초 내외 나레이션 대본)."
 
     /** 🌿 말없는 동행자 — a walking/touring guide that only speaks when the wearer stops and looks. */
     const val SILENT_COMPANION: String =

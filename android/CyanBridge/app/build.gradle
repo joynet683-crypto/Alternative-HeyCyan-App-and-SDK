@@ -84,9 +84,10 @@ android {
         // Meta DAT declares minSdk 29.
         minSdk = 29
         targetSdk = 36
-        // 2026-12-16 (v2): 폰 카메라 미리보기 확대, 안경 벤더 SDK 2차 제거, 안경 카메라 설정 정리.
-        versionCode = 2
-        versionName = "1.0.1"
+        // 2026-12-16 (v3): 시스템 바 인셋·하단 고정 독·모드 패널 레이아웃 수정, 분실물 기억 제거(11모드),
+        // 보관함 폴더별 개수 집계/표시 수정, 홈 카드 균등 높이·정렬 개선.
+        versionCode = 3
+        versionName = "1.0.2"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }

@@ -369,18 +369,35 @@ class W630DocumentStore(context: Context) {
     private fun appFolder(folder: String): File =
         File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, folder)
 
-    /** Everything stored in [folder] (including shorts sub-folders), newest first. */
+    /**
+     * Everything stored in [folder] (including shorts sub-folders), newest first.
+     *
+     * v3: 파일 개수가 0으로 보이던 문제를 막기 위해 세 경로를 모두 합친다.
+     * ① MediaStore(`MediaStore.Files` + 사진은 Images, 영상은 Video 컬렉션) — 앱이 저장한 행,
+     * ② 공용 저장소의 실제 폴더(`Documents/W630_Memos`, `Pictures/W630_Photos` …) 직접 탐색 — File API 가
+     *    허용되는 기기·파일, ③ MediaStore 가 거부했을 때 기록하는 앱 외부 저장소 폴더.
+     * 같은 파일은 저장 경로(pathLabel)로 한 번만 센다. 조회 실패는 폴더 하나 때문에 전체가 0이 되지 않게 모두
+     * 개별적으로 처리한다.
+     */
     fun files(folder: W630Folder): List<W630File> {
         val collected = LinkedHashMap<String, W630File>()
+        fun add(rows: List<W630File>) {
+            rows.forEach { file ->
+                val key = file.pathLabel.replace('\\', '/').trimStart('/')
+                collected.putIfAbsent(key, file)
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { queryMediaStore(folder) }
-                .onSuccess { rows -> rows.forEach { collected[it.pathLabel] = it } }
-                .onFailure { error ->
-                    Log.w(TAG, "MediaStore listing failed for ${folder.folder}: ${error.javaClass.simpleName}")
-                }
+                .onSuccess { rows -> add(rows) }
+                .onFailure { error -> Log.w(TAG, "MediaStore listing failed for ${folder.folder}: ${error.javaClass.simpleName}") }
         }
+        runCatching { queryPublicFolders(folder) }
+            .onSuccess { rows -> add(rows) }
+            .onFailure { error -> Log.w(TAG, "Shared folder listing failed for ${folder.folder}: ${error.javaClass.simpleName}") }
         runCatching { queryAppFolder(folder) }
-            .onSuccess { rows -> rows.forEach { collected.putIfAbsent(it.pathLabel, it) } }
+            .onSuccess { rows -> add(rows) }
+            .onFailure { error -> Log.w(TAG, "Fallback listing failed for ${folder.folder}: ${error.javaClass.simpleName}") }
         return collected.values.sortedByDescending { it.modifiedMs }
     }
 
@@ -493,18 +510,56 @@ class W630DocumentStore(context: Context) {
 
     private fun queryMediaStore(folder: W630Folder): List<W630File> {
         val rows = mutableListOf<W630File>()
+        val filesUri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         folder.baseDirs.forEach { baseDir ->
-            runCatching { queryMediaStoreBase(folder, baseDir) }
-                .onSuccess { rows += it }
-                .onFailure { error ->
-                    Log.w(TAG, "MediaStore listing failed for $baseDir/${folder.folder}: ${error.javaClass.simpleName}")
-                }
+            val prefix = "$baseDir/${folder.folder}"
+            val uris = mutableListOf(filesUri)
+            // 사진·영상은 컬렉션별로도 한 번 더 조회한다(기기에 따라 MediaStore.Files 가 비는 경우 대비).
+            if (baseDir == Environment.DIRECTORY_PICTURES) {
+                uris += MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            if (baseDir == Environment.DIRECTORY_MOVIES) {
+                uris += MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            var found = false
+            uris.forEach { uri ->
+                val got = runCatching { queryMediaStoreUri(prefix, uri, filtered = true) }
+                    .onSuccess { list -> if (list.isNotEmpty()) found = true }
+                    .getOrElse { error ->
+                        Log.w(TAG, "MediaStore listing failed for $uri ($prefix): ${error.javaClass.simpleName}")
+                        emptyList()
+                    }
+                rows += got
+            }
+            // RELATIVE_PATH 선택 조건이 기기에서 걸리지 않거나 일부만 돌려주면, 전체 행을 받아 Kotlin 에서 거른다.
+            if (!found) {
+                val fallback = runCatching { queryMediaStoreUri(prefix, filesUri, filtered = false) }
+                    .onSuccess { list ->
+                        if (list.isNotEmpty()) found = true
+                        list
+                    }
+                    .getOrElse { error ->
+                        Log.w(TAG, "MediaStore full listing failed for $prefix: ${error.javaClass.simpleName}")
+                        emptyList()
+                    }
+                rows += fallback
+            }
         }
         return rows
     }
 
-    private fun queryMediaStoreBase(folder: W630Folder, baseDir: String): List<W630File> {
-        val prefix = "$baseDir/${folder.folder}"
+    /** Whether a MediaStore `RELATIVE_PATH` belongs to [prefix] (`Pictures/W630_Photos`). */
+    private fun belongsToPrefix(relativePath: String, prefix: String): Boolean {
+        val normalized = relativePath.replace('\\', '/').trimEnd('/')
+        return normalized == prefix || normalized.startsWith("$prefix/")
+    }
+
+    /**
+     * Reads rows of one MediaStore collection under [prefix]. When [filtered] is true the query narrows
+     * with `RELATIVE_PATH LIKE ?`; either way the cursor row is checked in Kotlin as well, so OEM
+     * differences in trailing slashes or LIKE behaviour cannot drop a saved file.
+     */
+    private fun queryMediaStoreUri(prefix: String, collection: Uri, filtered: Boolean): List<W630File> {
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
@@ -513,40 +568,76 @@ class W630DocumentStore(context: Context) {
             MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.RELATIVE_PATH,
         )
-        val selection = "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)"
-        val args = arrayOf("$prefix/", "$prefix/%")
+        val selection = if (filtered) "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?" else null
+        val args = if (filtered) arrayOf("$prefix%") else null
         val rows = mutableListOf<W630File>()
         appContext.contentResolver.query(
-            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            collection,
             projection,
             selection,
             args,
             "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
         )?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-            val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
-            val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-            val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
-            val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            val idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+            val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+            val mimeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
+            val sizeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+            val modifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val pathColumn = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+            if (idColumn < 0 || nameColumn < 0) return@use
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val name = cursor.getString(nameColumn).orEmpty()
                 if (name.isBlank()) continue
-                val relative = cursor.getString(pathColumn).orEmpty()
+                val relative = if (pathColumn >= 0) cursor.getString(pathColumn).orEmpty() else ""
+                if (!belongsToPrefix(relative, prefix)) continue
+                val dir = relative.replace('\\', '/').trimEnd('/')
                 rows += W630File(
                     name = name,
-                    pathLabel = "$relative$name".removeSuffix("/"),
-                    sizeBytes = cursor.getLong(sizeColumn),
-                    modifiedMs = cursor.getLong(modifiedColumn) * 1_000L,
-                    mimeType = cursor.getString(mimeColumn).orEmpty(),
-                    contentUri = ContentUris.withAppendedId(
-                        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-                        id,
-                    ),
+                    pathLabel = if (dir.isEmpty()) name else "$dir/$name",
+                    sizeBytes = if (sizeColumn >= 0) cursor.getLong(sizeColumn) else 0L,
+                    modifiedMs = if (modifiedColumn >= 0) cursor.getLong(modifiedColumn) * 1_000L else 0L,
+                    mimeType = if (mimeColumn >= 0) cursor.getString(mimeColumn).orEmpty() else guessMimeType(name),
+                    contentUri = ContentUris.withAppendedId(collection, id),
                     filePath = null,
                 )
+            }
+        }
+        return rows
+    }
+
+    /**
+     * Direct listing of the public folder (`Documents/W630_Memos`, `Pictures/W630_Photos`, `Movies/W630_Videos` …).
+     * Some devices/older installs let File API read these directories even when MediaStore returns no rows; on
+     * scoped storage where it is refused this simply returns an empty list. Rows found here carry `filePath`
+     * so they can still be opened through FileProvider.
+     */
+    private fun queryPublicFolders(folder: W630Folder): List<W630File> {
+        val storageRoot = Environment.getExternalStorageDirectory()
+        val rows = mutableListOf<W630File>()
+        folder.baseDirs.forEach { baseDir ->
+            val dir = File(storageRoot, "$baseDir/${folder.folder}")
+            if (!dir.exists() || !dir.isDirectory) return@forEach
+            runCatching {
+                dir.walkTopDown()
+                    .onEnter { !it.name.startsWith(".") }
+                    .filter { it.isFile && !it.name.startsWith(".") }
+                    .take(MAX_FALLBACK_FILES)
+                    .forEach { file ->
+                        val absolute = file.absolutePath
+                        val relative = absolute.removePrefix(storageRoot.absolutePath + File.separator)
+                        rows += W630File(
+                            name = file.name,
+                            pathLabel = relative.replace('\\', '/'),
+                            sizeBytes = file.length(),
+                            modifiedMs = file.lastModified(),
+                            mimeType = guessMimeType(file.name),
+                            contentUri = null,
+                            filePath = absolute,
+                        )
+                    }
+            }.onFailure { error ->
+                Log.w(TAG, "Public folder scan refused for ${dir.absolutePath}: ${error.javaClass.simpleName}")
             }
         }
         return rows
