@@ -31,24 +31,24 @@ object W630KoreanUi {
         "Live visual-input safety limit reached" to "이미지 안전 한도에 도달했습니다(음성은 계속됩니다)",
         "Microphone permission is required" to "마이크 권한이 필요합니다",
         "Session not running" to "세션 없음",
-        "Receiving glasses AI photo" to "안경 AI 사진을 받는 중",
+        "Receiving glasses AI photo" to "카메라 사진을 받는 중",
         "Image queued for Gemini Live" to "사진을 Gemini Live로 보냈습니다",
         "Live connection is not ready for an image" to "아직 사진을 보낼 수 없습니다",
         "Gemini was interrupted. Listening for you." to "Gemini 응답을 멈췄습니다. 듣는 중.",
-        "Glasses vision: relay (server holds key)" to "안경 시야: 릴레이(서버가 키 보관)",
-        "Glasses vision: waiting" to "안경 시야: 대기 중",
-        "Glasses vision: preparing" to "안경 시야: 준비 중",
-        "Glasses vision: off" to "안경 시야: 꺼짐",
-        "Glasses vision: manual AI-photo queued" to "안경 시야: AI 사진 전송됨",
-        "Glasses vision: image was not queued" to "안경 시야: 사진을 보내지 못함",
+        "Glasses vision: relay (server holds key)" to "시야: 릴레이(서버가 키 보관)",
+        "Glasses vision: waiting" to "시야: 대기 중",
+        "Glasses vision: preparing" to "시야: 준비 중",
+        "Glasses vision: off" to "시야: 꺼짐",
+        "Glasses vision: manual AI-photo queued" to "시야: AI 사진 전송됨",
+        "Glasses vision: image was not queued" to "시야: 사진을 보내지 못함",
         "Glasses vision: starting live video; the newest frame goes to Gemini when you speak" to
-            "안경 시야: 라이브 영상 시작 — 말할 때 최신 프레임을 보냅니다",
-        "Glasses vision: live video not delivering frames yet" to "안경 시야: 아직 영상 프레임이 오지 않습니다",
+            "시야: 라이브 영상 시작 — 말할 때 최신 프레임을 보냅니다",
+        "Glasses vision: live video not delivering frames yet" to "시야: 아직 영상 프레임이 오지 않습니다",
         "Glasses vision: only the initial image; manual AI-photo button remains available" to
-            "안경 시야: 처음 사진 한 장 + AI 사진 버튼",
-        "Glasses vision: fresh stills on eligible speech turns" to "안경 시야: 말할 때마다 새 사진",
-        "Glasses vision: manual still images" to "안경 시야: AI 사진 버튼으로 촬영",
-        "Glasses vision: no compatible live camera source detected" to "안경 시야: 호환되는 카메라를 찾지 못했습니다",
+            "시야: 처음 사진 한 장 + AI 사진 버튼",
+        "Glasses vision: fresh stills on eligible speech turns" to "시야: 말할 때마다 새 사진",
+        "Glasses vision: manual still images" to "시야: AI 사진 버튼으로 촬영",
+        "Glasses vision: no compatible live camera source detected" to "시야: 호환되는 카메라를 찾지 못했습니다",
         // toast texts
         "Microphone permission is required for Gemini Live" to "Gemini Live에는 마이크 권한이 필요합니다",
         "Notifications are off: Live will run only in the open preview. Use its Stop button." to
@@ -58,7 +58,7 @@ object W630KoreanUi {
     /** Prefix rewrites for lines that carry a value at the end. */
     private val PREFIXES: List<Pair<String, String>> = listOf(
         "Session " to "경과 ",
-        "Glasses vision: " to "안경 시야: ",
+        "Glasses vision: " to "시야: ",
     )
 
     /** One status or detail line in Korean. */
@@ -76,7 +76,7 @@ object W630KoreanUi {
     fun elapsed(text: String): String = line(text)
 
     /**
-     * `Microphone: on   Glasses vision: …` → `🎤 마이크 켜짐 · 👁 안경 시야: …`.
+     * `Microphone: on   Glasses vision: …` → `🎤 마이크 켜짐 · 👁 시야: …`.
      * The vision half keeps whatever the controller last reported.
      */
     fun indicators(text: String): String {
@@ -86,7 +86,7 @@ object W630KoreanUi {
         val parts = text.split(Regex("\\s{2,}"), limit = 2)
         val vision = parts.getOrNull(1)?.trim().orEmpty()
         val mic = if (on) "🎤 마이크 켜짐" else "🎤 마이크 꺼짐"
-        val eye = if (vision.isBlank()) "👁 안경 시야 대기" else "👁 ${line(vision)}"
+        val eye = if (vision.isBlank()) "👁 시야 대기" else "👁 ${line(vision)}"
         return "$mic · $eye"
     }
 
@@ -103,15 +103,15 @@ object W630KoreanUi {
         }
         val message = when {
             dialog.title.contains("Direct") ->
-                "개인 Gemini API 키로 Gemini Live를 씁니다. 마이크와 안경 이미지는 이 휴대전화에서 Google로 곧바로 가고, " +
+                "개인 Gemini API 키로 Gemini Live를 씁니다. 마이크와 카메라 영상은 이 휴대전화에서 Google로 곧바로 가고, " +
                     "사이언브리지 릴레이도 하루 25분 제한도 없습니다. 사용량은 내 AI Studio 키로 과금됩니다."
             dialog.title.contains("Pro") ->
                 "Gemini Live(Pro)는 짧은 수명의 토큰과 GCP Vertex 유료 경로를 씁니다. 마이크는 그 토큰으로 Google에 " +
-                    "직접 전송되고(기기에 API 키 없음), 안경 화면은 실시간으로 스트리밍됩니다."
+                    "직접 전송되고(기기에 API 키 없음), 카메라 화면은 실시간으로 스트리밍됩니다."
             else ->
                 "Gemini Live(무료)는 사이언브리지 서버를 거쳐 연결됩니다. Vercel이 Google API 키와 단기 토큰을 보관하며 " +
                     "선택한 음성과 이미지를 중계합니다. 이 기기에는 Google 자격 증명이 저장되지 않습니다."
-        } + " 호환되는 스트리밍 안경은 시야 정보를 보탭니다. 다른 Pro 모델은 영향을 받지 않습니다."
+        } + " 화면 미리보기는 제미나이가 받는 프레임 그대로입니다. 다른 Pro 모델은 영향을 받지 않습니다."
         return dialog.copy(
             title = title,
             message = message,

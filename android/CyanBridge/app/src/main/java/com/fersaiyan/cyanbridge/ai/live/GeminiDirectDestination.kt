@@ -102,12 +102,6 @@ class GeminiDirectDestination : NavScreen() {
 
     private data class FolderSummary(val count: Int, val label: String)
 
-    /** 👁 안경 시야 모드 선택지: 값은 [GeminiLiveVisionPreferences] 의 모드 sentinel 그대로. */
-    private enum class VisionMode(val seconds: Int, val label: String) {
-        EVERY_TURN(GeminiLiveVisionPreferences.EVERY_TURN, "말할 때마다"),
-        LIVE_VIDEO(GeminiLiveVisionPreferences.LIVE_VIDEO, "실시간 영상"),
-    }
-
     private data class ScreenState(
         val keySaved: Boolean = false,
         val maskedKey: String = "",
@@ -125,10 +119,6 @@ class GeminiDirectDestination : NavScreen() {
         val pinnedModes: List<String> = emptyList(),
         val idleSleepMinutes: Int = LiveIdleSleep.DEFAULT_MINUTES,
         val phoneCameraLive: Boolean = true,
-        /** 안경 연결 시에도 폰 카메라를 시야로 쓰고, 안경은 오디오로만 (P26 기본 켜짐). */
-        val phoneCameraForceWithGlasses: Boolean = true,
-        /** 👁 안경 시야 모드: [GeminiLiveVisionPreferences.EVERY_TURN] / [GeminiLiveVisionPreferences.LIVE_VIDEO]. */
-        val imageDelaySeconds: Int = GeminiLiveVisionPreferences.EVERY_TURN,
         /** 🌐 통역 시 음성·대화 자동 저장(기본 꺼짐): 통역을 시작할 때부터 저장할지. */
         val interpreterAutoSave: Boolean = false,
         val autoRecipe: Boolean = true,
@@ -232,8 +222,6 @@ class GeminiDirectDestination : NavScreen() {
             pinnedModes = AssistantSecretary.pinnedModes(context).map { it.id },
             idleSleepMinutes = AssistantSecretary.idleSleepMinutes(context),
             phoneCameraLive = PhoneCameraLive.isEnabled(context),
-            phoneCameraForceWithGlasses = PhoneCameraLive.forceWithGlasses(context),
-            imageDelaySeconds = GeminiLiveVisionPreferences.imageDelaySeconds(context),
             interpreterAutoSave = InterpreterMode.autoSave(context),
             autoRecipe = RecipeGuide.autoEnabled(context),
             personalMemory = PersonalMemory.isEnabled(context),
@@ -983,40 +971,15 @@ class GeminiDirectDestination : NavScreen() {
                     },
                 )
                 Text(
-                    if (PhoneCameraLive.glassesConnected(applicationContext)) {
-                        if (screen.phoneCameraForceWithGlasses) {
-                            "안경이 연결되어 있습니다 — 화면은 폰 카메라가 맡고, 안경은 마이크·이어폰으로만 씁니다(가장 빠른 방식)."
-                        } else {
-                            "안경이 연결되어 있어 안경 카메라로 봅니다 — 사진이 매 발화마다 핫스팟으로 오므로 몇 초 걸립니다."
-                        }
+                    if (screen.phoneCameraLive) {
+                        "켜짐: Live를 시작하면 휴대전화 카메라(전·후면)가 그대로 제미나이의 눈이 됩니다. " +
+                            "화면 미리보기와 제미나이가 받는 프레임이 같아서, 보이는 것이 곷 인식되는 것입니다."
                     } else {
-                        "안경이 연결되지 않았을 때 휴대전화 카메라로 봅니다."
+                        "끔: 카메라 없이 마이크만으로 대화합니다(화면 공유·카메라 질문 없음)."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (screen.phoneCameraLive) {
-                    Spacer(Modifier.height(4.dp))
-                    PluginSwitchRow(
-                        label = "안경 연결 시에도 폰 카메라로 보기 (안경은 오디오만 · 권장)",
-                        checked = screen.phoneCameraForceWithGlasses,
-                        onCheckedChange = {
-                            PhoneCameraLive.setForceWithGlasses(applicationContext, it)
-                            refresh()
-                        },
-                    )
-                    Text(
-                        if (screen.phoneCameraForceWithGlasses) {
-                            "켜짐(기본): 안경을 쓴 채로도 화면은 휴대전화 카메라로 보고, 안경은 이어폰·마이크로만 씁니다. " +
-                                "1초대 반응에 Wi-Fi가 바뀌어도 Gemini Live가 끊기지 않습니다. 안경 카메라가 필요하면 이 스위치를 끄세요."
-                        } else {
-                            "끄기: 안경이 연결되면 안경 카메라로 봅니다. 안경은 촬영할 때마다 핫스팟에서 사진을 넘겨주므로 반응이 몇 초 느리고, " +
-                                "핫스팟 연결 동안 음성이 잠깐 끊길 수 있습니다."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Spacer(Modifier.height(10.dp))
                 // 🔋 무발화 자동 절전 (#2098): no speech and no Gemini audio → the session closes itself.
                 PluginFieldLabel(LiveIdleSleep.settingLabel(screen.idleSleepMinutes))
@@ -1069,43 +1032,6 @@ class GeminiDirectDestination : NavScreen() {
                 Text(
                     "과외 모드에서 저장한 단어·문장·오답을 카드로 모아 봅니다. 오늘 복습(+3·+7·+14일), 오답 태그별 필터, " +
                         "정답 가리기, 변형문제 5문항·3·7·14일 단어장·주간 학부모 리포트를 만들 수 있습니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            // ── 👁 안경 시야 모드 ──────────────────────────────────────────────
-            // P21: 안경을 쓰고 말할 때 사진을 언제 보낼지 여기서 바로 고른다(Live 화면을 열지 않아도).
-            PluginSettingsSectionTitle("👁 안경 시야 모드")
-            PluginSettingsCard {
-                PluginFieldLabel("안경 사진을 언제 보낼까요")
-                Spacer(Modifier.height(4.dp))
-                ChipWrap {
-                    VisionMode.values().forEach { choice ->
-                        PluginFilterChip(
-                            selected = screen.imageDelaySeconds == choice.seconds,
-                            onClick = {
-                                GeminiLiveVisionPreferences.setImageDelaySeconds(applicationContext, choice.seconds)
-                                refresh()
-                            },
-                            label = choice.label,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (screen.imageDelaySeconds == GeminiLiveVisionPreferences.LIVE_VIDEO) {
-                        "실시간 영상: 안경이 영상을 계속 보내고, 말을 시작할 때 최신 프레임 한 장을 보냅니다. " +
-                            "1.5Mbps 영상이 블루투스 음성과 2.4GHz 대역에서 겹치면 음성이 늘어지고 프레임이 끊길 수 있습니다."
-                    } else {
-                        "말할 때마다: 말이 끝날 때마다 안경으로 사진을 한 장 찍어 보냅니다. 사진 한 장이라 음성과 부딪히지 않습니다."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "W630은 블루투스 음성 간섭을 줄이려면 '말할 때마다'를 권장합니다. " +
-                        "Live 화면 상단에 '안경 촬영 응답 대기 중 → 안경 사진 수신 중(받은 장/전체)' 단계가 나옵니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

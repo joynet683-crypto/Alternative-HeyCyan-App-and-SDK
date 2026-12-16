@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 화면이 작은 폰에서도 미리보기 카드·버튼이 잘리지 않도록 스크롤 안에 둡니다. -->
+<!-- 화면이 작은 폰에서도 미리보기 카드·버튼이 잘리지 않도록 스크롤 안에 둡니다.
+     v2 (2026-12-16): 폰 카메라 미리보기를 화면 폭 전체 + 남는 세로 공간 전부로 키웁니다.
+     GeminiLiveDestination.growCameraPreview() 가 처음 그려진 뒤 사용하지 않는 세로 공간을 재어
+     미리보기 높이에 더하므로, 위(제목·오디오 칩)와 아래(전·후면 전환·사진 저장·시작·중지) 조작이
+     한 화면에 그대로 남은 채 미리보기만 가능한 최대 크기가 됩니다. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/gemini_live_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
@@ -14,40 +19,51 @@
     android:background="@color/bg_dark"
     android:gravity="center_horizontal"
     android:orientation="vertical"
-    android:padding="24dp">
+    android:paddingVertical="12dp">
 
-    <TextView
-        android:layout_width="wrap_content"
+    <!-- 제목과 🎧 오디오 경로 칩을 한 줄에 두어, 미리보기에 세로 공간을 더 준다. -->
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Gemini Live"
-        android:textColor="@color/text_primary"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:layout_marginHorizontal="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <!-- 🎧 제미나이 포켓: 지금 세션이 쓰는 오디오 경로. 이어폰을 연결/해제하면 바로 바뀐다.
-         화면 위 칩과 별개로 여기에도 두어, 어떤 기기로 듣고 말하는지 항상 보이게 한다. -->
-    <TextView
-        android:id="@+id/gemini_live_audio_route"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:background="@color/card_bg"
-        android:maxLines="1"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="3dp"
-        android:text="🎧 오디오 경로 확인 중"
-        android:textColor="@color/cyan_accent"
-        android:textSize="12sp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Gemini Live"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
 
-    <!-- 폰 카메라 Live: shown only while the phone camera stands in for the glasses camera. -->
+        <!-- 🎧 제미나이 포켓: 지금 세션이 쓰는 오디오 경로. 이어폰을 연결/해제하면 바로 바뀐다. -->
+        <TextView
+            android:id="@+id/gemini_live_audio_route"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:background="@color/card_bg"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="🎧 오디오 경로 확인 중"
+            android:textColor="@color/cyan_accent"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 폰 카메라 Live: shown only while the phone camera stands in for the glasses camera.
+         v2: 화면 폭을 꽉 채운다(내용 패딩 없이 가장자리까지). -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/gemini_live_camera_card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="8dp"
         android:visibility="gone"
         app:cardBackgroundColor="@color/card_bg"
-        app:cardCornerRadius="16dp"
+        app:cardCornerRadius="0dp"
         app:cardElevation="0dp">
 
         <LinearLayout
@@ -55,13 +71,14 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- P27(v60): 230dp 는 화면 속 시야가 너무 작았습니다. 400dp 로 키우고,
-                 아래 PhoneCameraSource.applyPreviewTransform() 이 제미나이에 보내는 720×1280 프레임
-                 전체를 잘라내지 않고 이 박스 안에 맞춰(center-fit) 그리므로 화면 = 인식 범위입니다. -->
+            <!-- P27(v60): 400dp 로 키우고 아래 PhoneCameraSource.applyPreviewTransform() 이 제미나이에
+                 보내는 720×1280 프레임 전체를 잘라내지 않고 이 박스 안에 맞춰(center-fit) 그리므로
+                 화면 = 인식 범위입니다. v2: 이 높이(420dp)는 최소값이고, 화면에 그려진 뒤
+                 growCameraPreview() 가 남는 세로 공간을 더해 화면 높이에 맞춰 최대한 키웁니다. -->
             <FrameLayout
                 android:id="@+id/gemini_live_camera_frame"
                 android:layout_width="match_parent"
-                android:layout_height="400dp"
+                android:layout_height="420dp"
                 android:background="@color/bg_dark">
 
                 <!-- 하드웨어 미리보기: 카메라가 이 SurfaceTexture에 직접 그립니다(CPU 변환 없음, 30fps). -->
@@ -109,86 +126,23 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- 안경이 보낸 사진(P22): 방금 안경이 찍어 보낸 스틸을 72dp 썸네일로 바로 보여 주고, 사진을 저장할 수 있다.
-         폰 카메라 카드와 달리 안경 Live 에서도 숨지 않으므로, 안경이 실제로 무엇을 찍었는지 화면에서 확인된다. -->
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/gemini_live_glasses_card"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:visibility="gone"
-        app:cardBackgroundColor="@color/card_bg"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="0dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="10dp">
-
-            <ImageView
-                android:id="@+id/gemini_live_glasses_thumb"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:background="@color/bg_dark"
-                android:contentDescription="안경이 방금 보낸 사진"
-                android:scaleType="centerCrop" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/gemini_live_glasses_caption"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:maxLines="2"
-                    android:ellipsize="end"
-                    android:text="안경이 보낸 사진"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/gemini_live_glasses_saved"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:maxLines="2"
-                    android:ellipsize="middle"
-                    android:text="Pictures/W630_Photos 저장 중…"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/gemini_live_glasses_shot"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="사진 저장" />
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
-
     <TextView
         android:id="@+id/gemini_live_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="14dp"
         android:gravity="center"
         android:text="Preview is ready"
         android:textColor="@color/cyan_accent"
-        android:textSize="18sp" />
+        android:textSize="17sp" />
 
     <TextView
         android:id="@+id/gemini_live_elapsed"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="6dp"
         android:gravity="center"
         android:text="Session not running"
         android:textColor="@color/text_secondary" />
@@ -197,7 +151,8 @@
         android:id="@+id/gemini_live_network"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
         android:gravity="center"
         android:text="Network: checking"
         android:textColor="@color/text_secondary" />
@@ -206,30 +161,34 @@
         android:id="@+id/gemini_live_indicators"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
         android:gravity="center"
-        android:text="Microphone: off   Glasses camera: off"
+        android:text="Microphone: off"
         android:textColor="@color/text_secondary" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/gemini_live_start"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="14dp"
         android:text="Start Gemini Live" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/gemini_live_stop"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
         android:text="Stop" />
 
     <!-- 🌐 마주보기 실시간 통역 / 🎬 숏츠: 목소리로 "통역 시작"·"쇼츠 만들어 줘"라고 해도 같은 동작입니다. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
@@ -254,6 +213,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
@@ -279,6 +239,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
@@ -307,6 +268,7 @@
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="8dp"
         android:text="📚 문제 풀이 · 2.5초 시선 고정"
         android:visibility="gone" />
@@ -317,6 +279,7 @@
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="8dp"
         android:text="🎨 그림 도슨트 · 3초 시선 고정"
         android:visibility="gone" />
@@ -327,6 +290,7 @@
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="8dp"
         android:text="🎓 과외 · 펜 표시 해설"
         android:visibility="gone" />
@@ -337,6 +301,7 @@
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="8dp"
         android:text="📝 회의 요약 · 지금 화면 정리"
         android:visibility="gone" />
@@ -344,7 +309,8 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="14dp"
         android:text="The microphone remains available for follow-up questions. Free sessions use the secure CyanBridge Live proxy; paid Pro sessions connect with a constrained token."
         android:textColor="@color/text_secondary"
         android:textSize="13sp" />
