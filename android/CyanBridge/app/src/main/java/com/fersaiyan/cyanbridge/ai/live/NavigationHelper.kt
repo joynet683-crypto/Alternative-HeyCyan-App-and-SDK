@@ -118,6 +118,6 @@ object NavigationHelper {
     private fun encode(value: String): String =
         runCatching { URLEncoder.encode(value, "UTF-8") }.getOrDefault(value)
 
-    private const val APP_ID = "com.joynet.w630gemini"
+    private const val APP_ID = "com.joynet.geminipocket"
     private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 }

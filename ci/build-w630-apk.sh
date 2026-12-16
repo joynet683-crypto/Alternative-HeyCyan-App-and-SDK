@@ -225,7 +225,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| 파일 | \`$APK\` |"
     echo "| 크기 | $SIZE |"
     echo "| ABI | $ABI |"
-    echo "| 패키지 ID | \`com.joynet.w630gemini\` |"
+    echo "| 패키지 ID | \`com.joynet.geminipocket\` (제미나이 포켓) |"
     echo "| 민감 권한 점검 | 제거 대상 0건(없으면 빌드 실패) |"
     echo "| 서명 인증서 | 고정 디버그 키 \`$W630_DEBUG_CERT_SHA256\` |"
     echo "| versionCode | ${VCODE:-확인 불가} |"

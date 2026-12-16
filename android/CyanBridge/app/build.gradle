@@ -135,12 +135,14 @@ android {
         // W630 개인 빌드 전용 애플리케이션 ID. namespace(코드 패키지)는 com.fersaiyan.cyanbridge 그대로 두어
         // 클래스 경로·FileProvider authority·BuildConfig 참조가 바뀌지 않는다. ID만 분리하면
         // 원본 CyanBridge 앱/SDK와 설치 목록에서 구분되고, 신고된 패키지 이름의 평판도 따라오지 않는다.
-        applicationId = "com.joynet.w630gemini"
+        // 제미나이 포켓 (2026-12-16, handoff): the phone/Bluetooth-earphone edition of the same app.
+        // A separate applicationId installs beside com.joynet.w630gemini (the W630 glasses build).
+        applicationId = "com.joynet.geminipocket"
         // Meta DAT declares minSdk 29.
         minSdk = 29
         targetSdk = 36
-        versionCode = 60
-        versionName = "2.6.0"
+        versionCode = 1
+        versionName = "1.0.0"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }
@@ -399,7 +401,7 @@ dependencies {
     // arm64 download 68.5 -> 49.1 MB. 16 KB aligned. Rebuilt from VideoLAN's sources by
     // third_party/libvlc-trim/build.sh; same Java API as libvlc-all 3.7.7, whose
     // transitive androidx deps (annotation, collection, core, lifecycle) the app already has.
-    implementation files('libs/libvlc-cyan-3.7.7.aar')
+
     implementation "androidx.security:security-crypto:1.1.0-alpha06"
     implementation 'com.android.billingclient:billing-ktx:8.1.0'
     implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.0"
@@ -409,8 +411,11 @@ dependencies {
     // LiteRT-LM's Flow streaming API requires the newer coroutine ABI.
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
     implementation "com.google.android.gms:play-services-location:21.3.0"
-    // Official upstream llama.cpp/libmtmd, including image and audio input.
-    implementation project(":llama-runtime")
+    // 제미나이 포켓: the on-device GGUF runtime (:llama-runtime, CMake + NDK, libllama/libmtmd/
+    // libggml ≈ 13 MB of native code) is not built into this edition. The local-model engines keep
+    // compiling against a Kotlin stub (llama/UpstreamLlamaBridge.kt, SharedGemmaBridge.kt) and report
+    // the engine as unavailable instead of loading a native library.
+    implementation files('libs/libvlc-cyan-3.7.7.aar')
 
     // LiteRT-LM local multimodal/chat runtime.
     def liteRtDecisionPrototype = providers.gradleProperty("liteRtDecisionPrototype").orNull == "true"

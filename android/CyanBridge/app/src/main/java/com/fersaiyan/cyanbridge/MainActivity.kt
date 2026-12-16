@@ -198,6 +198,13 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_TASKER_COMMAND = "tasker_command"
         const val EXTRA_START_META_IMAGE_QUESTION = "start_meta_image_question"
         const val EXTRA_DEBUG_GLASSES_EVENT = "debug_glasses_event"
+        /**
+         * 제미나이 포켓: the caller is the phone/earphone edition's home screen ([ui.pocket.PocketHomeActivity]),
+         * so this Activity opens the requested route **without** the glasses dashboard underneath it.
+         * Back from the first screen then returns to the Pocket home, and no glasses scan/pairing UI is
+         * ever created for this edition.
+         */
+        const val EXTRA_POCKET_NO_ROOT = "pocket_no_root"
         const val DEBUG_EVENT_WAKE = "wake"
         const val DEBUG_EVENT_PHOTO_BUTTON = "photo_button"
         private const val TAG = "MainActivity"
@@ -1181,6 +1188,11 @@ class MainActivity : AppCompatActivity() {
      * old launcher Activity did), a route, or the glasses screen.
      */
     private fun openStartScreen(startIntent: Intent) {
+        // 제미나이 포켓: opened from the Pocket home — the route alone, no glasses screen under it.
+        if (startIntent.getBooleanExtra(EXTRA_POCKET_NO_ROOT, false) && AppRoute.from(startIntent) != null) {
+            navigator.startWithoutRoot(startIntent)
+            return
+        }
         if (startIntent.component?.className == LAUNCHER_ALIAS && WelcomeDestination.isNeeded(this)) {
             navigator.startWithoutRoot(AppRoute.WELCOME.intent(this))
         } else {

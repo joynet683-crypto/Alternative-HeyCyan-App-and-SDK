@@ -1,12 +1,16 @@
 package com.fersaiyan.cyanbridge.ai.live
 
 import com.fersaiyan.cyanbridge.ui.nav.NavScreen
+import com.fersaiyan.cyanbridge.ui.pocket.PocketAudioRoute
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -161,6 +165,18 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var cameraCard: View
     private lateinit var cameraPreview: TextureView
     private lateinit var cameraLabel: TextView
+    /** 🎧 Which audio device the session uses (Bluetooth earphone or the phone speaker). */
+    private lateinit var audioRouteView: TextView
+    private var audioRouteRegistered = false
+    private val audioRouteCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) = updateAudioRoute()
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) = updateAudioRoute()
+    }
+
+    private fun updateAudioRoute() {
+        if (!::audioRouteView.isInitialized) return
+        audioRouteView.text = PocketAudioRoute.label(applicationContext)
+    }
     private lateinit var statusView: TextView
     private lateinit var modeButton: MaterialButton
     private lateinit var whisperButton: MaterialButton
@@ -416,12 +432,20 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         cameraCard = findViewById(R.id.gemini_live_camera_card)
         cameraPreview = findViewById(R.id.gemini_live_camera_preview)
         cameraLabel = findViewById(R.id.gemini_live_camera_label)
+        // 🎧 오디오 경로(블루투스 이어폰 / 폰 스피커): 이어폰을 꽂거나 빼면 즉시 갱신한다.
+        audioRouteView = findViewById(R.id.gemini_live_audio_route)
+        updateAudioRoute()
+        runCatching {
+            (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+                ?.registerAudioDeviceCallback(audioRouteCallback, Handler(Looper.getMainLooper()))
+            audioRouteRegistered = true
+        }
         // The view's surface is the camera's own output: bind it now, the session rebuilds when the
         // card becomes visible. Nothing is decoded or scaled on the CPU for the preview any more.
         phoneCamera.bindPreview(cameraPreview)
         findViewById<View>(R.id.gemini_live_camera_switch).setOnClickListener {
             phoneCamera.switchLens()
-            cameraLabel.text = "폰 카메라 · ${PhoneCameraLive.lensLabel(phoneCamera.isFront)} · ${PhoneCameraLive.visionSourceNote(this)}"
+            cameraLabel.text = "폰 카메라 · ${PhoneCameraLive.lensLabel(phoneCamera.isFront)}"
         }
         findViewById<View>(R.id.gemini_live_camera_shot).setOnClickListener { savePhoneCameraStill() }
         // 👓 안경이 보낸 사진(P22): 방금 받은 안경 스틸을 72dp 썸네일로 보여 주고 바로 저장할 수 있다.
@@ -1182,6 +1206,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             if (::cameraPreview.isInitialized) phoneCamera.unbindPreview(cameraPreview)
             runCatching { phoneCamera.close() }
         }
+        if (audioRouteRegistered) {
+            audioRouteRegistered = false
+            runCatching {
+                (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.unregisterAudioDeviceCallback(audioRouteCallback)
+            }
+        }
         super.onDestroy()
     }
 
@@ -1256,13 +1286,9 @@ private class AndroidGeminiLiveSession(
             settings = ImageQuestionPreferences.get(context),
             userQuestion = null,
         )
-        // No glasses connected: the phone camera is this session's vision source (its frames arrive
-        // through [onPhoneFrame]). With glasses connected, the glasses keep their own capture path.
-        if (PhoneCameraLive.shouldUse(context)) {
-            visionController.startPhoneCameraSource()
-        } else {
-            visionController.start()
-        }
+        // 제미나이 포켓: the phone camera is always this session's vision source — this edition has no
+        // glasses camera, no BLE thumbnail and no hotspot, so the glasses stream/still path never starts.
+        visionController.startPhoneCameraSource()
         client.start(language, defaultImageQuestion)
     }
 
@@ -1333,7 +1359,7 @@ private class AndroidGeminiLiveSession(
         if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
         client.stop()
     }
-    override fun startVision() = visionController.start()
+    override fun startVision() = visionController.startPhoneCameraSource()
     override fun stopVision() = visionController.stop()
     override fun pause() = client.pauseForBackground()
     override fun resume() = client.resumeAfterForeground()

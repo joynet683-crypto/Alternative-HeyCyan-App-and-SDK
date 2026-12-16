@@ -157,13 +157,24 @@
         <!-- The only screen host: every in-app screen is a destination of its back stack. singleTask keeps
              one instance (one glasses host); intents for it arrive in onNewIntent. -->
         <activity android:name=".MainActivity" android:exported="true" android:label="@string/app_name" android:launchMode="singleTask" />
-        <!-- The launcher icon keeps the old launcher Activity's name (pinned shortcuts); MainActivity shows onboarding first when needed. -->
-        <activity-alias android:name=".ui.WelcomeActivity" android:targetActivity=".MainActivity" android:exported="true">
+        <!-- 제미나이 포켓 (2026-12-16): the phone + Bluetooth-earphone edition's launcher screen.
+             It replaces the glasses dashboard as the app's entry point; from here every mode, Live,
+             the archives and the direct Gemini connection open in MainActivity without the glasses
+             host underneath (EXTRA_POCKET_NO_ROOT). -->
+        <activity
+            android:name=".ui.pocket.PocketHomeActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
+        <!-- The old launcher name is kept for pinned shortcuts, but it no longer carries the launcher
+             category: the glasses dashboard must not be an entry point of this edition. -->
+        <activity-alias android:name=".ui.WelcomeActivity" android:targetActivity=".MainActivity" android:exported="true" />
         <!-- Meta AI registration callback (cyanbridge://): forwards to the Meta setup screen in MainActivity. -->
         <activity android:name=".ui.MetaPairingActivity" android:exported="true" android:launchMode="singleTask" android:label="@string/meta_pairing_title" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:noHistory="true">
             <intent-filter>

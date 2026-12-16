@@ -28,7 +28,8 @@ dependencyResolutionManagement {
 rootProject.name = "CyanBridgeManagerApp"
 include(":app")
 include(":shared")
-include(":llama-runtime")
+// 제미나이 포켓: the GGUF native runtime module is not part of this edition (see app/build.gradle).
+// include(":llama-runtime")
 
 // HeyCyan Core - bundled as composite build for easy compilation
 val heycyanCoreDir = file("../../heycyan-core")

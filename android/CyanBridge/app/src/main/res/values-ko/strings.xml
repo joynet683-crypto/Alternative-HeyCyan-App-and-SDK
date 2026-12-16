@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">W630 제미나이</string>
+    <string name="app_name">제미나이 포켓</string>
     <string name="language_system_default">시스템 기본값</string>
     <string name="language_selection_title">앱 언어 선택</string>
     <string name="action_cancel">취소</string>

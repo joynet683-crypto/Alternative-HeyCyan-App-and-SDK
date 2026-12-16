@@ -129,6 +129,20 @@ class GeminiLiveVisionController(
 
     fun start() {
         if (active) return
+        // 제미나이 포켓: there is no glasses connection in this edition. Should any caller reach this
+        // entry point (a stale glasses profile, an old shortcut), the phone camera still answers
+        // instead of waiting on a BLE thumbnail or a glasses hotspot that do not exist.
+        startPhoneCameraSource()
+    }
+
+    /**
+     * The W630 glasses vision path (BLE `0xFD` thumbnail, per-turn shutter, hotspot import, Meta DAT
+     * stream, vendor live video). 제미나이 포켓 has no glasses, so nothing calls it; it stays beside
+     * the phone-camera path so the glasses edition (branch `w630-v60`) can be rebuilt from this code.
+     */
+    @Suppress("unused")
+    private fun startGlassesVision() {
+        if (active) return
         // P25: a glasses that answered the shutter with no BLE packet before still has no 0xFD stream.
         bleThumbnailUnsupported = runCatching { GlassesThumbnailRoute.bleThumbnailUnsupportedFor(appContext) }
             .getOrDefault(false)
