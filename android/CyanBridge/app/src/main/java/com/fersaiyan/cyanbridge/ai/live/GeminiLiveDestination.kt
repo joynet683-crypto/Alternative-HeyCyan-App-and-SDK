@@ -277,8 +277,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         val fullWidthHeight = (width * ratio).roundToInt()
         val minHeight = (PREVIEW_MIN_DP * density).toInt()
         val windowHeight = findViewById<View>(R.id.gemini_live_root).height
-        val height = if (windowHeight > minHeight) {
-            fullWidthHeight.coerceIn(minHeight, windowHeight)
+        val height = if (windowHeight > 0) {
+            // 가로 화면처럼 창이 낮을 때는 창 높이가 상한이 되고, 바닥값도 그 아래로 내려간다.
+            fullWidthHeight.coerceIn(minOf(minHeight, windowHeight), windowHeight)
         } else {
             max(fullWidthHeight, minHeight)
         }
