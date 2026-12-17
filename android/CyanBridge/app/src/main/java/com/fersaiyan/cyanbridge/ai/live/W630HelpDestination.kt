@@ -286,8 +286,8 @@ class W630HelpDestination : NavScreen() {
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "🍳 오늘의 추천 레시피: 설정의 '🍳 요리 안내'가 켜져 있으면 하루 한 번, Live를 시작할 때 시간대·계절·" +
-                            "최근에 본 식재료에 맞는 레시피를 먼저 제안합니다. '🍳 오늘의 레시피' 버튼으로 언제든 다시 물을 수 있고, " +
+                        "🍳 오늘의 레시피: Live 를 시작해도 자동으로 먼저 제안하지 않습니다. 설정의 '🍳 요리 안내' 아래 " +
+                            "'🍳 오늘의 레시피 보기' 버튼을 누르면 시간대·계절·최근에 본 식재료에 맞는 레시피를 알려 줍니다(v12). " +
                             "마음에 드는 요리는 \"메모해 줘\"로 W630_Memos에 저장됩니다.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
