@@ -337,7 +337,7 @@ object ListenMode {
             }.onSuccess { path ->
                 savedLines = maxOf(savedLines, printedLines)
                 val prefix = if (autoSaved) "💾 자동 저장: " else "💾 보관함에 저장: "
-                notice("$prefix$path ($printedLines문장)")
+                notice("$prefix$path (${printedLines}문장)")
                 toast(app, "$prefix$path")
                 publish(savedFiles = _state.value.savedFiles + 1)
                 Log.i(TAG, "동시통역 자막 저장 $path lines=$printedLines auto=$autoSaved")
