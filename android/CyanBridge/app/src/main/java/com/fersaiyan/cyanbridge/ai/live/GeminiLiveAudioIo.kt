@@ -102,6 +102,50 @@ internal class GeminiLiveAudioIo(
     )
 
     /**
+     * 🌐 v8: 화자(ME/PARTNER)가 확정되기 전의 번역 덩어리를 잠깐 모아 두는 버퍼(최대 600ms).
+     * 그냥 폰 스피커로 내보내면 상대가 영어로 말한 경우의 한국어 번역마저 폰 스피커로 새어 나간다.
+     */
+    private val pendingInterpreterAudio = InterpreterAudioHold()
+
+    /** 대기 버퍼와 600ms 타이머를 함께 다루는 잠금(소켓 스레드·타이머 경쟁 방지). */
+    private val interpreterPendingLock = Any()
+
+    /** 화자를 기다리는 동안의 600ms 안전 폴백 타이머. */
+    private var pendingFlushJob: Job? = null
+
+    /** 대기 버퍼에 담은 덩어리의 [play] 콜백(출력 오디오 미터). 나중에 flush 할 때 그대로 쓴다. */
+    @Volatile private var pendingOnWritten: ((Int) -> Unit)? = null
+
+    /** 통역 트랙 쓰기 순서를 지키는 잠금(소켓 스레드와 600ms 타이머가 동시에 쓸 수 있다). */
+    private val interpreterWriteLock = Any()
+
+    /**
+     * 🌐 v8: [InterpreterMode] 가 부르는 화자 확정 대기 버퍼 훅. [GeminiLiveClient] 가 세션 동안
+     * `InterpreterMode.audioHoldListener` 에 등록한다.
+     */
+    val interpreterAudioHooks = object : InterpreterMode.InterpreterAudioHooks {
+        override fun onSpeakerResolved(speaker: InterpreterSpeaker) {
+            // 입력 전사가 화자를 확정했다: 모아 둔 번역을 확정된 방향(상대 → 이어폰)으로 바로 내보낸다.
+            flushPendingInterpreter(InterpreterAudioHold.Reason.SPEAKER_RESOLVED)
+        }
+
+        override fun onTurnComplete(fallbackSpeaker: InterpreterSpeaker?) {
+            // 모델 턴이 끝났는데 화자를 끝내 몰라 버퍼가 남았다: 지금까지의 화자(없으면 폰 스피커)로 내보낸 뒤 비운다.
+            if (!pendingInterpreterAudio.holding) return
+            // 메인 스레드(서비스·화면 콜백)를 막지 않게 오디오 IO 쪽에서 내보낸다.
+            scope.launch {
+                flushPendingInterpreter(InterpreterAudioHold.Reason.TURN_COMPLETE, fallbackSpeaker)
+                // 폰 스피커로 내보냈을 수 있으니 스피커폰 경로가 남지 않게 꼬리 뒤에 푼다.
+                releaseSpeakerphoneAfterTail()
+            }
+        }
+
+        override fun onDeactivated() {
+            discardPendingInterpreter(InterpreterAudioHold.Reason.DEACTIVATED)
+        }
+    }
+
+    /**
      * 🌐 통역 출력 트랙. 폰 스피커 덩어리는 통화(USAGE_VOICE_COMMUNICATION) 트랙, 이어폰 덩어리는
      * 미디어(USAGE_MEDIA) 트랙으로 나눠 내보낸다(아래 [engageSpeakerphone] 참고).
      */
@@ -478,21 +522,15 @@ internal class GeminiLiveAudioIo(
     fun play(bytes: ByteArray, onWritten: (Int) -> Unit) {
         // 조용한 통역: keep the metering honest without touching the speaker.
         if (playbackMuted) {
+            discardPendingInterpreter(InterpreterAudioHold.Reason.STOPPED)
             onWritten(bytes.size)
             return
         }
-        // 🌐 통역 v6: 내 번역(외국어)은 상대가 듣도록 폰 스피커, 상대 번역(한국어)은 나에게 이어폰.
-        when (interpreterOutput()) {
-            InterpreterOutputDevice.SPEAKER -> interpreterTrack(speaker = true)?.let { track ->
-                writeInterpreter(track, bytes, onWritten, speaker = true)
-                return
-            }
-            InterpreterOutputDevice.EARPHONE -> interpreterTrack(speaker = false)?.let { track ->
-                writeInterpreter(track, bytes, onWritten, speaker = false)
-                return
-            }
-            null -> Unit
-        }
+        // 🌐 통역 v8: 화자를 아직 모를 때는 이 덩어리를 잠깐 붙잡아 둔다(최대 600ms).
+        // 그냥 폰 스피커로 내보내면 상대가 영어로 말한 경우의 한국어 번역마저 폰 스피커로 새어 나간다.
+        if (holdInterpreterChunkUntilSpeakerKnown(bytes, onWritten)) return
+        // 🌐 통역 v6·v7: 내 번역(외국어)은 상대가 듣도록 폰 스피커, 상대 번역(한국어)은 나에게 이어폰.
+        if (writeInterpreterChunk(bytes, onWritten)) return
         // 일반 Live·다른 모드, 또는 통역 트랙을 만들 수 없을 때: 기존 통신 오디오 경로 그대로.
         if (playback == null) startPlayback()
         setMentraOwnAudioPlaying(true)
@@ -501,14 +539,175 @@ internal class GeminiLiveAudioIo(
     }
 
     /**
+     * 🌐 v8: 화자가 확정되기 전의 통역 덩어리를 [pendingInterpreterAudio] 에 붙잡아 둔다.
+     * 붙잡았으면 true(재생하지 않고 돌아감), 그대로 내보낼 때는 false.
+     *
+     * - `AUTO` + 이어폰 연결 + 화자 미확정([InterpreterOutputRouting.waitsForSpeaker])일 때만 붙잡는다.
+     * - 붙잡은 첫 덩어리에서 600ms 타이머를 걸어, 화자가 끝내 안 정해지면 지금까지 아는 방향(폴백)으로 내보낸다.
+     * - 화자가 확정된 뒤 들어온 덩어리는 모아 둔 것을 먼저 확정된 방향으로 내보내고 자기 자신도 그 방향으로 간다.
+     */
+    private fun holdInterpreterChunkUntilSpeakerKnown(bytes: ByteArray, onWritten: (Int) -> Unit): Boolean {
+        if (!InterpreterMode.isActive()) {
+            discardPendingInterpreter(InterpreterAudioHold.Reason.DEACTIVATED)
+            return false
+        }        val earphone = earphoneOutput()
+        InterpreterMode.setHeadsetConnected(earphone != null)
+        val waits = InterpreterOutputRouting.waitsForSpeaker(
+            route = InterpreterMode.outputRouteOutput,
+            speaker = InterpreterMode.outputSpeakerOutput,
+            headsetConnected = earphone != null,
+        )
+        if (!waits) {
+            // 화자가 확정됐다(또는 처음부터 방향이 정해진 경로다): 모아 둔 덩어리를 먼저 내보낸다.
+            if (pendingInterpreterAudio.holding) {
+                flushPendingInterpreter(InterpreterAudioHold.Reason.SPEAKER_RESOLVED)
+            }
+            return false
+        }
+        if (!pendingInterpreterAudio.hold(bytes, SystemClock.elapsedRealtime())) return false
+        pendingOnWritten = onWritten
+        Log.i(
+            TAG,
+            "Interpreter audio held until the speaker is known bytes=${bytes.size} " +
+                "chunks=${pendingInterpreterAudio.chunkCount} held=${pendingInterpreterAudio.heldByteCount}",
+        )
+        armPendingInterpreterTimeout()
+        return true
+    }
+
+    /** 600ms 안전 폴백 타이머: 화자가 안 정해져도 모아 둔 덩어리를 지금까지 아는 방향으로 내보낸다. */
+    private fun armPendingInterpreterTimeout() {
+        synchronized(interpreterPendingLock) {
+            if (pendingFlushJob != null) return
+            pendingFlushJob = scope.launch {
+                // 화자가 정해져 버퍼가 비면 할 일이 없고, 새 대기가 시작되면 남은 시간을 다시 잰다.
+                while (pendingInterpreterAudio.holding) {
+                    val wait = pendingInterpreterAudio.waitMs(SystemClock.elapsedRealtime())
+                    if (wait > 0) delay(wait)
+                    if (!pendingInterpreterAudio.holding) break
+                    if (pendingInterpreterAudio.expired(SystemClock.elapsedRealtime())) {
+                        flushPendingInterpreter(InterpreterAudioHold.Reason.TIMEOUT)
+                        break
+                    }
+                }
+                synchronized(interpreterPendingLock) { pendingFlushJob = null }
+            }
+        }
+    }
+
+    /**
+     * 🌐 v8: 모아 둔 번역 덩어리를 들어온 순서대로 내보내고 버퍼를 비운다. 화자를 기다리던 오디오가
+     * 조금 늦게 시작될 뿐, 순서와 내용은 그대로다. [speakerOverride] 는 턴 종료 폴백처럼 화자를
+     * [InterpreterMode] 에 묻지 않고 정해진 방향으로 내보내야 할 때 쓴다.
+     */
+    private fun flushPendingInterpreter(
+        reason: InterpreterAudioHold.Reason,
+        speakerOverride: InterpreterSpeaker? = null,
+    ) {
+        val drained = synchronized(interpreterPendingLock) { pendingInterpreterAudio.drain(reason) } ?: return
+        val onWritten = pendingOnWritten ?: NO_WRITTEN
+        pendingOnWritten = null
+        Log.i(
+            TAG,
+            "Interpreter pending audio flush reason=$reason chunks=${drained.chunks.size} " +
+                "bytes=${drained.byteCount} speaker=${speakerOverride ?: InterpreterMode.outputSpeakerOutput}",
+        )
+        for (chunk in drained.chunks) {
+            val played = if (speakerOverride == null) {
+                writeInterpreterChunk(chunk, onWritten)
+            } else {
+                writeInterpreterChunkAs(chunk, speakerOverride, onWritten)
+            }
+            if (!played) {
+                Log.w(TAG, "Interpreter pending chunk dropped reason=$reason bytes=${chunk.size}")
+            }
+        }
+    }
+
+    /** 🌐 v8: 남은 대기 버퍼를 재생하지 않고 비운다(인터럽트·중지·통역 종료). */
+    private fun discardPendingInterpreter(reason: InterpreterAudioHold.Reason) {
+        // 다른 모드의 덩어리마다(100ms 남짓) 잠금을 잡지 않게, 모아 둔 것이 없으면 바로 돌아간다.
+        if (!pendingInterpreterAudio.holding) return
+        val drained = synchronized(interpreterPendingLock) { pendingInterpreterAudio.drain(reason) } ?: return
+        Log.i(
+            TAG,
+            "Interpreter pending audio discarded reason=$reason chunks=${drained.chunks.size} bytes=${drained.byteCount}",
+        )
+    }
+
+    /**
+     * 🌐 통역 덩어리 하나를 확정된 방향(폰 스피커/이어폰)의 트랙으로 내보낸다.
+     * 통역 모드가 아니거나 트랙을 만들 수 없으면 false(부르는 쪽이 기존 경로로 간다).
+     * 재생 스레드(소켓)와 600ms 타이머가 동시에 쓸 수 있어 [interpreterWriteLock] 으로 순서를 지킨다.
+     */
+    private fun writeInterpreterChunk(bytes: ByteArray, onWritten: (Int) -> Unit): Boolean =
+        synchronized(interpreterWriteLock) {
+            when (interpreterOutput()) {
+                InterpreterOutputDevice.SPEAKER -> {
+                    val track = interpreterTrack(speaker = true) ?: return false
+                    writeInterpreter(track, bytes, onWritten, speaker = true)
+                    true
+                }
+                InterpreterOutputDevice.EARPHONE -> {
+                    val track = interpreterTrack(speaker = false) ?: return false
+                    writeInterpreter(track, bytes, onWritten, speaker = false)
+                    true
+                }
+                null -> false
+            }
+        }
+
+    /** [speakerOverride] 방향으로 한 덩어리를 내보낸다(턴 종료 폴백: 화면 상태를 거치지 않는다). */
+    private fun writeInterpreterChunkAs(
+        bytes: ByteArray,
+        speaker: InterpreterSpeaker,
+        onWritten: (Int) -> Unit,
+    ): Boolean = synchronized(interpreterWriteLock) {
+        val earphone = earphoneOutput()
+        InterpreterMode.setHeadsetConnected(earphone != null)
+        val device = InterpreterOutputRouting.device(
+            route = InterpreterMode.outputRouteOutput,
+            speaker = speaker,
+            headsetConnected = earphone != null,
+        )
+        when (device) {
+            InterpreterOutputDevice.SPEAKER -> {
+                val track = interpreterTrack(speaker = true) ?: return false
+                writeInterpreter(track, bytes, onWritten, speaker = true)
+                true
+            }
+            InterpreterOutputDevice.EARPHONE -> {
+                val track = interpreterTrack(speaker = false) ?: return false
+                writeInterpreter(track, bytes, onWritten, speaker = false)
+                true
+            }
+        }
+    }
+
+    /**
      * 🌐 통역 v7: 한 덩어리를 통역 트랙으로 내보낸다. 폰 스피커 덩어리는 **내보내기 전에** 통화
      * 스피커폰 경로를 잡고(그래야 첫 음절부터 폰 스피커로 나간다), 이어폰 덩어리는 폰 스피커의 남은
      * 버퍼가 다 나간 뒤에 스피커폰을 푼다(바로 풀면 마지막 0.3초가 이어폰으로 튄다).
      */
     private fun writeInterpreter(track: AudioTrack, bytes: ByteArray, onWritten: (Int) -> Unit, speaker: Boolean) {
-        if (speaker) engageSpeakerphone() else releaseSpeakerphoneAfterTail()
+        if (speaker) engageSpeakerphone() else releaseSpeakerphoneForEarphone()
         writeTo(track, bytes, onWritten, speakerOutput = speaker)
         logRoutedDevice(track, speaker)
+    }
+
+    /**
+     * 🌐 v8: 상대 번역(이어폰) 덩어리를 보내기 전에 폰 스피커 경로를 푼다. 내 번역(폰 스피커)의 재생과
+     * 방 울림 꼬리가 **이미 지났으면 기다리지 않고 즉시** `MODE_NORMAL` + `clearCommunicationDevice()` +
+     * `isSpeakerphoneOn = false` 로 풀어, 반대편 턴이 늦게 시작되지 않게 한다. 아직 버퍼가 남았을
+     * 때만 꼬리가 끝난 뒤(v7 [releaseSpeakerphoneAfterTail])에 푼다(마지막 0.3초가 이어폰으로 안 튀게).
+     */
+    private fun releaseSpeakerphoneForEarphone() {
+        if (!speakerphoneEngaged) return
+        if (SystemClock.elapsedRealtime() >= speakerEchoGate.playbackEndsAt()) {
+            releaseSpeakerphone()
+        } else {
+            releaseSpeakerphoneAfterTail()
+        }
     }
 
     /** 통역 덩어리가 실제로 어느 장치로 나갔는지 남긴다(바뀔 때만). 폰 스피커를 벗어나면 다음 덩어리에서 다시 잡는다. */
@@ -821,6 +1020,8 @@ internal class GeminiLiveAudioIo(
     fun interruptPlayback() {
         echoGate.onPlaybackFlushed()
         speakerEchoGate.onPlaybackFlushed()
+        // 🌐 v8: 폐기한 턴의 번역 오디오가 나중에 다시 들리지 않게 대기 버퍼도 버린다.
+        discardPendingInterpreter(InterpreterAudioHold.Reason.INTERRUPTED)
         playback?.let { track ->
             runCatching { track.pause() }
             runCatching { track.flush() }
@@ -866,6 +1067,8 @@ internal class GeminiLiveAudioIo(
     private fun releasePlayback() {
         playbackIdleJob?.cancel()
         playbackIdleJob = null
+        // 🌐 v8: 재생 트랙을 버리므로 화자를 기다리던 덩어리도 함께 비운다.
+        discardPendingInterpreter(InterpreterAudioHold.Reason.STOPPED)
         playback?.let {
             runCatching { it.pause() }
             runCatching { it.flush() }
@@ -969,5 +1172,8 @@ internal class GeminiLiveAudioIo(
         const val SPEAKER_ROUTE_SETTLE_MS = 40L
         /** 폰 스피커 버퍼가 끝난 뒤 스피커폰을 풀기 전에 두는 여유(v7). */
         const val SPEAKER_ROUTE_RELEASE_MARGIN_MS = 120L
+
+        /** 대기 버퍼 flush 때 [play] 콜백이 사라져도 쓰는 빈 콜백. */
+        val NO_WRITTEN: (Int) -> Unit = { }
     }
 }

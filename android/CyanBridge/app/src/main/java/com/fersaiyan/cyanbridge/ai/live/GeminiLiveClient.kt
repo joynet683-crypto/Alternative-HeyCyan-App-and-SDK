@@ -171,6 +171,8 @@ class GeminiLiveClient(
         audio.registerDeviceCallback()
         // 🌐 통역 모드가 켜지고 꺼질 때 오디오 경로를 다시 잡는다(폰 마이크 ↔ 이어폰·폰 스피커).
         InterpreterMode.audioRouteListener = interpreterRouteListener
+        // 🌐 v8: 화자가 확정되면 대기 중이던 번역 오디오를 즉시 내보내는 훅(턴 종료·모드 종료 정리 포함).
+        InterpreterMode.audioHoldListener = audio.interpreterAudioHooks
     }
 
     fun start(language: String, imagePrompt: String) {
@@ -265,6 +267,10 @@ class GeminiLiveClient(
         audio.unregisterDeviceCallback()
         if (InterpreterMode.audioRouteListener === interpreterRouteListener) {
             InterpreterMode.audioRouteListener = null
+        }
+        // 🌐 v8: 이 세션이 등록한 화자 확정 훅을 빼 둔다(다음 세션이 자기 것으로 등록한다).
+        if (InterpreterMode.audioHoldListener === audio.interpreterAudioHooks) {
+            InterpreterMode.audioHoldListener = null
         }
     }
 

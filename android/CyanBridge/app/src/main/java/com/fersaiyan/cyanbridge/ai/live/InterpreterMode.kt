@@ -89,6 +89,22 @@ enum class InterpreterOutputDevice { SPEAKER, EARPHONE }
  * earphone, and only while an earphone is connected.
  */
 object InterpreterOutputRouting {
+    /**
+     * 🌐 v8: 이 덩어리를 **잠깐 붙잡아** 화자 확정을 기다려야 하는지.
+     *
+     * 방향별 분리([InterpreterOutputRoute.AUTO]) + 이어폰 연결 상태에서 화자를 아직 모를 때만 참이다.
+     * 그때 그냥 내보내면 폰 스피커(ME 기본값)로 나가는데, 상대가 영어로 말한 경우라면 그 한국어
+     * 번역이 이어폰이 아니라 폰 스피커로 새어 나온다(성종님 v7 실기 제보). 화자가 확정되는 즉시
+     * [GeminiLiveAudioIo] 가 모아 둔 덩어리를 확정된 방향으로 내보낸다.
+     *
+     * '모두 폰 스피커'·'모두 이어폰'은 화자와 무관하게 방향이 정해져 있으니 기다리지 않는다.
+     */
+    fun waitsForSpeaker(
+        route: InterpreterOutputRoute,
+        speaker: InterpreterSpeaker?,
+        headsetConnected: Boolean,
+    ): Boolean = route == InterpreterOutputRoute.AUTO && headsetConnected && speaker == null
+
     fun device(
         route: InterpreterOutputRoute,
         speaker: InterpreterSpeaker?,
@@ -375,6 +391,26 @@ object InterpreterMode {
     @Volatile
     var audioRouteListener: (() -> Unit)? = null
 
+    /**
+     * 🌐 v8: 화자 확정 대기 버퍼를 다루는 오디오 훅. 화자가 확정되면 모아 둔 번역 오디오를 즉시
+     * 내보내고, 턴이 끝나거나 통역이 꺼지면 남은 버퍼를 폴백 재생/폐기하게 한다.
+     * 살아 있는 Live 세션([GeminiLiveClient] → [GeminiLiveAudioIo])이 등록한다.
+     */
+    interface InterpreterAudioHooks {
+        /** 입력 전사로 화자가 ME/PARTNER 로 확정되는 순간(대기 중인 오디오를 지체 없이 재생). */
+        fun onSpeakerResolved(speaker: InterpreterSpeaker)
+
+        /** 모델 턴이 끝났다. 아직 화자를 몰라 버퍼가 남아 있으면 [fallbackSpeaker](없으면 폰 스피커)로 내보낸다. */
+        fun onTurnComplete(fallbackSpeaker: InterpreterSpeaker?)
+
+        /** 통역 모드가 꺼졌다: 남은 대기 버퍼를 재생하지 않고 비운다. */
+        fun onDeactivated()
+    }
+
+    /** 🌐 v8 화자 확정 대기 버퍼 훅(살아 있는 Live 세션이 등록·해제한다). */
+    @Volatile
+    var audioHoldListener: InterpreterAudioHooks? = null
+
     fun isActive(): Boolean = active
 
     /** The language chip the user last chose (stored; ENGLISH before the first choice). */
@@ -486,6 +522,8 @@ object InterpreterMode {
         val snapshot = turns.snapshot()
         active = false
         outputSpeakerOutput = null
+        // 🌐 v8: 아직 화자를 몰라 모아 둔 번역 오디오는 다음 통역으로 넘기지 않고 버린다.
+        runCatching { audioHoldListener?.onDeactivated() }
         turns.reset()
         publish(active = false, recording = false, recordingStartedAtMs = 0L, notice = "")
         InterpreterRecording.finish(context, snapshot.korean, snapshot.foreign, snapshot.speaker)
@@ -559,13 +597,23 @@ object InterpreterMode {
         if (input) turns.onInputDelta(text) else turns.onOutputDelta(text)
         val snapshot = turns.snapshot()
         // 이번 교환의 화자가 정해지면 그 방향으로 오디오를 보낸다(모르면 폰 스피커 유지).
-        snapshot.speaker?.let { outputSpeakerOutput = it }
+        val resolved = snapshot.speaker
+        if (resolved != null) {
+            val changed = outputSpeakerOutput != resolved
+            outputSpeakerOutput = resolved
+            // 🌐 v8: 화자가 확정되는 순간, 화자를 기다리며 모아 둔 번역 오디오를 확정된 방향으로
+            // (상대 번역 → 이어폰) 지체 없이 내보낸다.
+            if (changed) runCatching { audioHoldListener?.onSpeakerResolved(resolved) }
+        }
         publishTranscript(snapshot)
     }
 
     /** Gemini finished speaking its translation. */
     fun onTurnComplete() {
         if (!active) return
+        // 🌐 v8: 아직 화자가 확정되지 않아 모아 둔 번역 오디오가 있으면, 지금까지의 화자
+        // (모르면 폰 스피커)로 내보낸 뒤 이번 턴을 정리한다.
+        runCatching { audioHoldListener?.onTurnComplete(turns.snapshot().speaker ?: outputSpeakerOutput) }
         val completed = turns.complete()
         if (completed != null) {
             InterpreterRecording.onTurn(completed)
