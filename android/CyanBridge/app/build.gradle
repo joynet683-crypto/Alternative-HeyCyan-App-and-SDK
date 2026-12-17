@@ -90,8 +90,12 @@ android {
         // 2026-12-17 (v6): 🌐 마주보기 통역의 양방향 분리 입출력 — 상대가 말한 외국어는 폰 마이크로 듣고
         // 한국어 번역은 이어폰으로, 내가 말한 한국어의 번역은 상대가 듣도록 폰 스피커로(USAGE_MEDIA 트랙 +
         // setPreferredDevice). 통역 중에는 통신(SCO) 라우트를 잡지 않아 폰 마이크·폰 스피커가 그대로 쓰인다.
-        versionCode = 6
-        versionName = "1.0.5"
+        // 2026-12-17 (v7): 🌐 통역의 폰 스피커 출력을 OS 통화 스피커폰 경로로 강제
+        // (MODE_IN_COMMUNICATION + setCommunicationDevice(TYPE_BUILTIN_SPEAKER) + isSpeakerphoneOn,
+        // USAGE_VOICE_COMMUNICATION 트랙). A2DP 이어폰이 붙은 갤럭시에서 setPreferredDevice 만으로는
+        // OS 가 이어폰으로 보내 버리던 v6 증상("내말 번역이 여전히 이어폰으로 들림")을 잡는다.
+        versionCode = 7
+        versionName = "1.0.6"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }

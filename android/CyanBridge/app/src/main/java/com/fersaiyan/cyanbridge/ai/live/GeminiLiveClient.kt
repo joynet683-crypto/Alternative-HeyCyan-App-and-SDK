@@ -276,6 +276,9 @@ class GeminiLiveClient(
      * A no-op before the session is set up.
      */
     fun restartAudioInput() {
+        // 🌐 v7: 통역이 끝났으면 통화 스피커폰(폰 스피커 강제) 경로를 먼저 원상복구한다
+        // (캡처가 막혀 마이크를 다시 열지 못하는 경우에도 모드·통화 장치가 남지 않게).
+        if (!InterpreterMode.isActive()) audio.releaseInterpreterSpeaker()
         if (!session.active.get() || !session.setupComplete.get() || socket == null) return
         pauseCapture()
         resumeCapture()

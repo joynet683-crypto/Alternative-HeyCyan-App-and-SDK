@@ -102,13 +102,32 @@ internal class GeminiLiveAudioIo(
     )
 
     /**
-     * 🌐 통역 출력 트랙(USAGE_MEDIA). 통신(VOICE_COMMUNICATION) 트랙은 통신 장치(이어폰 SCO)로
-     * 고정되기 때문에, 방향별로 스피커·이어폰을 나누려면 미디어 트랙에 setPreferredDevice 를 건다.
+     * 🌐 통역 출력 트랙. 폰 스피커 덩어리는 통화(USAGE_VOICE_COMMUNICATION) 트랙, 이어폰 덩어리는
+     * 미디어(USAGE_MEDIA) 트랙으로 나눠 내보낸다(아래 [engageSpeakerphone] 참고).
      */
     private var speakerTrack: AudioTrack? = null
     private var speakerTrackDeviceId = -1
     private var earphoneTrack: AudioTrack? = null
     private var earphoneTrackDeviceId = -1
+
+    /**
+     * 🌐 통역 v7: 폰 스피커 강제 출력 상태. A2DP 이어폰이 붙은 삼성 갤럭시(One UI)에서
+     * `setPreferredDevice(폰 스피커)` 만 걸면 `AudioPolicyManager` 가 무시하고 이어폰으로 보내 버린다
+     * (v6 실기 제보: "내말 번역이 여전히 이어폰으로 들림"). 그래서 폰 스피커로 내보낼 때는 OS 의
+     * **통화 스피커폰 경로**(`MODE_IN_COMMUNICATION` + `setCommunicationDevice(TYPE_BUILTIN_SPEAKER)` +
+     * `isSpeakerphoneOn = true`)를 잡는다 — 통화 중 스피커폰을 켠 것과 같은 최상위 경로다.
+     */
+    @Volatile private var speakerphoneEngaged = false
+    private var speakerphonePreviousMode = AudioManager.MODE_NORMAL
+    private var speakerphoneReleaseJob: Job? = null
+    private var lastSpeakerphoneLogState = ""
+
+    /** OS 가 스피커 덩어리를 폰 스피커가 아닌 곳으로 보냈을 때 다음 덩어리에서 다시 잡게 하는 표시. */
+    @Volatile private var speakerRouteNeedsReassert = false
+
+    /** 실제로 어느 장치로 나갔는지(OS 결정)를 바뀔 때만 로그에 남기기 위한 마지막 값. */
+    private var loggedSpeakerRoute = -1
+    private var loggedEarphoneRoute = -1
 
     /** True while this session holds the shared Bluetooth communication route. */
     private var routeJoined = false
@@ -350,9 +369,17 @@ internal class GeminiLiveAudioIo(
         // 🌐 통역(폰 마이크 우선): 통신 장치가 이어폰을 잡고 있어도 폰 내장 마이크로 탁자 건너편
         // 목소리를 듣도록 입력 장치를 못박는다(선택이 거부되면 플랫폼 기본 입력으로 그대로 동작).
         val interpreterPhoneMic = InterpreterMode.isActive() && InterpreterMode.phoneMicFirstOutput
+        // 🌐 통역 v7: 통화 스피커폰 경로를 잡았다 놓았다 해도 폰 내장 마이크에 붙어 있도록
+        // VOICE_RECOGNITION 으로 열고 preferredDevice(TYPE_BUILTIN_MIC)를 함께 건다.
+        // (VOICE_COMMUNICATION 은 통신 장치·통신 모드에 따라 이어폰 마이크로 끌려갈 수 있다.)
+        val source = if (interpreterPhoneMic) {
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        } else {
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        }
         val newRecorder = try {
             checkNotNull(owner) { "Live audio session is not open" }.openRecorder(
-                source = MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                source = source,
                 sampleRateHz = INPUT_SAMPLE_RATE_HZ,
                 bufferBytes = { minBuffer -> maxOf(minBuffer, INPUT_CHUNK_BYTES * 4) },
                 preferredDevice = if (interpreterPhoneMic) builtinMicrophone() else null,
@@ -457,11 +484,11 @@ internal class GeminiLiveAudioIo(
         // 🌐 통역 v6: 내 번역(외국어)은 상대가 듣도록 폰 스피커, 상대 번역(한국어)은 나에게 이어폰.
         when (interpreterOutput()) {
             InterpreterOutputDevice.SPEAKER -> interpreterTrack(speaker = true)?.let { track ->
-                writeTo(track, bytes, onWritten, speakerOutput = true)
+                writeInterpreter(track, bytes, onWritten, speaker = true)
                 return
             }
             InterpreterOutputDevice.EARPHONE -> interpreterTrack(speaker = false)?.let { track ->
-                writeTo(track, bytes, onWritten, speakerOutput = false)
+                writeInterpreter(track, bytes, onWritten, speaker = false)
                 return
             }
             null -> Unit
@@ -471,6 +498,39 @@ internal class GeminiLiveAudioIo(
         setMentraOwnAudioPlaying(true)
         val track = playback ?: return
         writeTo(track, bytes, onWritten, speakerOutput = false)
+    }
+
+    /**
+     * 🌐 통역 v7: 한 덩어리를 통역 트랙으로 내보낸다. 폰 스피커 덩어리는 **내보내기 전에** 통화
+     * 스피커폰 경로를 잡고(그래야 첫 음절부터 폰 스피커로 나간다), 이어폰 덩어리는 폰 스피커의 남은
+     * 버퍼가 다 나간 뒤에 스피커폰을 푼다(바로 풀면 마지막 0.3초가 이어폰으로 튄다).
+     */
+    private fun writeInterpreter(track: AudioTrack, bytes: ByteArray, onWritten: (Int) -> Unit, speaker: Boolean) {
+        if (speaker) engageSpeakerphone() else releaseSpeakerphoneAfterTail()
+        writeTo(track, bytes, onWritten, speakerOutput = speaker)
+        logRoutedDevice(track, speaker)
+    }
+
+    /** 통역 덩어리가 실제로 어느 장치로 나갔는지 남긴다(바뀔 때만). 폰 스피커를 벗어나면 다음 덩어리에서 다시 잡는다. */
+    private fun logRoutedDevice(track: AudioTrack, speaker: Boolean) {
+        val routed = runCatching { track.routedDevice?.type }.getOrNull() ?: return
+        if (speaker) {
+            if (routed == loggedSpeakerRoute) return
+            loggedSpeakerRoute = routed
+        } else {
+            if (routed == loggedEarphoneRoute) return
+            loggedEarphoneRoute = routed
+        }
+        Log.i(
+            TAG,
+            "Interpreter ${if (speaker) "SPEAKER" else "EARPHONE"} audio routed=${deviceTypeName(routed)} " +
+                "mode=${audioManager.mode} commDevice=${communicationDeviceName()} speakerphone=${speakerphoneOn()}",
+        )
+        if (speaker && routed != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+            // OS 가 이어폰으로 보냈다: 다음 덩어리에서 통신 장치를 비우고 다시 잡는다.
+            Log.w(TAG, "Interpreter speaker chunk left the phone speaker (routed=${deviceTypeName(routed)}); re-asserting")
+            speakerRouteNeedsReassert = true
+        }
     }
 
     private fun writeTo(track: AudioTrack, bytes: ByteArray, onWritten: (Int) -> Unit, speakerOutput: Boolean) {
@@ -547,12 +607,13 @@ internal class GeminiLiveAudioIo(
     }.getOrNull()
 
     /**
-     * The interpreter's media track for [speaker] (phone speaker) or the earphone, rebuilt when the
-     * device changed. A media track with an explicit preferred device is what actually moves audio
-     * off the communication device — setPreferredDevice on a USAGE_VOICE_COMMUNICATION track is
-     * ignored by the communication strategy on Samsung and most other devices.
+     * 통역 덩어리의 출력 트랙: 폰 스피커는 [buildInterpreterTrack] 의 통화 사용량 트랙,
+     * 이어폰은 미디어 트랙을 쓴다. 장치가 바뀌면(이어폰 연결·해제) 다시 만든다.
      */
     private fun interpreterTrack(speaker: Boolean): AudioTrack? {
+        // 폰 스피커는 트랙을 만들기 전에 통화 스피커폰 경로를 잡아 둔다(트랙 생성 실패 시의
+        // 통신(VOICE_COMMUNICATION) 폴백도 같은 경로로 스피커에 붙는다).
+        if (speaker) engageSpeakerphone()
         val device = (if (speaker) builtinSpeaker() else earphoneOutput()) ?: run {
             Log.w(TAG, "Interpreter output: no ${if (speaker) "builtin speaker" else "earphone"} device")
             return null
@@ -565,7 +626,7 @@ internal class GeminiLiveAudioIo(
             runCatching { old.flush() }
             runCatching { old.release() }
         }
-        val track = buildMediaTrack() ?: return null
+        val track = buildInterpreterTrack(speaker) ?: return null
         val preferred = runCatching { track.setPreferredDevice(device) }.getOrDefault(false)
         runCatching { track.play() }
         Log.i(
@@ -583,8 +644,11 @@ internal class GeminiLiveAudioIo(
         return track
     }
 
-    /** A USAGE_MEDIA speech track: routed by its preferred device instead of the communication device. */
-    private fun buildMediaTrack(): AudioTrack? = runCatching {
+    /**
+     * 통역 트랙: 폰 스피커는 **USAGE_VOICE_COMMUNICATION**(통화 스피커폰 경로가 통째로 붙는 사용량),
+     * 이어폰은 **USAGE_MEDIA**(A2DP 미디어 경로 — 통신 모드·통신 장치와 무관). 둘 다 setPreferredDevice 도 건다.
+     */
+    private fun buildInterpreterTrack(speaker: Boolean): AudioTrack? = runCatching {
         val minBuffer = AudioTrack.getMinBufferSize(
             OUTPUT_SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -593,7 +657,9 @@ internal class GeminiLiveAudioIo(
         AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(
+                        if (speaker) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA,
+                    )
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
@@ -607,7 +673,149 @@ internal class GeminiLiveAudioIo(
             .setBufferSizeInBytes(minBuffer * 2)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-    }.onFailure { Log.w(TAG, "Interpreter media track could not be created", it) }.getOrNull()
+    }.onFailure { Log.w(TAG, "Interpreter ${if (speaker) "speaker" else "earphone"} track could not be created", it) }.getOrNull()
+
+    /**
+     * 🌐 통역 v7: 폰 스피커를 **무조건** 폰 스피커로 내보내기 위한 통화 스피커폰 경로.
+     *
+     * 1) `audioManager.mode = MODE_IN_COMMUNICATION` — OS 가 통화 오디오 경로를 연다.
+     * 2) Android 12+(API 31+) `setCommunicationDevice(TYPE_BUILTIN_SPEAKER)` — 통화 장치를 폰 스피커로
+     *    못박는다. 이전 선택(이어폰 SCO 등)이 남아 있으면 `clearCommunicationDevice()` 후 다시 지정한다.
+     *    **블루투스 SCO 는 절대 잡지 않는다**: 통신 장치에 들어가는 것은 오직 폰 스피커다.
+     * 3) `isSpeakerphoneOn = true` — 레거시·보조 경로(구형 단말 및 삼성 일부 펌웨어진).
+     *
+     * 덩어리마다 불러도 이미 잡혀 있으면 비용이 없다. 전화 통화 중이면 건드리지 않는다.
+     */
+    private fun engageSpeakerphone() {
+        if (audioManager.mode == AudioManager.MODE_IN_CALL) {
+            Log.w(TAG, "Interpreter speaker: a phone call owns the audio path; leaving it alone")
+            return
+        }
+        speakerphoneReleaseJob?.cancel()
+        speakerphoneReleaseJob = null
+        if (!speakerphoneEngaged) {
+            speakerphonePreviousMode = audioManager.mode
+            speakerphoneEngaged = true
+        }
+        runCatching { audioManager.mode = AudioManager.MODE_IN_COMMUNICATION }
+        var applied = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val forced = speakerRouteNeedsReassert
+            speakerRouteNeedsReassert = false
+            applied = !forced && runCatching {
+                audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }.getOrDefault(false)
+            if (!applied) {
+                val speaker = communicationSpeakerDevice()
+                if (speaker != null) {
+                    if (forced) runCatching { audioManager.clearCommunicationDevice() }
+                    applied = runCatching { audioManager.setCommunicationDevice(speaker) }.getOrDefault(false)
+                    if (!applied) {
+                        // 이전 통신 장치가 남아 있으면 한 번 비우고 다시 지정한다.
+                        runCatching { audioManager.clearCommunicationDevice() }
+                        applied = runCatching { audioManager.setCommunicationDevice(speaker) }.getOrDefault(false)
+                    }
+                }
+                if (!applied) {
+                    Log.w(TAG, "Interpreter speaker: setCommunicationDevice(TYPE_BUILTIN_SPEAKER) refused; legacy speakerphone only")
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        runCatching { audioManager.isSpeakerphoneOn = true }
+        val state = "mode=${audioManager.mode},comm=${communicationDeviceName()},set=$applied speakerphone=${speakerphoneOn()}"
+        if (state != lastSpeakerphoneLogState) {
+            lastSpeakerphoneLogState = state
+            Log.i(TAG, "Interpreter speaker route engaged → $state")
+            // 통신 장치를 바꾼 직후에는 오디오 플링거가 경로를 옮기는 데 잠시 걸린다: 첫 음절을 잃지 않게
+            // 이 덩어리만 짧게 기다린다(재생 스레드는 IO 디스패처).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { Thread.sleep(SPEAKER_ROUTE_SETTLE_MS) }
+        }
+    }
+
+    /**
+     * 🌐 v7: 통화 스피커폰 경로를 푼다 — 스피커폰 끄기, 통신 장치 해제, 원래 모드로 복원.
+     * 폰 스피커 버퍼가 다 나간 뒤([releaseSpeakerphoneAfterTail])나 통역이 끝날 때만 부른다.
+     */
+    private fun releaseSpeakerphone() {
+        speakerphoneReleaseJob?.cancel()
+        speakerphoneReleaseJob = null
+        if (!speakerphoneEngaged) return
+        speakerphoneEngaged = false
+        speakerRouteNeedsReassert = false
+        lastSpeakerphoneLogState = ""
+        @Suppress("DEPRECATION")
+        runCatching { audioManager.isSpeakerphoneOn = false }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { audioManager.clearCommunicationDevice() }
+        }
+        // 통화 중이었던 상태(MODE_IN_CALL)는 우리가 되돌릴 수 없다(복원은 통화 앱의 몫이므로 NORMAL).
+        val restore = if (speakerphonePreviousMode == AudioManager.MODE_IN_CALL) {
+            AudioManager.MODE_NORMAL
+        } else {
+            speakerphonePreviousMode
+        }
+        if (restore != AudioManager.MODE_IN_COMMUNICATION) runCatching { audioManager.mode = restore }
+        Log.i(
+            TAG,
+            "Interpreter speaker route released → mode=${audioManager.mode} commDevice=${communicationDeviceName()}",
+        )
+    }
+
+    /**
+     * 🌐 v7: 마지막 0.3초가 이어폰으로 튀지 않게, 폰 스피커 버퍼(와 방 울림 꼬리)가 끝난 뒤에 푼다.
+     * 이어폰 덩어리는 그 사이에도 미디어 트랙(A2DP)으로 그대로 나간다.
+     */
+    private fun releaseSpeakerphoneAfterTail() {
+        if (!speakerphoneEngaged) return
+        speakerphoneReleaseJob?.cancel()
+        speakerphoneReleaseJob = scope.launch {
+            val wait = speakerEchoGate.playbackEndsAt() - SystemClock.elapsedRealtime() + SPEAKER_ROUTE_RELEASE_MARGIN_MS
+            if (wait > 0) delay(wait)
+            speakerphoneReleaseJob = null
+            releaseSpeakerphone()
+        }
+    }
+
+    /** 통역이 끝났을 때: 마이크를 다시 열지 못하는 경우에도 통화 스피커폰 강제를 원상복구한다. */
+    fun releaseInterpreterSpeaker() = releaseSpeakerphone()
+
+    @Suppress("DEPRECATION")
+    private fun speakerphoneOn(): Boolean = runCatching { audioManager.isSpeakerphoneOn }.getOrDefault(false)
+
+    /** 통화 장치로 쓸 수 있는 폰 스피커(API 31+). 없으면 출력 목록의 폰 스피커로 대신한다. */
+    private fun communicationSpeakerDevice(): AudioDeviceInfo? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val candidates = runCatching { audioManager.availableCommunicationDevices }.getOrDefault(emptyList())
+        return candidates.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } ?: builtinSpeaker()
+    }
+
+    private fun communicationDeviceName(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        runCatching { audioManager.communicationDevice?.type }.getOrNull()?.let { deviceTypeName(it) } ?: "none"
+    } else {
+        "unsupported"
+    }
+
+    private fun deviceTypeName(type: Int?): String = when (type) {
+        null -> "unknown"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "BUILTIN_SPEAKER"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "BUILTIN_EARPIECE"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BLUETOOTH_A2DP"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH_SCO"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "WIRED_HEADSET"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "WIRED_HEADPHONES"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB_HEADSET"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB_DEVICE"
+        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            when (type) {
+                AudioDeviceInfo.TYPE_BLE_HEADSET -> "BLE_HEADSET"
+                AudioDeviceInfo.TYPE_BLE_SPEAKER -> "BLE_SPEAKER"
+                else -> type.toString()
+            }
+        } else {
+            type.toString()
+        }
+    }
 
     /** Drops queued model speech after a server interruption; the track stays allocated. */
     fun interruptPlayback() {
@@ -621,6 +829,8 @@ internal class GeminiLiveAudioIo(
             runCatching { track.pause() }
             runCatching { track.flush() }
         }
+        // 버퍼를 버렸으니 꼬리를 기다릴 필요 없이 스피커폰 경로를 푼다.
+        releaseSpeakerphone()
     }
 
     /**
@@ -628,7 +838,7 @@ internal class GeminiLiveAudioIo(
      * can go to standby instead of streaming silence while a per-turn photo arrives over BLE.
      */
     fun idlePlayback() {
-        if (playbackUsage != AudioAttributes.USAGE_MEDIA && speakerTrack == null && earphoneTrack == null) return
+        if (playbackUsage != AudioAttributes.USAGE_MEDIA && speakerTrack == null && earphoneTrack == null && !speakerphoneEngaged) return
         playbackIdleJob?.cancel()
         playbackIdleJob = scope.launch {
             delay((echoGate.playbackEndsAt() - SystemClock.elapsedRealtime()).coerceAtLeast(0) + PLAYBACK_IDLE_MARGIN_MS)
@@ -636,6 +846,8 @@ internal class GeminiLiveAudioIo(
             // 통역 트랙도 한 번 재생이 끝나면 idle 로 되돌려 둔다(다음 덩어리에서 다시 재생).
             speakerTrack?.let { track -> runCatching { track.pause() } }
             earphoneTrack?.let { track -> runCatching { track.pause() } }
+            // 🌐 v7: 버퍼가 다 나간 뒤에야 통화 스피커폰 경로를 푼다(먼저 풀면 꼬리가 이어폰으로 튄다).
+            releaseSpeakerphone()
         }
     }
 
@@ -669,6 +881,10 @@ internal class GeminiLiveAudioIo(
         speakerTrackDeviceId = -1
         earphoneTrack = null
         earphoneTrackDeviceId = -1
+        loggedSpeakerRoute = -1
+        loggedEarphoneRoute = -1
+        // 🌐 v7: 재생 트랙을 모두 버렸으니 통화 스피커폰 경로도 원상복구한다.
+        releaseSpeakerphone()
     }
 
     /**
@@ -686,6 +902,9 @@ internal class GeminiLiveAudioIo(
             return
         }
         if (liveAudioRouteConfigured) return
+        // 🌐 v7: 일반 경로로 돌아가기 전에 통역용 통화 스피커폰 강제를 먼저 푼다
+        // (그래야 라우트가 이전 모드(MODE_NORMAL)를 제대로 기억한다).
+        releaseSpeakerphone()
         val route = session?.connectRouteNow() ?: return
         routeJoined = true
         liveAudioRouteConfigured = true
@@ -730,6 +949,7 @@ internal class GeminiLiveAudioIo(
 
     /** Ends the Live session: releases focus, the shared route and the microphone slot. */
     fun endSession() {
+        releaseSpeakerphone()
         val ended = synchronized(this) { session.also { session = null } }
         liveAudioRouteConfigured = false
         routeJoined = false
@@ -745,5 +965,9 @@ internal class GeminiLiveAudioIo(
         const val INTERPRETER_ECHO_TAIL_MS = 400L
         /** 통역 출력 장치 목록(스피커·이어폰)을 다시 읽는 최소 간격. */
         const val INTERPRETER_DEVICE_CACHE_MS = 1_000L
+        /** 통화 장치를 폰 스피커로 바꾼 직후 오디오 경로가 옮겨갈 때까지의 짧은 대기(v7). */
+        const val SPEAKER_ROUTE_SETTLE_MS = 40L
+        /** 폰 스피커 버퍼가 끝난 뒤 스피커폰을 풀기 전에 두는 여유(v7). */
+        const val SPEAKER_ROUTE_RELEASE_MARGIN_MS = 120L
     }
 }
