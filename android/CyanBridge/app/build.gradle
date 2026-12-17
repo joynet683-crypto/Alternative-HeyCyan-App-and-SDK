@@ -87,8 +87,11 @@ android {
         // 2026-12-17 (v5): 📺 화면 공유 코치(MediaProjection) · 🎙️ 영어·면접 스피킹 코치 · 📻 5분 복습 라디오 ·
         // 🍽️ 해외 메뉴판·주문 모드, 📄 시험지 오답 스캔 + 🧪 내 오답 5문항 모의고사 PDF,
         // 🛡️ API 과금 가드레일(세션 시간 제한·추정 요금·백그라운드 자동 종료)과 📱 홈 위젯.
-        versionCode = 5
-        versionName = "1.0.4"
+        // 2026-12-17 (v6): 🌐 마주보기 통역의 양방향 분리 입출력 — 상대가 말한 외국어는 폰 마이크로 듣고
+        // 한국어 번역은 이어폰으로, 내가 말한 한국어의 번역은 상대가 듣도록 폰 스피커로(USAGE_MEDIA 트랙 +
+        // setPreferredDevice). 통역 중에는 통신(SCO) 라우트를 잡지 않아 폰 마이크·폰 스피커가 그대로 쓰인다.
+        versionCode = 6
+        versionName = "1.0.5"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }

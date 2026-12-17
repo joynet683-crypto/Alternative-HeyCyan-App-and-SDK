@@ -159,9 +159,18 @@ class GeminiLiveClient(
         }
     }
 
+    /**
+     * 통역은 폰 마이크와 폰 스피커·이어폰을 함께 쓰므로, 모드가 바뀌면 마이크를 새 경로로 다시 연다.
+     * [InterpreterMode] 가 시작·종료 때 부른다(음성 명령·화면 버튼·위젯 어느 쪽이든 같은 훅).
+     * init 블록보다 먼저 선언해야 한다(초기화 순서).
+     */
+    private val interpreterRouteListener: () -> Unit = { restartAudioInput() }
+
     init {
         connectivity.registerDefaultNetworkCallback(networkCallback)
         audio.registerDeviceCallback()
+        // 🌐 통역 모드가 켜지고 꺼질 때 오디오 경로를 다시 잡는다(폰 마이크 ↔ 이어폰·폰 스피커).
+        InterpreterMode.audioRouteListener = interpreterRouteListener
     }
 
     fun start(language: String, imagePrompt: String) {
@@ -254,6 +263,9 @@ class GeminiLiveClient(
         stop()
         connectivity.unregisterNetworkCallback(networkCallback)
         audio.unregisterDeviceCallback()
+        if (InterpreterMode.audioRouteListener === interpreterRouteListener) {
+            InterpreterMode.audioRouteListener = null
+        }
     }
 
     fun pauseForBackground() = pauseCapture()

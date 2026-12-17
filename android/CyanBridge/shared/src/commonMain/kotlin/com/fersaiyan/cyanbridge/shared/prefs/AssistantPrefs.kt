@@ -103,6 +103,11 @@ object AssistantPrefs {
         /** 조용한 통역: 통역 음성을 내보내지 않고 화면 글자만 보여준다. */
         val quiet = boolean("quiet", false)
         /**
+         * 🌐 v6 출력 경로: AUTO(내 번역은 폰 스피커·상대 번역은 이어폰) / SPEAKER_BOTH / HEADSET.
+         * 통역 화면의 출력 칩에서 바꾼다. [InterpreterOutputRoute] 의 id 그대로 저장한다.
+         */
+        val output = string("output", "AUTO")
+        /**
          * 🎙 통역 저장: 켜 두면 통역을 시작할 때부터 음성(.wav)과 대화 기록(.md)을 남긴다.
          * 기본 꺼짐 — 필요할 때만 저장한다(통역 화면의 🎙 칩으로도 켜고 끌 수 있다).
          */

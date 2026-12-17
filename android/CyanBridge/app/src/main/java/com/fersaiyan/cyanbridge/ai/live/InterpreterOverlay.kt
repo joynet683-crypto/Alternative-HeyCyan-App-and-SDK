@@ -46,8 +46,9 @@ import kotlinx.coroutines.delay
  * Top half is the partner's side, rotated 180° by default so the phone can lie flat on a table with
  * the person across reading it upright; the 🔄 chip in the middle bar flips it back for sitting
  * side by side. Bottom half is the user's own side in Korean, upright. The control bar keeps the
- * language chips, the phone-microphone priority, 조용한 통역 (text only), 🎙 저장 (recording, off by
- * default), 📝 요약 저장 and the exit button. While saving is on, the middle bar carries
+ * language chips, the phone-microphone priority, the output chip (v6: my translation → phone
+ * speaker for the partner, their translation → my earphone), 조용한 통역 (text only), 🎙 저장
+ * (recording, off by default), 📝 요약 저장 and the exit button. While saving is on, the middle bar carries
  * `● 녹음·기록 중` with the session clock: the microphone audio and every turn are being saved to
  * `Documents/W630_Memos`. Android Back ends the interpreter instead of leaving it switched on.
  *
@@ -59,6 +60,8 @@ fun InterpreterOverlay(
     onSelectLanguage: (InterpreterLanguage) -> Unit,
     onToggleRotation: () -> Unit,
     onTogglePhoneMic: () -> Unit,
+    /** 🌐 출력 칩: 내 번역 → 폰 스피커 / 모두 폰 스피커 / 모두 이어폰. */
+    onToggleOutput: () -> Unit,
     onToggleQuiet: () -> Unit,
     onToggleRecording: () -> Unit,
     onSaveSummary: () -> Unit,
@@ -188,6 +191,28 @@ fun InterpreterOverlay(
                     label = {
                         Text(
                             if (state.phoneMicFirst) "🎤 폰 마이크 우선" else "🎤 안경/기본 마이크",
+                            fontSize = 12.sp,
+                            color = InterpreterColors.MyText,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = InterpreterColors.ChipOff,
+                        selectedContainerColor = InterpreterColors.ChipOn,
+                    ),
+                )
+                // 🌐 v6 출력 경로: 이어폰을 끼고 있어도 내 번역은 상대가 듣도록 폰 스피커로 나간다.
+                // 한 번 누를 때마다 내 번역→스피커(AUTO) → 모두 스피커 → 모두 이어폰 순서로 바뀐다.
+                FilterChip(
+                    selected = state.output != InterpreterOutputRoute.HEADSET,
+                    onClick = onToggleOutput,
+                    label = {
+                        Text(
+                            when (state.output) {
+                                InterpreterOutputRoute.AUTO ->
+                                    if (state.headsetConnected) "🔊 내 번역→스피커 · 상대→🎧" else "🔊 내 번역 → 폰 스피커"
+                                InterpreterOutputRoute.SPEAKER_BOTH -> "🔊 모두 폰 스피커"
+                                InterpreterOutputRoute.HEADSET -> "🎧 모두 이어폰"
+                            },
                             fontSize = 12.sp,
                             color = InterpreterColors.MyText,
                         )

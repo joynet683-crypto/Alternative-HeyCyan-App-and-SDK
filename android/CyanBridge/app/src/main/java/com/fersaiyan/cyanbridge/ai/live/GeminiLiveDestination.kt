@@ -443,6 +443,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         if (running != null) running.toggleInterpreterPhoneMic()
                         else InterpreterMode.setPhoneMicFirst(this@GeminiLiveDestination, !interpreterState.phoneMicFirst)
                     },
+                    onToggleOutput = { InterpreterMode.toggleOutput(this@GeminiLiveDestination) },
                     onToggleQuiet = {
                         val running = this@GeminiLiveDestination.session
                         if (running != null) running.toggleInterpreterQuiet()

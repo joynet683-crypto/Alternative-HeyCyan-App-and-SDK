@@ -52,6 +52,58 @@ enum class InterpreterLanguage(
 /** Which side of the table a translated utterance came from. */
 enum class InterpreterSpeaker { ME, PARTNER }
 
+/**
+ * 🌐 v6 통역 출력 경로. [AUTO] 는 방향별 분리다 — 내가 말한 한국어의 번역은 상대방이 듣도록
+ * **폰 스피커**로, 상대방이 말한 외국어의 번역은 내가 듣도록 **이어폰**(없으면 폰 스피커)으로.
+ * 통역 화면의 출력 칩을 누르면 AUTO → SPEAKER_BOTH → HEADSET → AUTO 순서로 바뀐다.
+ */
+enum class InterpreterOutputRoute(val id: String, val label: String) {
+    AUTO("AUTO", "🔊 내 번역 → 폰 스피커"),
+    SPEAKER_BOTH("SPEAKER_BOTH", "🔊 모두 폰 스피커"),
+    HEADSET("HEADSET", "🎧 모두 이어폰"),
+    ;
+
+    fun next(): InterpreterOutputRoute = when (this) {
+        AUTO -> SPEAKER_BOTH
+        SPEAKER_BOTH -> HEADSET
+        HEADSET -> AUTO
+    }
+
+    companion object {
+        /** A stored id anything unknown keeps [AUTO] (the v6 default). */
+        fun fromId(raw: String?): InterpreterOutputRoute =
+            values().firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
+/** The physical output a translation chunk goes to. */
+enum class InterpreterOutputDevice { SPEAKER, EARPHONE }
+
+/**
+ * Which output one reply chunk should use. Pure Kotlin so the interpreter's routing is unit tested.
+ *
+ * Live's first audio chunk can arrive before (or without) the input transcription that names the
+ * speaker, so every case that is not certainly the partner's translation goes to the **phone
+ * speaker**: that is what the person across the table must hear, and it is also the safe default
+ * while nothing is known yet. Only a confirmed [InterpreterSpeaker.PARTNER] moves back to the
+ * earphone, and only while an earphone is connected.
+ */
+object InterpreterOutputRouting {
+    fun device(
+        route: InterpreterOutputRoute,
+        speaker: InterpreterSpeaker?,
+        headsetConnected: Boolean,
+    ): InterpreterOutputDevice = when (route) {
+        InterpreterOutputRoute.HEADSET -> if (headsetConnected) InterpreterOutputDevice.EARPHONE else InterpreterOutputDevice.SPEAKER
+        InterpreterOutputRoute.SPEAKER_BOTH -> InterpreterOutputDevice.SPEAKER
+        InterpreterOutputRoute.AUTO -> when {
+            !headsetConnected -> InterpreterOutputDevice.SPEAKER
+            speaker == InterpreterSpeaker.PARTNER -> InterpreterOutputDevice.EARPHONE
+            else -> InterpreterOutputDevice.SPEAKER
+        }
+    }
+}
+
 /** One exchanged utterance: the Korean line and the partner-language line of the same turn. */
 data class InterpreterTurn(
     val korean: String,
@@ -67,6 +119,10 @@ data class InterpreterUiState(
     val partnerRotated: Boolean = true,
     val phoneMicFirst: Boolean = true,
     val quiet: Boolean = false,
+    /** 🌐 v6 출력 경로(화면 칩): 내 번역 → 폰 스피커, 상대 번역 → 이어폰. */
+    val output: InterpreterOutputRoute = InterpreterOutputRoute.AUTO,
+    /** 이어폰(블루투스·유선)이 붙어 있는지. 있으면 상대 번역이 이어폰으로 간다. */
+    val headsetConnected: Boolean = false,
     /** Finished turns, oldest first (at most [InterpreterTurns.DEFAULT_MAX_TURNS]). */
     val turns: List<InterpreterTurn> = emptyList(),
     /** The turn being spoken now, Korean side and partner side. */
@@ -299,6 +355,26 @@ object InterpreterMode {
     var phoneMicFirstOutput: Boolean = true
         private set
 
+    /** 🌐 v6 출력 경로. [GeminiLiveAudioIo] 가 번역 덩어리마다 읽는다. */
+    @Volatile
+    var outputRouteOutput: InterpreterOutputRoute = InterpreterOutputRoute.AUTO
+        private set
+
+    /**
+     * 지금 나가는 번역의 화자. 입력 전사의 문자(한글/외국어)로 정해지고, 번역 오디오가 이 값에 따라
+     * 폰 스피커·이어폰으로 나뉜다. 아직 모르면 null 이고 그때는 폰 스피커가 기본이다.
+     */
+    @Volatile
+    var outputSpeakerOutput: InterpreterSpeaker? = null
+        private set
+
+    /**
+     * 통역 시작·종료를 오디오 경로에 알린다. 마이크를 새 경로(폰 마이크 ↔ 이어폰)로 다시 열게 하는
+     * 훅이며, 살아 있는 Live 세션(GeminiLiveClient)이 등록한다.
+     */
+    @Volatile
+    var audioRouteListener: (() -> Unit)? = null
+
     fun isActive(): Boolean = active
 
     /** The language chip the user last chose (stored; ENGLISH before the first choice). */
@@ -318,6 +394,11 @@ object InterpreterMode {
         AssistantPrefs.Interpreter.quiet[context.applicationContext]
     }.getOrDefault(false)
 
+    /** 🌐 출력 경로(저장된 값; AUTO 가 기본). */
+    fun output(context: Context): InterpreterOutputRoute = runCatching {
+        InterpreterOutputRoute.fromId(AssistantPrefs.Interpreter.output[context.applicationContext])
+    }.getOrDefault(InterpreterOutputRoute.AUTO)
+
     /** Enters the mode (voice command or the 🌐 button); the split screen appears at once. */
     fun activate(context: Context) = activate(context, language(context))
 
@@ -328,6 +409,8 @@ object InterpreterMode {
         active = true
         quietOutput = quiet(context)
         phoneMicFirstOutput = phoneMicFirst(context)
+        outputRouteOutput = output(context)
+        outputSpeakerOutput = null
         turns.reset()
         // 🎙 저장은 필요할 때만: 저장을 켜지 않았으면 녹음(.wav)도 기록(.md)도 만들지 않는다.
         val recording = if (wasActive) _state.value.recording else autoSave(context)
@@ -339,6 +422,7 @@ object InterpreterMode {
         }
         publish(
             active = true,
+            output = outputRouteOutput,
             recording = recording,
             // 지난 통역의 저장 안내가 새 통역 화면에 남지 않게 비운다.
             notice = "",
@@ -348,6 +432,8 @@ object InterpreterMode {
                 else -> System.currentTimeMillis()
             },
         )
+        // 통역은 폰 마이크·폰 스피커를 함께 쓴다: 마이크를 새 경로로 다시 연다.
+        notifyAudioRoute()
     }
 
     /** 🎙 통역 저장 설정(기본 꺼짐): 통역을 시작할 때부터 녹음·기록할지. */
@@ -399,9 +485,12 @@ object InterpreterMode {
         // 화면이 지운 마지막 교환까지 기록에 남기도록 스냅샷을 먼저 떠 둔다.
         val snapshot = turns.snapshot()
         active = false
+        outputSpeakerOutput = null
         turns.reset()
         publish(active = false, recording = false, recordingStartedAtMs = 0L, notice = "")
         InterpreterRecording.finish(context, snapshot.korean, snapshot.foreign, snapshot.speaker)
+        // 통역이 끝나면 통신(이어폰) 라우트와 이어폰 마이크로 돌아간다.
+        notifyAudioRoute()
     }
 
     /** 📝 요약 저장: 세션을 끝내지 않고 지금까지의 기록·음성·요약을 Documents/W630_Memos 에 남긴다. */
@@ -444,18 +533,45 @@ object InterpreterMode {
         publish(quiet = quiet)
     }
 
+    /** 🌐 출력 경로 칩: 내 번역은 상대에게(폰 스피커) / 상대 번역은 나에게(이어폰). */
+    fun setOutput(context: Context, route: InterpreterOutputRoute) {
+        runCatching { AssistantPrefs.Interpreter.output[context.applicationContext] = route.id }
+        outputRouteOutput = route
+        publish(output = route)
+    }
+
+    /** 출력 칩을 눌렀을 때: AUTO → 모두 폰 스피커 → 모두 이어폰 → AUTO. */
+    fun toggleOutput(context: Context) = setOutput(context, _state.value.output.next())
+
+    /** [GeminiLiveAudioIo] 가 이어폰 연결 상태를 화면 칩에 알린다(바뀔 때만 상태를 갱신). */
+    fun setHeadsetConnected(connected: Boolean) {
+        if (_state.value.headsetConnected == connected) return
+        _state.value = _state.value.copy(headsetConnected = connected)
+    }
+
+    private fun notifyAudioRoute() {
+        runCatching { audioRouteListener?.invoke() }
+    }
+
     /** One transcription fragment from Live; ignored unless the mode is on. */
     fun onTranscript(input: Boolean, text: String) {
         if (!active || text.isBlank()) return
         if (input) turns.onInputDelta(text) else turns.onOutputDelta(text)
-        publishTranscript()
+        val snapshot = turns.snapshot()
+        // 이번 교환의 화자가 정해지면 그 방향으로 오디오를 보낸다(모르면 폰 스피커 유지).
+        snapshot.speaker?.let { outputSpeakerOutput = it }
+        publishTranscript(snapshot)
     }
 
     /** Gemini finished speaking its translation. */
     fun onTurnComplete() {
         if (!active) return
         val completed = turns.complete()
-        if (completed != null) InterpreterRecording.onTurn(completed)
+        if (completed != null) {
+            InterpreterRecording.onTurn(completed)
+            // 번역이 끝났다: 다음 발화의 입력 전사가 화자를 다시 정할 때까지 기본(폰 스피커)으로 둔다.
+            outputSpeakerOutput = null
+        }
         publishTranscript()
     }
 
@@ -472,16 +588,17 @@ object InterpreterMode {
     fun refreshFromStore(context: Context) {
         quietOutput = quiet(context)
         phoneMicFirstOutput = phoneMicFirst(context)
+        outputRouteOutput = output(context)
         publish(
             language = language(context),
             partnerRotated = partnerRotated(context),
             phoneMicFirst = phoneMicFirst(context),
             quiet = quiet(context),
+            output = outputRouteOutput,
         )
     }
 
-    private fun publishTranscript() {
-        val snapshot = turns.snapshot()
+    private fun publishTranscript(snapshot: InterpreterTurns.Snapshot = turns.snapshot()) {
         _state.value = _state.value.copy(
             turns = snapshot.turns,
             liveKorean = snapshot.korean,
@@ -495,6 +612,7 @@ object InterpreterMode {
         partnerRotated: Boolean = _state.value.partnerRotated,
         phoneMicFirst: Boolean = _state.value.phoneMicFirst,
         quiet: Boolean = _state.value.quiet,
+        output: InterpreterOutputRoute = _state.value.output,
         recording: Boolean = _state.value.recording,
         recordingStartedAtMs: Long = _state.value.recordingStartedAtMs,
         notice: String = _state.value.notice,
@@ -505,6 +623,7 @@ object InterpreterMode {
             partnerRotated = partnerRotated,
             phoneMicFirst = phoneMicFirst,
             quiet = quiet,
+            output = output,
             recording = recording,
             recordingStartedAtMs = recordingStartedAtMs,
             notice = notice,
