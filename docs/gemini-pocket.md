@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `6` / `1.0.5` (v6, 2026-12-17) |
+| versionCode / versionName | `7` / `1.0.6` (v7, 2026-12-17) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -50,8 +50,10 @@ Live 아래에 안경 대시보드가 깔리지 않고 뒤로 가면 포켓 홈�
   `AudioSessionCoordinator`/`BluetoothCommunicationRoute`가 SCO(또는 Android 12+ 통신 기기)로
   자동 라우팅합니다. 안경 BLE 연결 여부와 무관합니다.
 - Live 화면 상단에도 `🎧/📱` 오디오 경로 칩을 두어 세션 중에도 확인할 수 있습니다.
-- **🌐 마주보기 통역(v6)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
-  내 번역은 **폰 스피커**, 상대 번역은 **A2DP 이어폰**으로 나눠 보냅니다. 아래 v6 절 참고.
+- **🌐 마주보기 통역(v6 → v7)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
+  내 번역은 **폰 스피커**, 상대 번역은 **A2DP 이어폰**으로 나눠 보냅니다. v7부터 폰 스피커 출력은
+  OS 통화 스피커폰 경로(`MODE_IN_COMMUNICATION` + `setCommunicationDevice(TYPE_BUILTIN_SPEAKER)`)로
+  강제하므로 A2DP 이어폰이 붙어 있어도 이어폰으로 새지 않습니다. 아래 v6·v7 절 참고.
 
 ## 크기
 
@@ -382,6 +384,76 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   들어오는지 ② 폰 마이크가 탁자 건너편 목소리를 잡는지 ③ 이어폰이 A2DP 출력으로 잡히는지(일부 단말은 SCO만
   노출 → 이때는 상대 번역도 폰 스피커로 나온다) ④ 스피커 재생 중 내 목소리가 잘리지 않는지
   ⑤ 출력 칩 3단계 전환이 다음 통역에도 유지되는지.
+
+## v7 (2026-12-17) — 🌐 통역 폰 스피커를 OS 통화 스피커폰 경로로 강제 (v6 실기 "내말 번역이 여전히 이어폰으로 들림")
+
+성종님이 v6 실기 테스트 후 제보했습니다: **"내말 번역이 여전히 이어폰으로 들림"**. v6은 스피커 트랙을
+`USAGE_MEDIA` + `setPreferredDevice(TYPE_BUILTIN_SPEAKER)` 로 만들었지만, 블루투스 A2DP 이어폰이 붙은
+삼성 갤럭시(One UI)에서는 OS(`AudioPolicyManager`)가 `setPreferredDevice` 를 무시하고 A2DP 로 보내 버립니다.
+폰 스피커로 **100% 확실하게** 내보내려면 OS 의 **통화 스피커폰 경로**를 써야 합니다.
+
+### 1) 폰 스피커 덩어리 (`InterpreterOutputDevice.SPEAKER`) — `engageSpeakerphone()`
+
+- `audioManager.mode = MODE_IN_COMMUNICATION` → Android 12+(API 31+)은
+  `availableCommunicationDevices` 에서 `TYPE_BUILTIN_SPEAKER` 를 찾아 `setCommunicationDevice(speaker)`.
+  이전 선택(이어폰 SCO 등)이 남아 있거나 OS 가 스피커 덩어리를 다른 장치로 보냈으면(`routedDevice` 확인)
+  `clearCommunicationDevice()` 후 다시 지정합니다.
+- 레거시·보조: `@Suppress("DEPRECATION") isSpeakerphoneOn = true`.
+- 폰 스피커 트랙은 **`USAGE_VOICE_COMMUNICATION` + `CONTENT_TYPE_SPEECH`** 로 만들고 `setPreferredDevice(스피커)` 도
+  함께 겁니다. `MODE_IN_COMMUNICATION` 이면 통화 우선권을 쥔 앱의 통신 장치 선택이 최우선이라, 이 경로는
+  통화 중 스피커폰을 켠 것과 같아 이어폰으로 새지 않습니다.
+- **블루투스 SCO 는 절대 잡지 않습니다** — 통신 장치에 들어가는 것은 오직 `TYPE_BUILTIN_SPEAKER` 입니다.
+- 통신 장치를 바꾼 직후 오디오 플링거가 경로를 옮기는 시간만큼(40ms) 그 덩어리에서만 기다려 첫 음절을 잃지 않습니다.
+  전화 통화 중(`MODE_IN_CALL`)이면 이 경로를 건드리지 않습니다.
+
+### 2) 상대 번역 덩어리 (`InterpreterOutputDevice.EARPHONE`)
+
+- `USAGE_MEDIA` 트랙 + `setPreferredDevice(A2DP 이어폰)` 은 v6 그대로입니다(A2DP 미디어 경로는 통신 모드·통신 장치와 무관).
+- 스피커폰 해제는 **폰 스피커 버퍼가 다 나간 뒤**에 합니다: `speakerEchoGate.playbackEndsAt()` + 120ms
+  뒤에 `isSpeakerphoneOn = false` · `clearCommunicationDevice()` · `mode = MODE_NORMAL`(직전 모드로 복원).
+  즉시 풀면 마지막 0.3초가 이어폰으로 튀기 때문입니다. `idlePlayback()` · `interruptPlayback()`(버퍼 폐기) ·
+  통역 종료(`restartAudioInput` → `releaseInterpreterSpeaker()`) · 세션 종료에서도 원상복구합니다.
+
+### 3) 마이크(폰 내장 유지)
+
+- `startPhoneInput()` 은 통역(폰 마이크 우선)일 때 **`VOICE_RECOGNITION`** 으로 열고
+  `setPreferredDevice(TYPE_BUILTIN_MIC)` 를 겁니다(통화 모드가 잠깐 켜져도 이어폰 마이크로 안 끌려가게).
+  통역 중에는 `AudioSessionHandle.leaveRoute()` 로 SCO/헤드셋 통신 라우트를 잡지 않은 상태를 유지합니다.
+
+### 4) 화자 판별·로그
+
+- `InterpreterOutputRouting` 그대로: 확실히 `PARTNER` 이고 이어폰이 있을 때만 이어폰, `ME`/`null`(첫 덩어리가
+  전사보다 먼저 오는 경우)은 폰 스피커. v7은 이 기본값이 실제로 폰 스피커로 나가도록 만든 것이 핵심입니다.
+- 실제 적용 경로를 로그에 남깁니다: `Interpreter speaker route engaged → mode=3,comm=BUILTIN_SPEAKER,set=true speakerphone=true`,
+  덩어리마다 `Interpreter SPEAKER audio routed=BUILTIN_SPEAKER mode=3 commDevice=BUILTIN_SPEAKER speakerphone=true`
+  (바뀔 때만). `routedDevice` 가 스피커가 아니면 다음 덩어리에서 자동으로 다시 잡습니다.
+
+### 5) 권한·회귀
+
+- `setSpeakerphoneOn`/`setMode` 는 **일반 권한 `MODIFY_AUDIO_SETTINGS`** 가 필요해 매니페스트에 추가했습니다
+  (설치 시 자동 허용, 민감 권한 13종에는 없음). 이 권한이 없으면 `setSpeakerphoneOn` 이 조용히 무시됩니다.
+- 민감 권한 0건, `w630-v60` 브랜치 보존, v5·v6 기능과 UI/UX 그대로. 순수 함수 `InterpreterOutputRouting` 단위 테스트 유지.
+
+### v7 빌드 기록
+
+- run [50037197316](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50037197316) **success**
+  (2026-12-17T10:59:53Z → 11:06:15Z, 6분 21초), 코드 `c716c19d`, versionCode **7**, versionName **1.0.6**.
+- APK `downloads/gemini-pocket/app-debug-v7.apk`, **153,084,044 bytes (146.0 MB)**,
+  SHA256 `eeb10652ebabebc416a22246c37163d7a91b40a1f79920d31945002d28a449ab`.
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v7.apk` **PASS**: 패키지 `com.joynet.geminipocket`,
+  versionCode 7 / versionName 1.0.6, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**,
+  `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB(llama·vlc 0개),
+  백업 제외 7/14·시크릿 prefs 4/4, v5 매니페스트 5/5(`foregroundServiceType=0xA0`)·위젯 리소스 2/2·
+  Live 레이아웃 버튼 문구 7/7 유지, DEX 문자열 v5 32종 + v6 10종 + **v7 12종**
+  (`engageSpeakerphone`·`releaseSpeakerphone`·`releaseSpeakerphoneAfterTail`·`releaseInterpreterSpeaker`·
+  `communicationSpeakerDevice`·`getAvailableCommunicationDevices`·`setCommunicationDevice`·
+  `clearCommunicationDevice`·`isSpeakerphoneOn`·`Interpreter speaker route engaged`·` audio routed=`·
+  `BUILTIN_SPEAKER`) 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T11:06:14Z**.
+- **실기 미검증**: ① 이어폰을 낀 채 통역 → 내 한국어의 외국어 번역이 폰 스피커로, 상대 외국어의 한국어 번역이
+  이어폰으로 나뉘는지 ② 스피커 재생 중 반대편 목소리가 되들어가 재번역되지 않는지 ③ 통역을 끄면 일반 모드의
+  이어폰 마이크·SCO 라우트로 정상 복귀하는지 ④ 통화와 겹칠 때 이 경로를 건드리지 않는지.
+  참고: 폰 스피커 출력이 통화 사용량(`USAGE_VOICE_COMMUNICATION`)이라 볼륨은 미디어가 아니라 **통화 볼륨**을 따릅니다.
 
 ## 빌드
 
