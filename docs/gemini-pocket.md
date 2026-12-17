@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `8` / `1.0.7` (v8, 2026-12-17) |
+| versionCode / versionName | `9` / `1.0.8` (v9, 2026-12-17) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -50,13 +50,14 @@ Live 아래에 안경 대시보드가 깔리지 않고 뒤로 가면 포켓 홈�
   `AudioSessionCoordinator`/`BluetoothCommunicationRoute`가 SCO(또는 Android 12+ 통신 기기)로
   자동 라우팅합니다. 안경 BLE 연결 여부와 무관합니다.
 - Live 화면 상단에도 `🎧/📱` 오디오 경로 칩을 두어 세션 중에도 확인할 수 있습니다.
-- **🌐 마주보기 통역(v6 → v7 → v8)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
+- **🌐 마주보기 통역(v6 → v7 → v8 → v9)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
   내 번역은 **폰 스피커**, 상대 번역은 **A2DP 이어폰**으로 나눠 보냅니다. v7부터 폰 스피커 출력은
   OS 통화 스피커폰 경로(`MODE_IN_COMMUNICATION` + `setCommunicationDevice(TYPE_BUILTIN_SPEAKER)`)로
   강제하므로 A2DP 이어폰이 붙어 있어도 이어폰으로 새지 않습니다. v8부터는 **화자가 확정되기 전의
-  번역 오디오를 최대 600ms 모아 두었다가**(`InterpreterAudioHold`) 화자가 정해지는 즉시 그 방향으로
-  내보내므로, 상대 영어의 한국어 번역이 폰 스피커로 새지 않고 처음부터 이어폰으로만 나갑니다.
-  아래 v6·v7·v8 절 참고.
+  번역 오디오를 모아 두었다가**(`InterpreterAudioHold`) 화자가 정해지는 즉시 그 방향으로 내보내므로,
+  상대 영어의 한국어 번역이 폰 스피커로 새지 않고 처음부터 이어폰으로만 나갑니다. v9는 그 대기 상한을
+  **600ms → 2.5초(240KB)**로 늘리고, 이어폰 덩어리에서 **스피커 꼬리를 기다리지 않고 스피커폰 경로를 즉시
+  해제**하며 이어폰 트랙이 폰 스피커로 잡히면 경로를 다시 겁니다. 아래 v6·v7·v8·v9 절 참고.
 
 ## 크기
 
@@ -527,6 +528,76 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
 - **실기 미검증**: ① 이어폰을 낀 채 상대가 영어로 말할 때 한국어 번역이 **처음부터 이어폰으로만** 들리는지
   ② 내가 한국어로 말할 때는 그대로 폰 스피커로 나가는지 ③ 화자가 늦게 잡히는 발화에서 0.6초 이내 지연만
   생기고 문장이 잘리거나 순서가 뒤바뀌지 않는지 ④ 인터럽트·통역 종료 뒤에 남은 번역이 뒤늦게 나오지 않는지.
+
+## v9 (2026-12-17) — 🌐 통역 대기 상한 2.5초 + 이어폰 전환 시 스피커폰 즉시 해제·라우팅 복구 (v8 실기 "이어폰으로 안들리고 바로 폰 스피커로 들림")
+
+성종님이 v8 실기 테스트 후 제보했습니다: **"이어폰으로 안들리고 바로 폰 스피커로 들림"**(상대방 영어의
+한국어 번역이 이어폰이 아니라 폰 스피커로 나옴). 화면 자막은 "정상으로 뜬거 같아요" — 화자 판별
+자체는 맞게 되고 있었습니다. 원인은 두 가지 타이밍입니다.
+
+1. `InterpreterAudioHold` 의 안전 상한 **600ms** 가 짧았습니다. Gemini Live 의
+   `inputAudioTranscription`/`outputAudioTranscription` 은 번역 오디오가 시작된 뒤 **0.7~1.5초**에
+   도착하는 경우가 흔합니다. 그러면 600ms 가 지나는 순간 `Reason.TIMEOUT` 폴백이 `SPEAKER` 로 나가
+   `engageSpeakerphone()` 이 켜지고, 폰 스피커 경로가 살아 있는 동안 이어폰 트랙까지 폰 스피커로
+   끌려갔습니다.
+2. v8 `releaseSpeakerphoneForEarphone()` 은 `speakerEchoGate.playbackEndsAt()` 가 지나지 않았다는
+   이유로 `releaseSpeakerphone()` 을 `releaseSpeakerphoneAfterTail()` 로 미뤘습니다. 그 사이
+   `MODE_IN_COMMUNICATION + isSpeakerphoneOn = true + 통신 장치(BUILTIN_SPEAKER)` 가 살아 있으면
+   삼성 갤럭시(One UI)가 `USAGE_MEDIA` 인 `earphoneTrack` 까지 폰 스피커로 라우팅합니다.
+
+### 1) 대기 버퍼 타임아웃·용량 확대 — `InterpreterAudioHold.kt`
+
+- `DEFAULT_MAX_HOLD_MS` **600ms → 2_500ms(2.5초)**, `DEFAULT_MAX_HOLD_BYTES` **64KB → 240 × 1024(240KB,
+  약 5초분 24kHz PCM16)**. 화자를 모르는 동안 폰 스피커 폴백이 먼저 터질 여지를 없했습니다.
+- 자막(`onTranscript`)이 도착하면 2.5초를 기다리지 않고 즉시 `SPEAKER_RESOLVED` 로 flush 되므로, 정상
+  발화에서는 0.7~1.5초 안에 이어폰으로 재생되고 **0.6초 만에 폰 스피커로 새는 경로가 사라졌습니다**.
+  2.5초·240KB 는 „끝내 화자를 모르는” 발화(잡음·짧은 감탄사)에서만 쓰는 안전 상한입니다.
+- `InterpreterAudioHoldTest`: 600ms 경계 테스트를 **2.5초 경계**로 갱신(`5_000` 기준 `7_499` 미만료 /
+  `7_500` 만료, `waitMs` 2_500 → 1 → 0), 기본값 단언(2_500ms·240KB), 2초분(96KB) 대기 지속,
+  240KB 바이트 상한이 시간보다 먼저 flush 하는지 테스트를 추가했습니다.
+
+### 2) 이어폰 출력 시 무조건 스피커폰 즉시 해제 — `GeminiLiveAudioIo.kt`
+
+- `releaseSpeakerphoneForEarphone()`: PARTNER 번역(이어폰 출력)이 시작될 때는 `speakerEchoGate` 를
+  기다리지 않고 **무조건 즉시** `releaseSpeakerphone()`(`isSpeakerphoneOn = false` →
+  `clearCommunicationDevice()` → `audioManager.mode = MODE_NORMAL`). 남은 `speakerTrack` 버퍼가 있으면
+  `pause()` + `flush()` 로 먼저 정리하고 `speakerEchoGate.onPlaybackFlushed()` 로 마이크 차단도 해제.
+- `cutSpeakerResidueForEarphone()` (신규): 같은 턴에서 2.5초 `TIMEOUT` 폴백이 먼저 폰 스피커로 나간
+  뒤에도, **뒤늦게 PARTNER 가 확정되는 순간** `speakerTrack` 을 pause/flush 하고 `releaseSpeakerphone()`
+  으로 이어폰 경로를 확보합니다(`onSpeakerResolved(PARTNER)` → 이 후크 → 대기 버퍼 flush 순서).
+- `recoverEarphoneRoute()` (신규): `logRoutedDevice` 에서 `speaker == false` 인데
+  `track.routedDevice?.type == TYPE_BUILTIN_SPEAKER` 로 잡혔으면① `releaseSpeakerphone()` 을 한 번 더
+  강제 실행하고 ② `earphoneTrack.setPreferredDevice(earphoneOutput())` 을 재적용하며 ③ 그래도 다음
+  덩어리까지 폰 스피커로 잡히면 `earphoneRouteNeedsRebuild` 로 **이어폰 트랙을 재생성**합니다(한 세션
+  `MAX_EARPHONE_ROUTE_RECOVERIES = 4` 회 상한, 이어폰 장치 변경·재생 해제 때 카운터 리셋).
+- 로그: `Interpreter earphone chunk cuts the remaining phone-speaker audio`,
+  `Interpreter PARTNER confirmed: phone-speaker residue stopped, earphone route taken`,
+  `Interpreter earphone chunk left for the phone speaker (mode=… commDevice=… speakerphone=…)`,
+  `Interpreter EARPHONE route re-asserted preferred=… device=…`.
+
+### 3) 그대로 유지한 것
+
+- v5~v8 기능·UI/UX, `ME` → 폰 스피커 강제(통화 스피커폰 경로), 폰 내장 마이크 `VOICE_RECOGNITION`,
+  출력 칩 3단계(AUTO → 모두 폰 스피커 → 모두 이어폰), `speakerEchoGate`, 13종 민감 권한 **0건**,
+  `w630-v60` 브랜치 보존. CI 는 `assembleDebug` 만 돌리므로 단위 테스트는 CI 에서 실행되지 않습니다.
+
+### v9 빌드 기록
+
+- run [50063985437](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50063985437) **success**
+  (2026-12-17T13:28:30Z 시작, build 13:28:35Z → 13:36:27Z, 7분 52초), 코드 `c2210a90`, versionCode **9**, versionName **1.0.8**.
+- APK `downloads/gemini-pocket/app-debug-v9.apk`, **153,100,432 bytes (146.0 MB)**,
+  SHA256 `d87696144b902e0786ff94fc3dc9698d393e6932651ae898bae160ece4bb03d0`.
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v9.apk` **PASS**(기대값 9 / 1.0.8 + DEX v9 7종):
+  패키지 `com.joynet.geminipocket`, versionCode 9 / versionName 1.0.8, 런처 1개(`.ui.pocket.PocketHomeActivity`),
+  서명 `acd8de4a…3a6295` **MATCH**, `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB
+  (llama·vlc 0개), 백업 제외 7/14·시크릿 prefs 4/4, v5 매니페스트 5/5(`foregroundServiceType=0xA0`)·위젯 2/2·
+  Live 레이아웃 버튼 문구 7/7 유지, DEX 문자열 v5 32 + v6 10 + v7 12 + v8 11 + **v9 7종**
+  (`cutSpeakerResidueForEarphone`·`recoverEarphoneRoute`·`earphoneRouteNeedsRebuild` 및 새 복구 로그 4종) 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T13:36:27Z**.
+- **실기 미검증**: ① 이어폰을 낀 채 상대가 영어로 말할 때 한국어 번역이 처음 음절부터 이어폰으로만 들리는지
+  ② 내가 한국어로 말할 때 번역은 그대로 폰 스피커로 가는지 ③ 화자가 늦게 잡히는 발화에서 2.5초 안쪽 지연만
+  생기고 문장이 잘리거나 순서가 뒤바뀌지 않는지 ④ 낑겨 쓰는 중간에 말이 끼면(인터럽트) 남은 번역이 뒤늦게
+  나오지 않는지.
 
 ## 빌드
 
