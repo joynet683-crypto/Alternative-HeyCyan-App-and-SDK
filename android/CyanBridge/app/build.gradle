@@ -113,8 +113,11 @@ android {
         // 검증된 START_OF_ACTIVITY_INTERRUPTS 하나로 통일하고, 듣기 모드에서 통신(VOICE_COMMUNICATION) 재생
         // 트랙을 열지 않아 이어폰·마이크 경로 충돌을 없앴다. ListenOverlay 머리말에 연결 상태 배지
         // (연결 중 / 듣는 중 / 연결 오류 + 사유)와 "다시 시작" 단추를 넣어 지금 상태가 바로 보이게 했다.
-        versionCode = 11
-        versionName = "1.0.10"
+        // 2026-12-18 (v12): Live 첫 턴에 자동으로 나오던 🍳 오늘의 추천 레시피 안내를 없앴다. 어떤 모드로
+        // 시작해도(동시통역 듣기·마주보기 통역·질문 포함) 세션이 스스로 레시피를 말하지 않고, 사용자가 🍳 오늘의
+        // 레시피 버튼을 눌렀을 때만 나온다. 설정의 '자동 안내' 스위치와 하루 한 번 발송 상태는 함께 걷어냈다.
+        versionCode = 12
+        versionName = "1.0.11"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }

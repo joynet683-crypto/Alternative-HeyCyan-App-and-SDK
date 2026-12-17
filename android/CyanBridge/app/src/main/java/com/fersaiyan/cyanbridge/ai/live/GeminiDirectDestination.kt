@@ -126,7 +126,6 @@ class GeminiDirectDestination : NavScreen() {
         val phoneCameraLive: Boolean = true,
         /** 🌐 통역 시 음성·대화 자동 저장(기본 꺼짐): 통역을 시작할 때부터 저장할지. */
         val interpreterAutoSave: Boolean = false,
-        val autoRecipe: Boolean = true,
         /** 🧠 개인 기억 (P19): 메모·회의 요약·풀이 노트를 세션에 넣고 search_my_notes 로 찾는다. */
         val personalMemory: Boolean = true,
         val memoryCount: Int = 0,
@@ -232,7 +231,6 @@ class GeminiDirectDestination : NavScreen() {
             idleSleepMinutes = AssistantSecretary.idleSleepMinutes(context),
             phoneCameraLive = PhoneCameraLive.isEnabled(context),
             interpreterAutoSave = InterpreterMode.autoSave(context),
-            autoRecipe = RecipeGuide.autoEnabled(context),
             personalMemory = PersonalMemory.isEnabled(context),
             navVoice = VoiceNavGuide.isVoiceEnabled(context),
             lastMemoPath = AssistantSecretary.lastMemoPath(context),
@@ -1212,21 +1210,11 @@ class GeminiDirectDestination : NavScreen() {
             // ── 🍳 요리 안내 ──────────────────────────────────────────────────
             PluginSettingsSectionTitle("🍳 요리 안내")
             PluginSettingsCard {
-                PluginSwitchRow(
-                    label = "🍳 오늘의 추천 레시피 자동 안내",
-                    checked = screen.autoRecipe,
-                    onCheckedChange = {
-                        RecipeGuide.setAutoEnabled(applicationContext, it)
-                        refresh()
-                    },
-                )
                 Text(
-                    "Live를 시작할 때 하루 한 번, 시간대·계절·최근에 본 식재료에 맞는 오늘의 추천 레시피를 먼저 제안합니다. " +
-                        "지금은 ${RecipeGuide.timeSlot()}·${RecipeGuide.season()} 기준입니다.",
+                    "🍳 오늘의 레시피는 아래 버튼을 눌렀을 때만 나옵니다. Live를 시작해도 첫 턴에 자동으로 끼어들지 않습니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
                 Text(
                     "마트·냉장고의 재료를 비추면 보이는 재료로 바로 해 먹을 수 있는 한국 가정식 2~3가지를 추천하고, " +
                         "부족한 기본 재료는 1~2개만 알려 줍니다. 마음에 드는 요리는 \"메모해 줘\"로 W630_Memos에 저장됩니다.",

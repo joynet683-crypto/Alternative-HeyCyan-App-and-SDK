@@ -2193,14 +2193,8 @@ private class AndroidGeminiLiveSession(
                 if (digest.isNotBlank()) client.sendTextTurn(PersonalMemory.digestTurn(digest))
             }
         }
-        // 🍳 오늘의 추천 레시피: once a day, the first thing the session says — unless the user
-        // already opened Live with a question of their own.
-        if (queued == null && initialPrompt.isNullOrBlank() && initialImagePath.isNullOrBlank() &&
-            !InterpreterMode.isActive() && RecipeGuide.shouldAnnounceToday(context)
-        ) {
-            RecipeGuide.markAnnouncedToday(context)
-            client.sendTextTurn(RecipeGuide.dailyPrompt(context))
-        }
+        // 🍳 오늘의 추천 레시피 (v12): 세션이 시작해도 스스로 말을 걸지 않습니다. 🍳 오늘의 레시피
+        // 버튼을 눌렀을 때만 pendingPrompt로 한 턴 들어갑니다(그 처리는 위에 있습니다).
         // 📻 5분 복습 라디오 (v5): the session opens with today's review list as its first turn, so one
         // tap on the earphones starts a 3~5 minute show about the user's own wrong answers.
         if (queued == null && initialPrompt.isNullOrBlank() && initialImagePath.isNullOrBlank() &&

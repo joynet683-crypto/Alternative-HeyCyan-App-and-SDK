@@ -606,12 +606,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Listen
         if (ListenMode.isActive()) {
             client?.sendTextTurn(ListenPrompt.instruction(ListenMode.language(this)))
         }
-        // 🍳 오늘의 추천 레시피: once a day, before anything else is said — unless this session was
-        // started with a question of the user's own.
-        if (turns.isEmpty() && !InterpreterMode.isActive() && !ListenMode.isActive() && RecipeGuide.shouldAnnounceToday(this)) {
-            RecipeGuide.markAnnouncedToday(this)
-            client?.sendTextTurn(RecipeGuide.dailyPrompt(this))
-        }
+        // 🍳 오늘의 추천 레시피 (v12): 세션이 시작해도 스스로 말을 걸지 않습니다.
+        // 사용자가 🍳 오늘의 레시피 버튼(또는 말)로 실행할 때만 나옵니다.
         // 🧠 개인 기억 (P19): the newest stored notes, as one silent turn (glasses-button sessions too).
         if (PersonalMemory.isEnabled(this)) {
             serviceScope.launch {

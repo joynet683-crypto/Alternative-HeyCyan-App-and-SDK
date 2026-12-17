@@ -1,46 +1,16 @@
 package com.fersaiyan.cyanbridge.ai.live
 
-import android.content.Context
-import com.fersaiyan.cyanbridge.shared.prefs.AssistantPrefs
-import com.fersaiyan.cyanbridge.shared.prefs.get
-import com.fersaiyan.cyanbridge.shared.prefs.set
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * 🍳 요리 안내: what the AI secretary says when the user shows groceries or asks what to eat, plus the
- * once-a-day "오늘의 추천 레시피".
+ * 🍳 오늘의 레시피 prompt the user asks for with the button.
  *
- * The daily suggestion is a stored toggle plus the date it last ran, so it happens at most once a
- * day however many Live sessions are started (the phone screen and the glasses button share it).
+ * v12: the once-a-day suggestion that used to be sent automatically on the first turn of every Live
+ * session is gone — it cut into whatever mode the user actually started (interpreter, listen mode,
+ * a question of their own). The recipe now only comes when the user taps 🍳 오늘의 레시피.
  */
 object RecipeGuide {
-    /** The stored switch, on by default: one recipe a day is not an interruption. */
-    fun autoEnabled(context: Context): Boolean = runCatching {
-        AssistantPrefs.AssistantSecretary.autoRecipe[context.applicationContext]
-    }.getOrDefault(true)
-
-    fun setAutoEnabled(context: Context, enabled: Boolean) {
-        runCatching { AssistantPrefs.AssistantSecretary.autoRecipe[context.applicationContext] = enabled }
-    }
-
-    fun lastAnnouncedDate(context: Context): String = runCatching {
-        AssistantPrefs.AssistantSecretary.lastAutoRecipeDate[context.applicationContext]
-    }.getOrDefault("")
-
-    fun today(): String = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-
-    /** True when the switch is on and today has not been covered yet. */
-    fun shouldAnnounceToday(context: Context): Boolean =
-        autoEnabled(context) && lastAnnouncedDate(context) != today()
-
-    /** Records the day first, so a failed send never asks twice in one day. */
-    fun markAnnouncedToday(context: Context) {
-        runCatching { AssistantPrefs.AssistantSecretary.lastAutoRecipeDate[context.applicationContext] = today() }
-    }
-
     /** 아침 / 점심 / 저녁 / 야식 of the moment the prompt is built. */
     fun timeSlot(now: LocalDateTime = LocalDateTime.now()): String = when (now.hour) {
         in 5..10 -> "아침"
@@ -50,15 +20,6 @@ object RecipeGuide {
     }
 
     fun season(now: LocalDateTime = LocalDateTime.now()): String = NavigationMode.seasonOf(now.toLocalDate())
-
-    /** The turn sent when Live starts on a day with no recipe yet. */
-    fun dailyPrompt(context: Context): String {
-        val now = LocalDateTime.now()
-        return "[🍳 오늘의 추천 레시피] 지금은 ${now.monthValue}월 ${season(now)} ${timeSlot(now)} 시간대입니다. " +
-            "짧은 인사 뒤에 오늘의 추천 레시피 한 가지를 2문장으로만 제안하십시오: 요리 이름, 그리고 한 줄 이유" +
-            "(시간대·계절·최근에 본 식재료). 최근에 본 식재료를 쓰는 요리를 먼저 고르고, 없으면 ${season(now)} 집밥 중 " +
-            "15분 안에 되는 것을 고르십시오. 오늘 이미 다른 걸 먹었다고 하면 바꿔 주고, 요청 전에 조리법을 길게 읽지 마십시오."
-    }
 
     /** The 🍳 오늘의 레시피 button: a full suggestion with the three steps that matter. */
     fun quickPrompt(): String {
@@ -84,10 +45,4 @@ object RecipeGuide {
             "화면(횡단보도, 신호등, 표지판, 가게 간판, 계단, 공사, 차량)을 함께 판단해 다음 10~20미터에서 할 행동을 " +
             "한 문장으로 안내하십시오. 위험이 보이면 안내보다 먼저 알리고, 지어내지 말고 확실하지 않으면 주변에서 확인할 " +
             "것을 한 가지만 물으십시오. \"길안내 그만\", \"다 왔어\"라고 하면 stop_navigation을 호출하십시오."
-
-    /** `${timeSlot}에 어울리는` slot label used by the settings line and the help screen. */
-    fun describeNow(context: Context): String {
-        val now = LocalDateTime.now()
-        return String.format(Locale.KOREA, "%d월 %s %s · %s", now.monthValue, season(now), timeSlot(now), "하루 한 번 Live 시작 시")
-    }
 }
