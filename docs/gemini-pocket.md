@@ -684,6 +684,89 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   통역보다 짧은지(대기 버퍼 없음) ④ 영어 영화에서 배경음·음악에 통역이 끼어들지 않는지 ⑤ `💾 보관함
   저장` 파일이 보관함 개수·메모 폴더에 보이고, 종료 시 자동 저장되는지 ⑥ 화면의 🌐 통역은 예전 그대로인지.
 
+## v11 (2026-12-18) — 🎧 동시통역 듣기 실기 "전혀 안됨" 수정 (연결·무응답)
+
+성종님 제보: **"동시통역듣기 전혀 안됨. 재확인해봐요"** / **"화면은 열림"** — v10 패널은 열리는데 한국어
+통역 소리도 자막도 전혀 나오지 않았다. 🌐 마주보기 통역(v9)은 같은 폰에서 정상이었다.
+
+### 1) 원인 — 듣기 모드에만 넣었던 `activityHandling=NO_INTERRUPTION`
+
+`GeminiLiveProtocol.buildSetup()` 이 v10 에서 **듣기 모드로 시작한 세션에만**
+`realtimeInputConfig.activityHandling` 을 `"NO_INTERRUPTION"` 으로 보냈다(마주보기 통역·일반 Live 는
+`"START_OF_ACTIVITY_INTERRUPTS"`). 그 값이면 현재 Live 모델·엔드포인트가 setup 을 받아 주지 않아
+세션이 살아나지 못하고, 화면(자막 패널)만 열린 채 소리·자막이 전혀 없었다. 두 모드의 setup 차이는
+이 한 값뿐이었고, 마주보기 통역이 정상이었던 사실과 정확히 맞아떨어진다.
+
+- **수정**: `activityHandling` 은 마주보기 통역으로 검증된 **`START_OF_ACTIVITY_INTERRUPTS` 하나만** 쓴다.
+  "계속 들어오는 강연·영화 소리에 번역을 끊기지 않게 한다"는 동작은 프롬프트(`ListenPrompt`)가 맡는다.
+- **회귀 방지**: `GeminiLiveProtocolTest` 에 듣기 세션도 `START_OF_ACTIVITY_INTERRUPTS` 인지 확인하는
+  테스트를 넣고, `pocket-verify.py` 는 APK DEX 에 `NO_INTERRUPTION` 이 **없는지**까지 검사한다.
+
+### 2) 오디오 — 듣기 모드에서 통신(VOICE_COMMUNICATION) 재생 트랙을 열지 않는다
+
+`GeminiLiveAudioIo.startPhoneInput()` 은 세션마다 `startPlayback(USAGE_VOICE_COMMUNICATION)` 으로 통신
+재생 트랙을 함께 열었다. 듣기 모드의 소리는 이어폰 트랙(`USAGE_MEDIA`, `playListenChunk`)으로만 나가는데,
+통신 사용량 트랙이 같이 열리면 OS 가 통화 오디오 경로를 잡아 A2DP 이어폰 라우팅과 폰 내장 마이크
+경로를 흔들 수 있다(같은 이유로 마주보기 통역도 통신 라우트를 잡지 않는다).
+
+- **수정**: `ListenMode.isActive()` 이면 그 트랙을 만들지 않고 `Live listen input: no communication
+  playback track` 로그만 남긴다. 다른 모드·일반 Live 는 예전 그대로다.
+
+### 3) 화면 — 연결 상태 배지 + 다시 시작 (`ListenOverlay.kt`)
+
+v10 은 패널에 상태 표시가 없어 "연결 중"과 "아무 일도 없음"을 구별할 수 없었다. 머리말 아래에 작은
+배지를 넣었다.
+
+| 배지 | 뜻 |
+| --- | --- |
+| `연결 중…` | 토큰 요청·WebSocket 연결·재연결 중 |
+| `🟢 듣는 중` | setup 완료 — 마이크가 Gemini 로 가고 있다 |
+| `연결 오류` + 사유 | 세션이 오류로 끝났다(예: 마이크 초기화 실패) |
+| `세션 대기` | 아직 세션이 없다 |
+
+- 배지 옆 한 줄 안내도 상태별로 다르다: `첫 말을 기다리는 중입니다 · 소리가 들리면 첫 문장이 나옵니다`
+  (마이크·모델 모두 조용함) / `말소리는 들리는데 통역이 아직 없습니다 · 조금만 기다려 주세요`
+  (입력 전사만 도착) / 연결 중 안내 / 오류 사유.
+- `세션 대기`·`연결 오류` 일 때는 **[다시 시작]** 단추가 함께 뜬다. v10 은 패널이 Live 화면을 덮어
+  ▶ 시작을 누를 수 없어, 세션이 없으면 나가는 길밖에 없었다.
+- 상태는 `ListenMode.onLiveState(state, detail)`(화면 세션·안경 서비스가 함께 호출)와
+  `ListenMode.onAudioChunk()`(모델 통역 오디오 도착 표지)로 들어온다. `ListenUiState` 에
+  `phase` / `phaseDetail` / `modelSpoke` / `heardSpeech` 가 추가됐다.
+
+### 4) 프롬프트 — 더 짧고 분명하게 (`ListenPrompt`)
+
+"지금 들리는 외국어 말소리가 들리면 **망설이지 말고 즉시** 한국어로만 통역(첫 음절부터 번역) / 질문·대답·
+요약·설명·인사·감탄·해설 금지 / 줄이지 말고 처음부터 끝까지, 이름·숫자·금액·고유명사는 그대로 /
+알아듣지 못한 부분은 짐작하지 말 것 / 한국어·박수·배경음·음악만이면 조용히 기다리기 / 이 지시·이전
+대화에는 말하지 말 것 / '동시통역 그만'이면 `stop_simultaneous_listen`".
+
+### 5) 그대로 유지한 것
+
+- 🌐 마주보기 통역 v5~v9 동작(출력 칩 3단계·2.5초 화자 대기·스피커폰 경로·경로 복구) 전부 그대로.
+  듣기 모드 분기(`ListenMode.isActive()`)로만 갈라진다.
+- 13종 민감 권한 **0건**, 고정 서명키 `acd8de4a…3a6295`, `w630-v60` 브랜치 보존, v5~v10 기능·UI.
+- 단위 테스트: `GeminiLiveProtocolTest`(듣기 세션 activityHandling), `ListenModeTest`(v11 프롬프트 문구) 갱신.
+  CI 는 `assembleDebug` 만 돌리므로 테스트는 CI 에서 실행되지 않는다.
+
+### v11 빌드 기록
+
+- run [50084939184](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50084939184)
+  **success** (2026-12-17T15:11:01Z 시작 → 15:19:10Z, build 7분 23초), 코드 `985d4d94`,
+  versionCode **11**, versionName **1.0.10**.
+- APK `downloads/gemini-pocket/app-debug-v11.apk`, **153,215,188 bytes (146.1 MB)**,
+  SHA256 `7a0cf299f7231c2933bac429aeea2b61651fb9a3b01c897d854b77c2ff3c58da`.
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v11.apk` **PASS** (기대값 11 / 1.0.10,
+  DEX 문자열 105종): 패키지 `com.joynet.geminipocket`, 런처 1개, 서명 `acd8de4a…3a6295` **MATCH**,
+  `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB(llama·vlc 0),
+  백업 제외 7/14·시크릿 prefs 4/4, v5 매니페스트 5/5·위젯 2/2·Live 레이아웃 7/7 유지,
+  **`NO_INTERRUPTION` DEX 부재 OK**, v11 문자열 13종(`ListenSessionPhase`·`onLiveState`·`onAudioChunk`·
+  `modelSpoke`·`heardSpeech`·`동시통역 세션`·`듣는 중`·`연결 중`·`연결 오류`·`연결 실패:`·`다시 시작`·
+  `첫 말을 기다리는 중입니다`·`말소리는 들리는데 통역이 아직 없습니다`·`no communication playback track`) 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T15:18:59Z**.
+- **실기 확인 필요(성종님 폰)**: ① 홈 `🎧 동시통역 듣기` 카드 → 배지가 `연결 중…` → `🟢 듣는 중` 으로
+  바뀌는지 ② 영어 영상·강연에서 한국어 통역이 **이어폰으로만** 들리는지 ③ 자막이 원문+한국어로 쌓이는지
+  ④ 이어폰을 빼면 소리 없이 자막만 나오는지 ⑤ 배지가 `연결 오류`로 뜬다면 그 사유 문구.
+
 ## 빌드
 
 `ci/build-w630-apk.sh` 그대로: `Build W630 debug APK` 워크플로가 `main` 푸시에서 실행되고
