@@ -73,6 +73,10 @@ class AssistantToolRunner(
                 scope.launch { respond(saveMeetingSummary(args)) }
                 return true
             }
+            GeminiLiveTools.COPY_TO_CLIPBOARD -> {
+                scope.launch { respond(copyToClipboard(args)) }
+                return true
+            }
             GeminiLiveTools.SHOW_ORDER_CARD -> {
                 respond(showOrderCard(args))
                 return true
@@ -415,6 +419,59 @@ class AssistantToolRunner(
                 .put("result", "error")
                 .put("message", "회의 노트를 저장하지 못했습니다. 한 문장으로 알리고 대화를 계속하십시오.")
         }
+    }
+
+    /**
+     * 📋 텍스트·표 복사 (v5): the cleaned text/table goes on the clipboard (and into W630_Memos when the
+     * user asked for a copy to keep), and the answer carries what was copied for the spoken confirmation.
+     */
+    private suspend fun copyToClipboard(args: JSONObject): JSONObject {
+        val text = args.optString(GeminiLiveTools.COPY_TEXT_ARG)
+        if (text.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "복사할 텍스트가 비어 있습니다. 방금 정리한 내용을 text로 담아 다시 호출하세요.")
+        }
+        val title = args.optString(GeminiLiveTools.COPY_TITLE_ARG).trim().ifBlank { "텍스트" }
+        val copied = ClipboardCopy.copy(appContext, text, title)
+        if (copied <= 0) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "클립보드에 넣지 못했습니다. 한 문장으로 알리고 다시 시도하세요.")
+        }
+        AssistantFeedback.memoStored(appContext)
+        val wantSave = args.optBoolean(GeminiLiveTools.COPY_SAVE_ARG, false)
+        val savedPath = if (wantSave) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    MemoryLogWriter(appContext).save(
+                        summary = "$title 복사",
+                        keyPoints = text.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.take(MAX_KEY_POINTS).toList(),
+                        category = "text_copy",
+                        userIntent = "화면에서 읽은 글자를 복사해 보관",
+                    ).markdownPath
+                }.getOrElse { error ->
+                    Log.w(TAG, "copied text could not be stored: ${error.javaClass.simpleName}")
+                    ""
+                }
+            }
+        } else {
+            ""
+        }
+        if (savedPath.isNotBlank()) AssistantSecretary.recordMemoSaved(appContext, savedPath)
+        return JSONObject()
+            .put("result", "copied")
+            .put("characters", copied)
+            .put("title", title)
+            .put("saved_path", savedPath)
+            .put(
+                "message",
+                if (savedPath.isNotBlank()) {
+                    "클립보드에 복사하고 W630 메모에도 저장했습니다. 사용자에게 \"클립보드에 복사했어요. W630 메모에도 저장했어요.\"라고 한 문장만 말하세요."
+                } else {
+                    "클립보드에 복사했습니다. 사용자에게 \"클립보드에 복사했어요. 원하는 곳에 붙여넣으세요.\"라고 한 문장만 말하세요."
+                },
+            )
     }
 
     /**

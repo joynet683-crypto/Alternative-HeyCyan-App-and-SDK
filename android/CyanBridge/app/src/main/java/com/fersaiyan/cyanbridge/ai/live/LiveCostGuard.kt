@@ -98,7 +98,7 @@ object LiveCostGuard {
     fun timeLabel(minutes: Int): String = when (minutes) {
         TIME_UNLIMITED -> "무제한"
         TIME_STOP_15 -> "${TIME_STOP_15}분 자동 종료"
-        else -> "$TIME_ALERT_10분 알림"
+        else -> "${TIME_ALERT_10}분 알림"
     }
 
     /** `끔`, `3분`, `5분`. */

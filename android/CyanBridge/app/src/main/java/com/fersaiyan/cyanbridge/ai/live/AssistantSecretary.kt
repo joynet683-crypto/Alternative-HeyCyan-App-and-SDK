@@ -121,6 +121,20 @@ enum class AssistantMode(
         help = "외국어 메뉴판을 비추면 메뉴·가격·알레르기를 한국어로 읽어 주고, 고른 메뉴를 현지어 음성과 큰 글씨 카드로 대신 주문합니다.",
         currentModeLine = "현재 모드: 🍽️ 해외 메뉴판·주문. 메뉴판을 읽어 메뉴·특징·가격·알레르기를 한국어로 설명하고, 주문은 현지어 문장을 정해 show_order_card로 큰 글씨 카드를 띄운 뒤 그 문장을 그대로 말합니다.",
     ),
+    TEXT_COPY(
+        id = "TEXT_COPY",
+        label = "📋 텍스트·표 복사",
+        shortLabel = "📋 복사",
+        help = "심판 시간표·손글씨 메모·책 속 표를 비추면 깔끔한 텍스트나 마크다운 표로 정리해 클립보드에 바로 복사합니다.",
+        currentModeLine = "현재 모드: 📋 텍스트·표 복사. 화면에 보이는 글자·표를 읽어 깔끔한 텍스트나 마크다운 표로 정리하고, 요청이 오면 반드시 copy_to_clipboard로 클립보드에 넣습니다.",
+    ),
+    APPLIANCE_FIX(
+        id = "APPLIANCE_FIX",
+        label = "🔧 가전·차량 진단",
+        shortLabel = "🔧 진단",
+        help = "보일러·세탁기·에어컨 에러코드나 자동차 계기판 경고등을 비추면 뜻과 지금 할 조치·A/S 체크리스트를 순서대로 안내합니다.",
+        currentModeLine = "현재 모드: 🔧 가전·차량 진단. 에러코드·경고등을 읽어 기기·표시 의미를 밝힌 뒤, 안전·응급 조치와 A/S 상담 전 체크리스트를 1~2단계씩 안내합니다.",
+    ),
     ;
 
     companion object {
@@ -228,6 +242,27 @@ enum class AssistantMode(
             "주문" to MENU_ORDER,
             "주문 모드" to MENU_ORDER,
             "🍽️ 주문" to MENU_ORDER,
+            "TEXT_COPY" to TEXT_COPY,
+            "text_copy" to TEXT_COPY,
+            "COPY" to TEXT_COPY,
+            "COPY_TEXT" to TEXT_COPY,
+            "SCAN_COPY" to TEXT_COPY,
+            "텍스트 복사" to TEXT_COPY,
+            "텍스트·표 복사" to TEXT_COPY,
+            "표 복사" to TEXT_COPY,
+            "복사 모드" to TEXT_COPY,
+            "스켄 복사" to TEXT_COPY,
+            "📋 복사" to TEXT_COPY,
+            "APPLIANCE_FIX" to APPLIANCE_FIX,
+            "appliance_fix" to APPLIANCE_FIX,
+            "APPLIANCE" to APPLIANCE_FIX,
+            "ERROR_CODE" to APPLIANCE_FIX,
+            "DIAGNOSIS" to APPLIANCE_FIX,
+            "가전 진단" to APPLIANCE_FIX,
+            "가전·차량 진단" to APPLIANCE_FIX,
+            "에러코드" to APPLIANCE_FIX,
+            "고장 진단" to APPLIANCE_FIX,
+            "🔧 진단" to APPLIANCE_FIX,
             "MEETING_SUMMARY" to MEETING_SUMMARY,
             "MEETING" to MEETING_SUMMARY,
             "MEETING_SUMMARY_MODE" to MEETING_SUMMARY,
@@ -299,9 +334,8 @@ object AssistantPrompt {
         "STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, TUTOR_COACH=🎓 고등학생 1:1 과외, " +
         "MEETING_SUMMARY=📝 회의·칠판 요약, " +
         "SPEAKING_COACH=🎙️ 영어·면접 스피킹 코치, REVIEW_RADIO=📻 5분 복습 라디오, " +
-        "MENU_ORDER=🍽️ 해외 메뉴판·주문). " +
-        "도구가 성공하면 위의 한 문장만 말하십시오.\n" +
-        "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
+        "MENU_ORDER=🍽️ 해외 메뉴판·주문, TEXT_COPY=📋 텍스트·표 복사, APPLIANCE_FIX=🔧 가전·차량 진단). " +
+        "도구가 성공하면 위의 한 문장만 말하십시오.\n" +        "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
     /**
      * The mode-switch and failure lines every instruction ends with. The specialized modes carry their
@@ -314,7 +348,8 @@ object AssistantPrompt {
             "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, " +
             "TUTOR_COACH=🎓 고등학생 1:1 과외, MEETING_SUMMARY=📝 회의·칠판 요약, " +
             "SPEAKING_COACH=🎙️ 영어·면접 스피킹 코치, " +
-            "REVIEW_RADIO=📻 5분 복습 라디오, MENU_ORDER=🍽️ 해외 메뉴판·주문). " +
+            "REVIEW_RADIO=📻 5분 복습 라디오, MENU_ORDER=🍽️ 해외 메뉴판·주문, " +
+            "TEXT_COPY=📋 텍스트·표 복사, APPLIANCE_FIX=🔧 가전·차량 진단). " +
             "도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
             "말하십시오.\n" +
             "- 사용자가 \"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 자리에서 즉시 " +
@@ -342,6 +377,8 @@ object AssistantPrompt {
             AssistantMode.SPEAKING_COACH -> append(SpecializedModePrompts.SPEAKING_COACH)
             AssistantMode.REVIEW_RADIO -> append(SpecializedModePrompts.REVIEW_RADIO)
             AssistantMode.MENU_ORDER -> append(SpecializedModePrompts.MENU_ORDER)
+            AssistantMode.TEXT_COPY -> append(SpecializedModePrompts.TEXT_COPY)
+            AssistantMode.APPLIANCE_FIX -> append(SpecializedModePrompts.APPLIANCE_FIX)
             else -> {
                 append(SYSTEM_PROMPT)
                 append('\n')

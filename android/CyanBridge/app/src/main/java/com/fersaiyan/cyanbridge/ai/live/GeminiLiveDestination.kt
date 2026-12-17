@@ -204,7 +204,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
      */
     private val screenShareConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
-        if (result.resultCode == RESULT_OK && data != null) {
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
             startScreenShareNow(result.resultCode, data)
         } else {
             if (::statusView.isInitialized) statusView.text = "📺 화면 공유를 시작하지 않았습니다"
@@ -239,6 +239,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var meetingButton: MaterialButton
     private lateinit var speakingButton: MaterialButton
     private lateinit var menuButton2: MaterialButton
+    private lateinit var copyButton: MaterialButton
+    private lateinit var batchShotButton: MaterialButton
+    private lateinit var batchSummaryButton: MaterialButton
     private lateinit var screenShareButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
@@ -533,6 +536,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         meetingButton = findViewById(R.id.gemini_live_meeting)
         speakingButton = findViewById(R.id.gemini_live_speaking)
         menuButton2 = findViewById(R.id.gemini_live_menu)
+        copyButton = findViewById(R.id.gemini_live_copy)
+        batchShotButton = findViewById(R.id.gemini_live_batch_shot)
+        batchSummaryButton = findViewById(R.id.gemini_live_batch_summary)
         screenShareButton = findViewById(R.id.gemini_live_screenshare)
         modeButton.setOnClickListener { chooseAssistantMode() }
         whisperButton.setOnClickListener { askWhisperTerm() }
@@ -544,6 +550,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         speakingButton.setOnClickListener { askSpeakingSave() }
         // 🍽️ 해외 메뉴판·주문: 고른 메뉴를 현지어 큰 글씨 카드로 띄워 그대로 읽어 준다.
         menuButton2.setOnClickListener { askMenuOrderCard() }
+        // 📋 텍스트·표 복사: 지금 화면의 글자·표를 정리해 클립보드로.
+        copyButton.setOnClickListener { askTextCopy() }
+        // 📚 연속 다중 촬영 → 한 번에 요약 (v5).
+        batchShotButton.setOnClickListener { captureBatchPage() }
+        batchSummaryButton.setOnClickListener { summarizeBatch() }
+        updateBatchButtons()
         // 📺 화면 공유 코치: 시스템 화면 공유 승인 팝업 → mediaProjection 포그라운드 서비스로 캐처.
         screenShareButton.setOnClickListener { requestScreenShare() }
         updateScreenShareButton()
@@ -599,6 +611,15 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 // 🛡️ 세션 시간·요금 가드: 1분이 지났거나 제한에 다가가면 한 줄로 알린다.
                 val liveGuard by activity.guardLine.collectAsState()
                 if (liveGuard.isNotBlank()) LiveGuardChip(liveGuard)
+                // 📋 텍스트·표 복사: 복사 직후 몇 초간만 결과 칩을 보여 준다.
+                val copiedLine by ClipboardCopy.last.collectAsState()
+                LaunchedEffect(copiedLine) {
+                    if (copiedLine.isNotBlank()) {
+                        delay(8_000L)
+                        ClipboardCopy.clear()
+                    }
+                }
+                if (copiedLine.isNotBlank()) LiveGuardChip(copiedLine)
                 if (tutorActive) {
                     TutorStudyPanel(
                         state = tutorState,
@@ -794,6 +815,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         if (::menuButton2.isInitialized) {
             menuButton2.visibility = if (mode == AssistantMode.MENU_ORDER) View.VISIBLE else View.GONE
         }
+        if (::copyButton.isInitialized) {
+            copyButton.visibility = if (mode == AssistantMode.TEXT_COPY) View.VISIBLE else View.GONE
+        }
         if (mode != AssistantMode.MENU_ORDER) MenuOrderState.dismiss()
         // 🎙️ 영어·면접 · 📻 복습 라디오는 카메라가 필요 없고, 📺 화면 공유 중에는 화면이 눈이다.
         applyVisionSourceForMode(mode)
@@ -804,7 +828,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 (::tutorButton.isInitialized && tutorButton.visibility == View.VISIBLE) ||
                 (::meetingButton.isInitialized && meetingButton.visibility == View.VISIBLE) ||
                 (::speakingButton.isInitialized && speakingButton.visibility == View.VISIBLE) ||
-                (::menuButton2.isInitialized && menuButton2.visibility == View.VISIBLE)
+                (::menuButton2.isInitialized && menuButton2.visibility == View.VISIBLE) ||
+                (::copyButton.isInitialized && copyButton.visibility == View.VISIBLE)
             modeActionBar.visibility = if (anyVisible) View.VISIBLE else View.GONE
         }
     }
@@ -1327,6 +1352,64 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     /** 🍽️ 주문 카드: the picked menu becomes one local-language sentence in huge letters. */
     private fun askMenuOrderCard() {
         pushTutorTurn(SpecializedModePrompts.menuOrderCardRequest(), "🍽️ 현지어 주문 카드를 만드는 중")
+    }
+
+    /** 📋 텍스트·표 복사: read the board/table now and put it on the clipboard. */
+    private fun askTextCopy() {
+        pushTutorTurn(SpecializedModePrompts.textCopyRequest(), "📋 화면의 글자·표를 복사하는 중")
+    }
+
+    // ── 📚 연속 다중 촬영 → 한 번에 요약 (v5) ──────────────────────────────────────────
+
+    /** Buffers the newest camera frame; the pages are summarized together later. */
+    private fun captureBatchPage() {
+        val jpeg = phoneCamera.latestJpeg?.takeIf { it.isNotEmpty() }
+            ?: GeminiLiveFrameArchive.shared.latest()?.jpeg?.takeIf { it.isNotEmpty() }
+        if (jpeg == null) {
+            Toast.makeText(this, "먼저 Live를 시작해 카메라 화면을 보여 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!BatchScanState.add(jpeg)) {
+            Toast.makeText(this, "한 번에 ${BatchScanState.MAX_PAGES}장까지 모을 수 있습니다 · 먼저 요약해 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        updateBatchButtons()
+        statusView.text = "📚 ${BatchScanState.count()}장 모음 · 다음 장을 찍거나 한 번에 요약을 누르세요"
+    }
+
+    /** One multi-image request for every buffered page, saved into W630_Memos/BatchNotes. */
+    private fun summarizeBatch() {
+        val pages = BatchScanState.frames.value
+        if (pages.isEmpty()) {
+            Toast.makeText(this, "모인 사진이 없습니다. 📸 연속 촬영으로 2~10장을 먼저 모아 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "📚 ${pages.size}장을 한 번에 정리하는 중…", Toast.LENGTH_SHORT).show()
+        guardLine.value = "📚 ${pages.size}장을 한 번에 정리하는 중…"
+        lifecycleScope.launch {
+            val result = BatchScan.summarize(applicationContext, pages)
+            result.onSuccess { summary ->
+                guardLine.value = "📚 ${summary.pages}장 요약 완료 · ${summary.markdownPath}"
+                BatchScanState.clear()
+                updateBatchButtons()
+                Toast.makeText(
+                    this@GeminiLiveDestination,
+                    "연속 촬영 ${summary.pages}장 요약을 저장했습니다: ${summary.markdownPath}",
+                    Toast.LENGTH_LONG,
+                ).show()
+                W630NoteShare.shareText(this@GeminiLiveDestination, "📚 ${summary.title}", summary.markdown)
+            }.onFailure { error ->
+                guardLine.value = "📚 요약하지 못했습니다: ${error.message ?: "Gemini API 키를 확인해 주세요"}"
+            }
+        }
+    }
+
+    private fun updateBatchButtons() {
+        if (!::batchShotButton.isInitialized) return
+        val count = BatchScanState.count()
+        batchShotButton.text = "📸 연속 촬영 (${count}/${BatchScanState.MAX_PAGES})"
+        batchSummaryButton.isEnabled = count > 0
+        batchSummaryButton.text = if (count > 0) "📚 ${count}장 한 번에 요약" else "📚 한 번에 요약"
     }
 
     /** 📄 오답 스캔: Gemini reads the whole test page and keeps only the wrong/checked problems. */

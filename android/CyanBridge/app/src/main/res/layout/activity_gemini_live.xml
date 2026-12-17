@@ -234,6 +234,32 @@
                 android:layout_marginTop="8dp"
                 android:text="📺 화면 공유 코치 시작" />
 
+            <!-- 📚 연속 다중 촬영 → 한 번에 통째 요약 (v5): 2~10장을 모아 한 요청으로 정리한다. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/gemini_live_batch_shot"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="📸 연속 촬영 (0/10)" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/gemini_live_batch_summary"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="📚 한 번에 요약" />
+            </LinearLayout>
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -325,6 +351,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="🍽️ 주문 카드 · 현지어로 크게"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/gemini_live_copy"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="📋 지금 화면 복사 · 표는 마크다운으로"
                 android:visibility="gone" />
         </LinearLayout>
 

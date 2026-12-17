@@ -81,6 +81,13 @@ internal object GeminiLiveTools {
     const val ORDER_KOREAN_ARG = "korean"
     const val ORDER_ITEMS_ARG = "items"
     const val ORDER_ALLERGY_ARG = "allergy_note"
+
+    /** 📋 텍스트·표 복사 (v5): 정리한 글·마크다운 표를 클립보드에 넣는다. */
+    const val COPY_TO_CLIPBOARD = "copy_to_clipboard"
+    const val COPY_TEXT_ARG = "text"
+    const val COPY_FORMAT_ARG = "format"
+    const val COPY_TITLE_ARG = "title"
+    const val COPY_SAVE_ARG = "save"
     const val EXAM_SUBJECT_ARG = "subject"
     const val EXAM_TITLE_ARG = "title"
     const val EXAM_PROBLEMS_ARG = "problems"
@@ -127,6 +134,7 @@ internal object GeminiLiveTools {
         SAVE_SPEAKING_NOTE,
         SAVE_EXAM_SCAN,
         SHOW_ORDER_CARD,
+        COPY_TO_CLIPBOARD,
     )
 
     /** 🧠 개인 기억: declared while the memory is on, in every assistant mode. */
@@ -622,6 +630,38 @@ internal object GeminiLiveTools {
                         .put("required", JSONArray().put(ORDER_LANGUAGE_ARG).put(ORDER_TEXT_ARG)),
                 ),
         )
+        if (COPY_TO_CLIPBOARD in names) functions.put(
+            JSONObject()
+                .put("name", COPY_TO_CLIPBOARD)
+                .put(
+                    "description",
+                    "Put the cleaned text or Markdown table read from the camera onto the phone's clipboard, so the user " +
+                        "can paste it into any app. Call it when the user says 복사해 줘 / 이 표 복사 / 클립보드로 / 시간표 정리해 줘, " +
+                        "or presses the 📋 복사 button ([TEXT_COPY_REQUEST]). text must be the final result (the whole Markdown " +
+                        "table included), format is 표 or 텍스트, title is what it is (시간표, 책 표, 메모), and save is true " +
+                        "only when the user also asked to keep it in the notes.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(COPY_TEXT_ARG, JSONObject().put("type", "STRING").put("description", "The exact text to place on the clipboard: plain lines, or a full Markdown table with a header row and |---| separator."))
+                                .put(
+                                    COPY_FORMAT_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "표 (a Markdown table) or 텍스트 (plain lines).")
+                                        .put("enum", JSONArray().put("표").put("텍스트")),
+                                )
+                                .put(COPY_TITLE_ARG, JSONObject().put("type", "STRING").put("description", "A short Korean label of what was copied, e.g. 시간표, 책 표, 손글씨 메모."))
+                                .put(COPY_SAVE_ARG, JSONObject().put("type", "BOOLEAN").put("description", "true only when the user also asked to keep it (메모에도 저장, 문서로도 남겨 줘).")),
+                        )
+                        .put("required", JSONArray().put(COPY_TEXT_ARG)),
+                ),
+        )
         if (SEARCH_MY_NOTES in names) functions.put(
             JSONObject()
                 .put("name", SEARCH_MY_NOTES)
@@ -739,7 +779,8 @@ internal object GeminiLiveTools {
                         "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, " +
                         "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, 과외 / 고등학생 과외 모드, " +
                         "회의 요약 / 회의록 / 칠판 정리 모드, 스피킹 / 영어 회화 / 면접 연습 모드, " +
-                        "복습 라디오 / 5분 복습, 메뉴판 / 주문 도우미 모드, or back to 기본 모드. " +
+                        "복습 라디오 / 5분 복습, 메뉴판 / 주문 도우미 모드, 텍스트 복사 / 표 복사, " +
+                        "가전 진단 / 에러코드 / 계기판 경고등 모드, or back to 기본 모드. " +
                         "Then say the one-sentence confirmation the prompt asks for.",
                 )
                 .put(
@@ -759,7 +800,8 @@ internal object GeminiLiveTools {
                                             "STUDY_TUTOR (📚 수학·영어 풀이), ART_DOCENT (🎨 그림 도슨트), " +
                                             "TUTOR_COACH (🎓 고등학생 1:1 과외), MEETING_SUMMARY (📝 회의·칠판 요약), " +
                                             "SPEAKING_COACH (🎙️ 영어·면접 스피킹 코치), REVIEW_RADIO (📻 5분 복습 라디오), " +
-                                            "MENU_ORDER (🍽️ 해외 메뉴판·주문).",
+                                            "MENU_ORDER (🍽️ 해외 메뉴판·주문), TEXT_COPY (📋 텍스트·표 복사), " +
+                                            "APPLIANCE_FIX (🔧 가전·차량 진단).",
                                     )
                                     .put(
                                         "enum",
@@ -767,7 +809,7 @@ internal object GeminiLiveTools {
                                             .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK")
                                             .put("STUDY_TUTOR").put("ART_DOCENT").put("TUTOR_COACH")
                                             .put("MEETING_SUMMARY").put("SPEAKING_COACH").put("REVIEW_RADIO")
-                                            .put("MENU_ORDER"),
+                                            .put("MENU_ORDER").put("TEXT_COPY").put("APPLIANCE_FIX"),
                                     ),
                             ),
                         )

@@ -87,6 +87,8 @@ object GeminiLiveFrameGate {
         AssistantMode.SPEAKING_COACH -> Intervals(SPEAKING_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.REVIEW_RADIO -> Intervals(SPEAKING_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.MENU_ORDER -> Intervals(INSPECTION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.TEXT_COPY -> Intervals(INSPECTION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.APPLIANCE_FIX -> Intervals(INSPECTION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
 
     /**

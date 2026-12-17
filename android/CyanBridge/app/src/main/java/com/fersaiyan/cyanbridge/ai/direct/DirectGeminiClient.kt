@@ -35,6 +35,9 @@ object DirectGeminiClient {
     private const val DEFAULT_MAX_OUTPUT_TOKENS = 700
     private const val MAX_ANALYZE_IMAGES = 10
 
+    /** One inline `audio/*` part is accepted up to roughly 20 MB; a longer recording needs the Files API. */
+    private const val MAX_AUDIO_BYTES = 19 * 1024 * 1024
+
     /** A long generated document (변형문제·단어장·주간 리포트) may carry more than a spoken answer. */
     private const val MAX_PROMPT_CHARS = 24_000
 
@@ -185,6 +188,54 @@ object DirectGeminiClient {
             )
         }
     }
+
+    /**
+     * A question about one audio file (🎙️ 녹음 파일 요약, v5): the file travels as one `inlineData` part
+     * and the instruction comes last, on the same key, host and SSE stream as [analyze]. Google accepts
+     * `audio/*` inline up to about 20 MB, so a meeting recording fits without the Files API.
+     */
+    suspend fun analyzeAudio(
+        context: Context,
+        prompt: String,
+        audio: ByteArray,
+        mimeType: String = "audio/mp4",
+        systemInstruction: String? = null,
+        maxOutputTokens: Int = 2_000,
+        modelOverride: String? = null,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val key = requireKey(context)
+            require(audio.isNotEmpty()) { "No audio to analyze" }
+            require(audio.size <= MAX_AUDIO_BYTES) { "Audio file is too large for one request" }
+            val parts = JSONArray()
+            parts.put(
+                JSONObject().put(
+                    "inlineData",
+                    JSONObject()
+                        .put("mimeType", mimeType)
+                        .put("data", encode(audio)),
+                ),
+            )
+            parts.put(JSONObject().put("text", prompt.take(8_000)))
+            stream(
+                context = context,
+                apiKey = key,
+                model = resolveModel(context, modelOverride),
+                body = requestBody(
+                    context = context,
+                    parts = parts,
+                    history = emptyList(),
+                    maxOutputTokens = maxOutputTokens,
+                    systemInstruction = systemInstruction,
+                ),
+                onDelta = null,
+                callTimeoutSec = 180,
+            )
+        }
+    }
+
+    /** The MIME type for a picked recording, from its file name. */
+    fun audioMimeTypeOf(name: String): String = audioMimeType(name)
 
     private fun requireKey(context: Context): String {
         val key = GeminiDirectPrefs.apiKey(context)
