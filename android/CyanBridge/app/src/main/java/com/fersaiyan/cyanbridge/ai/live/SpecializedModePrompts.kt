@@ -616,10 +616,6 @@ object SpecializedModePrompts {
             "4. save_memory_log: 사용자가 \"기록해 둬\", \"A/S에 말할 거 정리해 줘\"라고 하면 오늘의 코드·조치·체크리스트를 메모로 남깁니다.\n" +
             "5. 어떤 경우에도 직접 수리나 부품 교체를 지시하지 않습니다. 안전과 정확성이 빠른 결론보다 먼저입니다."
 
-    /** The 🍽️ 주문 카드 button's turn: build/refresh the big order card for what the user picked. */
-    fun menuOrderCardRequest(): String =
-        "[MENU_ORDER_CARD] 지금 화면(또는 방금 고른 메뉴)으로 주문 카드를 만들어 주세요. 메뉴판 언어에 맞는 현지어 주문 문장, " +
-            "한글 발음, 한국어 뜻, 메뉴 목록과 알레르기 제외 요청을 show_order_card 로 띄우고, 그 문장을 그대로 읽어 주세요."
 
     /** The opening turn of 📻 5분 복습 라디오: today's review list plus how to host the show. */
     fun reviewRadioPrompt(digest: String): String = buildString {
