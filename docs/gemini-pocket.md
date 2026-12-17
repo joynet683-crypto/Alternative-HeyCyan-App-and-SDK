@@ -789,6 +789,9 @@ v10 은 패널에 상태 표시가 없어 "연결 중"과 "아무 일도 없음"
   발송이 없어졌으니 스위치를 켜 두어도 아무 일이 없는 상태가 되기 때문이다.
 - 그 자리에 **"🍳 오늘의 레시피는 아래 버튼을 눌렀을 때만 나옵니다. Live를 시작해도 첫 턴에 자동으로
   끼어들지 않습니다."** 한 줄을 넣고, 재료 조언 설명과 `🍳 오늘의 레시피 보기` 버튼은 그대로 두었다.
+- 도움말 화면(`W630HelpDestination.kt`)의 *"설정의 '🍳 요리 안내'가 켜져 있으면 하루 한 번, Live를
+  시작할 때 … 먼저 제안합니다"* 도 **"Live 를 시작해도 자동으로 먼저 제안하지 않습니다. '🍳 오늘의
+  레시피 보기' 버튼을 누르면 … 알려 줍니다(v12)"** 로 고쳤다.
 
 ### 3) `RecipeGuide` 정리
 
@@ -808,12 +811,19 @@ v10 은 패널에 상태 표시가 없어 "연결 중"과 "아무 일도 없음"
 
 ### v12 빌드 기록
 
-- run [50156291212](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50156291212)
-  **success** (2026-12-17T20:59:29Z 시작 → 21:08:51Z, build 9분 14초), 코드 `061f83f5`,
-  versionCode **12**, versionName **1.0.11**.
+첫 빌드(run 50156291212) 뒤 도움말 화면(`W630HelpDestination.kt`)에 *"하루 한 번, Live 를 시작할 때 …
+먼저 제안합니다"* 는 옛 설명이 남아 있는 것을 발견해 **같은 versionCode 12 / 1.0.11 로 다시 빌드**했다
+(커밋 `1919d0f1`). 최종 APK 는 아래 두 번째 run 의 것이다.
+
+| | run | 코드 | 결과 |
+| --- | --- | --- | --- |
+| 1차(도움말 문구 수정 전) | [50156291212](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50156291212) | `061f83f5` | success, 20:59:29Z → 21:08:51Z (9분 14초), APK SHA256 `c7fee296…9e0569` |
+| **최종(도움말 수정 포함)** | [50159093511](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50159093511) | `1919d0f1` | **success**, 21:13:46Z → 21:22:15Z (build 8분 21초) |
+
 - APK `downloads/gemini-pocket/app-debug-v12.apk`, **153,215,188 bytes (146.1 MB)**,
-  SHA256 `c7fee296de2e7f9a9fd591d1ff58fc9a0e33617ce4dd50a691e00ad2039e0569`.
-  (크기는 v11 과 우연히 같은 바이트 수, 내용은 다름 — SHA 다름 + 자동 안내 문자열 부재로 확인.)
+  SHA256 `57d9c52cd0038802c119276bf05f2583f1dd68dba0af2b24b33b50282f1c2c50`,
+  versionCode **12**, versionName **1.0.11**.
+  (v10~v12 APK 크기가 모두 같은 바이트 수 — zip 정렬 여백 때문에 생기는 일로, 내용은 SHA·DEX 문자열로 구분한다.)
 - `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v12.apk` **PASS** (기대값 12 / 1.0.11):
   패키지 `com.joynet.geminipocket`, 런처 1개, 서명 `acd8de4a…3a6295` **MATCH**,
   `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB(llama·vlc 0),
@@ -821,8 +831,8 @@ v10 은 패널에 상태 표시가 없어 "연결 중"과 "아무 일도 없음"
   **자동 안내 잔재 부재 OK**(`오늘의 추천 레시피 자동 안내`·`Live를 시작할 때 하루 한 번`·
   `shouldAnnounceToday`·`markAnnouncedToday`·`dailyPrompt`), **수동 경로 존재 OK**(`RecipeGuide`·
   `오늘의 레시피 보기`·`오늘의 레시피는 아래 버튼을 눌렀을 때만 나옵니다`·`오늘의 레시피] 오늘(`·
-  `[쇼핑·요리 모드]`).
-- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T21:08:41Z**.
+  `[쇼핑·요리 모드]`). 도움말 문구 `자동으로 먼저 제안하지 않습니다` 도 DEX 에서 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T21:22:08Z**.
 - **실기 확인 필요(성종님 폰)**: ① 동시통역 듣기를 켜면 첫 소리가 레시피가 아니라 통역인지 ② 마주보기
   통역·일반 Live 첫 턴에 레시피가 없고 인사·질문만 있는지 ③ 설정 `🍳 요리 안내`에 스위치가 없고 버튼을
   누르면 레시피가 나오는지.
