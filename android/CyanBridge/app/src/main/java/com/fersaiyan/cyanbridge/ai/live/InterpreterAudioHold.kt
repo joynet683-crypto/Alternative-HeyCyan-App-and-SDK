@@ -15,13 +15,20 @@ package com.fersaiyan.cyanbridge.ai.live
  *   - 턴이 끝나는데 아직 화자를 모르면(`Reason.TURN_COMPLETE`)
  * 들어온 순서 그대로 한꺼번에 내보낸다.
  *
+ * 🌐 v9: 안전 상한을 **600ms → 2.5초**로 늘렸다. v8 실기에서 상대 영어의 한국어 번역이 여전히 폰 스피커로
+ * 새어 나왔는데(성종님 v8 제보: "이어폰으로 안들리고 바로 폰 스피커로 들림"), 화면 자막은 정상이었다 —
+ * 즉 화자 판별은 맞게 되지만 Live 의 `inputTranscription`/`outputTranscription` 이 번역 오디오 시작보다
+ * 0.7~1.5초 늦게 도착하는 발화가 흔해, 600ms 폴백이 먼저 터져 `engageSpeakerphone()` 이 켜지고 있었다.
+ * 정상 발화에서는 전사가 오는 즉시(`SPEAKER_RESOLVED`) flush 되므로 2.5초를 다 기다리지 않는다 —
+ * 늘어난 상한은 "끝내 화자를 모르는" 발화(잡음·짧은 감탄사)에서만 쓰인다.
+ *
  * 스레드 안전한 순수 Kotlin(Android 타입 없음)이라 단위 테스트로 검증한다
  * (`app/src/test/.../InterpreterAudioHoldTest.kt`). 실제 재생은 [GeminiLiveAudioIo] 가 한다.
  */
 class InterpreterAudioHold(
     /** 화자를 기다리는 최대 시간. 지나면 지금까지 아는 방향(폴백)으로 내보낸다. */
     val maxHoldMs: Long = DEFAULT_MAX_HOLD_MS,
-    /** 안전 상한: 이만큼 쌓이면 시간을 더 기다리지 않고 바로 내보낸다(600ms ≈ 28.8KB). */
+    /** 안전 상한: 이만큼 쌓이면 시간을 더 기다리지 않고 바로 내보낸다(2.5초분 ≈ 120KB 의 2배). */
     val maxHoldBytes: Int = DEFAULT_MAX_HOLD_BYTES,
 ) {
     /** 대기 버퍼를 비운 이유(로그·단위 테스트용). */
@@ -115,10 +122,13 @@ class InterpreterAudioHold(
     }
 
     companion object {
-        /** 화자를 기다리는 최대 시간 — 넘으면 폴백으로 내보낸다. */
-        const val DEFAULT_MAX_HOLD_MS = 600L
+        /**
+         * 화자를 기다리는 최대 시간 — 넘으면 폴백으로 내보낸다.
+         * 🌐 v9: Live 의 전사가 번역 오디오보다 0.7~1.5초 늦게 오는 경우가 흔해 600ms → 2.5초로 늘렸다.
+         */
+        const val DEFAULT_MAX_HOLD_MS = 2_500L
 
-        /** 24kHz PCM16 모노 600ms ≈ 28.8KB. 2배 여유를 둔 안전 상한. */
-        const val DEFAULT_MAX_HOLD_BYTES = 64_000
+        /** 24kHz PCM16 모노 2.5초 ≈ 120KB. 2배 여유(약 5초분)를 둔 안전 상한. */
+        const val DEFAULT_MAX_HOLD_BYTES = 240 * 1024
     }
 }

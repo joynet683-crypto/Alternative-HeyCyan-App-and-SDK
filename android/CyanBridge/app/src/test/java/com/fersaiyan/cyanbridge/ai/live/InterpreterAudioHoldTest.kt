@@ -41,15 +41,45 @@ class InterpreterAudioHoldTest {
     }
 
     @Test
-    fun `the hold expires after the 600ms cap and not before`() {
+    fun `the hold expires after the 2_5s cap and not before`() {
         val hold = InterpreterAudioHold()
         hold.hold(chunk(8, 0), nowMs = 5_000)
-        assertFalse(hold.expired(nowMs = 5_599))
-        assertEquals(1L, hold.waitMs(nowMs = 5_599))
-        assertEquals(600L, hold.waitMs(nowMs = 5_000))
-        // 600ms 가 지나면 안전 폴백으로 내보낼 수 있다.
-        assertTrue(hold.expired(nowMs = 5_600))
-        assertEquals(0L, hold.waitMs(nowMs = 5_700))
+        // v9: v8 의 600ms 는 전사가 늦게 오는 발화에서 폰 스피커 폴백을 먼저 터뜨렸다 → 2.5초.
+        assertFalse(hold.expired(nowMs = 5_600))
+        assertFalse(hold.expired(nowMs = 7_499))
+        assertEquals(1L, hold.waitMs(nowMs = 7_499))
+        assertEquals(2_500L, hold.waitMs(nowMs = 5_000))
+        // 2.5s 가 지나야 안전 폴백으로 내보낼 수 있다(그전에는 이어폰 방향을 계속 기다린다).
+        assertTrue(hold.expired(nowMs = 7_500))
+        assertEquals(0L, hold.waitMs(nowMs = 7_600))
+    }
+
+    @Test
+    fun `the defaults are the v9 sizes`() {
+        val hold = InterpreterAudioHold()
+        assertEquals(2_500L, hold.maxHoldMs)
+        assertEquals(240 * 1024, hold.maxHoldBytes)
+    }
+
+    @Test
+    fun `two seconds of translation audio still waits for the speaker`() {
+        // 24kHz PCM16 모노 = 48KB/s. 2초분(96KB)을 모아도 v9 상한(240KB) 아래라 시간 경계까지 기다린다.
+        val hold = InterpreterAudioHold()
+        hold.hold(chunk(48_000, 1), nowMs = 20_000)
+        hold.hold(chunk(48_000, 2), nowMs = 20_500)
+        assertFalse(hold.expired(nowMs = 22_400))
+        assertTrue(hold.expired(nowMs = 22_500))
+        assertEquals(96_000, hold.heldByteCount)
+    }
+
+    @Test
+    fun `the 240KB byte cap flushes before the 2_5s cap`() {
+        val hold = InterpreterAudioHold()
+        hold.hold(chunk(240 * 1024 - 1, 0), nowMs = 30_000)
+        assertFalse(hold.expired(nowMs = 30_001))
+        hold.hold(chunk(1, 0), nowMs = 30_010)
+        // 시간은 아직 남았지만(2.5초 전) 상한(240KB)에 닿았으니 기다리지 않는다.
+        assertTrue(hold.expired(nowMs = 30_011))
     }
 
     @Test
@@ -59,11 +89,11 @@ class InterpreterAudioHoldTest {
         assertEquals(0L, hold.waitMs(nowMs = 10_000))
         hold.hold(chunk(2, 0), nowMs = 10_000)
         hold.drain(InterpreterAudioHold.Reason.SPEAKER_RESOLVED)
-        // 다음 교환은 자기 시각부터 다시 600ms 를 센다.
+        // 다음 교환은 자기 시각부터 다시 2.5초를 센다.
         hold.hold(chunk(2, 0), nowMs = 11_000)
         assertEquals(11_000L, hold.startedAtMs)
-        assertFalse(hold.expired(nowMs = 11_590))
-        assertTrue(hold.expired(nowMs = 11_600))
+        assertFalse(hold.expired(nowMs = 13_490))
+        assertTrue(hold.expired(nowMs = 13_500))
     }
 
     @Test
@@ -74,7 +104,7 @@ class InterpreterAudioHoldTest {
         hold.hold(chunk(8, 0), nowMs = 1_000)
         assertFalse(hold.expired(nowMs = 1_001))
         hold.hold(chunk(4, 0), nowMs = 1_010)
-        // 시간(600ms)은 남았지만 상한에 닿았으면 기다리지 않는다.
+        // 시간(2.5초)은 남았지만 상한에 닿았으면 기다리지 않는다.
         assertTrue(hold.expired(nowMs = 1_011))
     }
 

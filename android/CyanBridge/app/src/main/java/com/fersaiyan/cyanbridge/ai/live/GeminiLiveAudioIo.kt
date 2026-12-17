@@ -102,21 +102,23 @@ internal class GeminiLiveAudioIo(
     )
 
     /**
-     * 🌐 v8: 화자(ME/PARTNER)가 확정되기 전의 번역 덩어리를 잠깐 모아 두는 버퍼(최대 600ms).
+     * 🌐 v8: 화자(ME/PARTNER)가 확정되기 전의 번역 덩어리를 잠깐 모아 두는 버퍼.
      * 그냥 폰 스피커로 내보내면 상대가 영어로 말한 경우의 한국어 번역마저 폰 스피커로 새어 나간다.
+     * 🌐 v9: 상한을 600ms → **2.5초**로 늘렸다(전사가 번역 오디오보다 0.7~1.5초 늦게 오는 발화에서
+     * 600ms 폴백이 먼저 터져 스피커폰이 켜지던 v8 실기 증상). 화자가 확정되면 기다리지 않고 즉시 flush.
      */
     private val pendingInterpreterAudio = InterpreterAudioHold()
 
-    /** 대기 버퍼와 600ms 타이머를 함께 다루는 잠금(소켓 스레드·타이머 경쟁 방지). */
+    /** 대기 버퍼와 2.5초 타이머를 함께 다루는 잠금(소켓 스레드·타이머 경쟁 방지). */
     private val interpreterPendingLock = Any()
 
-    /** 화자를 기다리는 동안의 600ms 안전 폴백 타이머. */
+    /** 화자를 기다리는 동안의 2.5초 안전 폴백 타이머. */
     private var pendingFlushJob: Job? = null
 
     /** 대기 버퍼에 담은 덩어리의 [play] 콜백(출력 오디오 미터). 나중에 flush 할 때 그대로 쓴다. */
     @Volatile private var pendingOnWritten: ((Int) -> Unit)? = null
 
-    /** 통역 트랙 쓰기 순서를 지키는 잠금(소켓 스레드와 600ms 타이머가 동시에 쓸 수 있다). */
+    /** 통역 트랙 쓰기 순서를 지키는 잠금(소켓 스레드와 2.5초 타이머가 동시에 쓸 수 있다). */
     private val interpreterWriteLock = Any()
 
     /**
@@ -125,6 +127,9 @@ internal class GeminiLiveAudioIo(
      */
     val interpreterAudioHooks = object : InterpreterMode.InterpreterAudioHooks {
         override fun onSpeakerResolved(speaker: InterpreterSpeaker) {
+            // 🌐 v9: 같은 턴에서 대기 상한(2.5초) 폴백이 먼저 폰 스피커로 나갔더라도, 뒤늦게 PARTNER 가
+            // 확정되면 남은 스피커 재생을 즉시 끊고 스피커폰 경로를 풀어 이어폰으로 넘긴다.
+            if (speaker == InterpreterSpeaker.PARTNER) cutSpeakerResidueForEarphone()
             // 입력 전사가 화자를 확정했다: 모아 둔 번역을 확정된 방향(상대 → 이어폰)으로 바로 내보낸다.
             flushPendingInterpreter(InterpreterAudioHold.Reason.SPEAKER_RESOLVED)
         }
@@ -168,6 +173,15 @@ internal class GeminiLiveAudioIo(
 
     /** OS 가 스피커 덩어리를 폰 스피커가 아닌 곳으로 보냈을 때 다음 덩어리에서 다시 잡게 하는 표시. */
     @Volatile private var speakerRouteNeedsReassert = false
+
+    /**
+     * 🌐 v9: 이어폰(상대 번역) 덩어리가 실제로는 폰 스피커로 잡혔을 때, 다음 이어폰 덩어리에서 트랙을
+     * 새로 만들어 경로를 다시 잡게 하는 표시(선호 장치 재적용이 OS 라우팅을 못 바꿨을 때의 복구).
+     */
+    @Volatile private var earphoneRouteNeedsRebuild = false
+
+    /** 이어폰 경로를 연속으로 몇 번 복구했는지(같은 세션에서 트랙 재생성 폭주 방지). */
+    private var earphoneRouteRecoveries = 0
 
     /** 실제로 어느 장치로 나갔는지(OS 결정)를 바뀔 때만 로그에 남기기 위한 마지막 값. */
     private var loggedSpeakerRoute = -1
@@ -224,6 +238,8 @@ internal class GeminiLiveAudioIo(
         /** 이어폰 연결·해제: 다음 번역 덩어리가 새 장치로 나가게 캐시를 비운다. */
         private fun invalidateOutputDevices() {
             outputDevicesCachedAt = 0L
+            // 🌐 v9: 이어폰이 새로 붙거나 빠졌다 — 경로 복구 한도를 새로 센다.
+            earphoneRouteRecoveries = 0
             onRouteChanged()
         }
     }
@@ -543,7 +559,7 @@ internal class GeminiLiveAudioIo(
      * 붙잡았으면 true(재생하지 않고 돌아감), 그대로 내보낼 때는 false.
      *
      * - `AUTO` + 이어폰 연결 + 화자 미확정([InterpreterOutputRouting.waitsForSpeaker])일 때만 붙잡는다.
-     * - 붙잡은 첫 덩어리에서 600ms 타이머를 걸어, 화자가 끝내 안 정해지면 지금까지 아는 방향(폴백)으로 내보낸다.
+     * - 붙잡은 첫 덩어리에서 2.5초 타이머를 걸어, 화자가 끝내 안 정해지면 지금까지 아는 방향(폴백)으로 내보낸다.
      * - 화자가 확정된 뒤 들어온 덩어리는 모아 둔 것을 먼저 확정된 방향으로 내보내고 자기 자신도 그 방향으로 간다.
      */
     private fun holdInterpreterChunkUntilSpeakerKnown(bytes: ByteArray, onWritten: (Int) -> Unit): Boolean {
@@ -576,7 +592,7 @@ internal class GeminiLiveAudioIo(
         return true
     }
 
-    /** 600ms 안전 폴백 타이머: 화자가 안 정해져도 모아 둔 덩어리를 지금까지 아는 방향으로 내보낸다. */
+    /** 2.5초 안전 폴백 타이머: 화자가 안 정해져도 모아 둔 덩어리를 지금까지 아는 방향으로 내보낸다. */
     private fun armPendingInterpreterTimeout() {
         synchronized(interpreterPendingLock) {
             if (pendingFlushJob != null) return
@@ -639,7 +655,7 @@ internal class GeminiLiveAudioIo(
     /**
      * 🌐 통역 덩어리 하나를 확정된 방향(폰 스피커/이어폰)의 트랙으로 내보낸다.
      * 통역 모드가 아니거나 트랙을 만들 수 없으면 false(부르는 쪽이 기존 경로로 간다).
-     * 재생 스레드(소켓)와 600ms 타이머가 동시에 쓸 수 있어 [interpreterWriteLock] 으로 순서를 지킨다.
+     * 재생 스레드(소켓)와 2.5초 타이머가 동시에 쓸 수 있어 [interpreterWriteLock] 으로 순서를 지킨다.
      */
     private fun writeInterpreterChunk(bytes: ByteArray, onWritten: (Int) -> Unit): Boolean =
         synchronized(interpreterWriteLock) {
@@ -697,23 +713,61 @@ internal class GeminiLiveAudioIo(
     }
 
     /**
-     * 🌐 v8: 상대 번역(이어폰) 덩어리를 보내기 전에 폰 스피커 경로를 푼다. 내 번역(폰 스피커)의 재생과
-     * 방 울림 꼬리가 **이미 지났으면 기다리지 않고 즉시** `MODE_NORMAL` + `clearCommunicationDevice()` +
-     * `isSpeakerphoneOn = false` 로 풀어, 반대편 턴이 늦게 시작되지 않게 한다. 아직 버퍼가 남았을
-     * 때만 꼬리가 끝난 뒤(v7 [releaseSpeakerphoneAfterTail])에 푼다(마지막 0.3초가 이어폰으로 안 튀게).
+     * 🌐 v9: 상대 번역(이어폰) 덩어리를 보내기 전에 폰 스피커 경로를 **무조건 즉시** 푼다.
+     *
+     * 이 시점은 이미 상대가 말을 끝내고 번역이 나오는 순간이라, 내 이전 턴의 폰 스피커 재생은 끝났다.
+     * v8 은 `speakerEchoGate.playbackEndsAt()` 가 남았다는 이유로 [releaseSpeakerphoneAfterTail] 로
+     * 미뤘는데, 그 사이 `MODE_IN_COMMUNICATION + isSpeakerphoneOn = true + 통신 장치(TYPE_BUILTIN_SPEAKER)`
+     * 가 살아 있으면 삼성 갤럭시(One UI)가 `USAGE_MEDIA` 이어폰 트랙까지 폰 스피커로 라우팅해 버린다
+     * (성종님 v8 제보: "이어폰으로 안들리고 바로 폰 스피커로 들림"). 그래서 꼬리를 기다리지 않고
+     * `MODE_NORMAL` + `clearCommunicationDevice()` + `isSpeakerphoneOn = false` 로 지금 푼다.
+     * 혹시 아직 폰 스피커 버퍼에 남은 내 번역이 있으면 끊어(flush) 이어폰 음성과 섞이지 않게 한다.
      */
     private fun releaseSpeakerphoneForEarphone() {
-        if (!speakerphoneEngaged) return
-        if (SystemClock.elapsedRealtime() >= speakerEchoGate.playbackEndsAt()) {
-            releaseSpeakerphone()
-        } else {
-            releaseSpeakerphoneAfterTail()
+        if (SystemClock.elapsedRealtime() < speakerEchoGate.playbackEndsAt()) {
+            // 폰 스피커 버퍼·방 울림 꼬리가 아직 남았다: 재생을 끊고 마이크 차단도 함께 푼다.
+            speakerTrack?.let { track ->
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+            }
+            speakerEchoGate.onPlaybackFlushed()
+            Log.i(TAG, "Interpreter earphone chunk cuts the remaining phone-speaker audio")
         }
+        // 이미 풀렸으면 바로 돌아간다. 아니면 지금 즉시(꼬리를 기다리지 않고) 푼다.
+        releaseSpeakerphone()
+    }
+
+    /**
+     * 🌐 v9: 상대(PARTNER) 번역이 확정된 순간, 같은 턴의 2.5초 폴백이 먼저 폰 스피커로 내보낸 잔여를
+     * 끊고 통화 스피커폰 경로를 푼다. 그래야 바로 뒤따르는 이어폰 덩어리가 폰 스피커로 끌려가지 않는다.
+     */
+    private fun cutSpeakerResidueForEarphone() {
+        if (!speakerphoneEngaged && speakerTrack == null) return
+        synchronized(interpreterWriteLock) {
+            speakerTrack?.let { track ->
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+            }
+            // 끊었으니 마이크 차단(방 울림 대기)도 함께 푼다.
+            speakerEchoGate.onPlaybackFlushed()
+            releaseSpeakerphone()
+        }
+        Log.i(TAG, "Interpreter PARTNER confirmed: phone-speaker residue stopped, earphone route taken")
     }
 
     /** 통역 덩어리가 실제로 어느 장치로 나갔는지 남긴다(바뀔 때만). 폰 스피커를 벗어나면 다음 덩어리에서 다시 잡는다. */
     private fun logRoutedDevice(track: AudioTrack, speaker: Boolean) {
         val routed = runCatching { track.routedDevice?.type }.getOrNull() ?: return
+        // 🌐 v9: 이어폰(상대 번역) 덩어리가 실제로는 폰 스피커로 나갔다. 로그(장치가 바뀔 때만)와 상관없이
+        // 덩어리마다 확인해 경로를 되돌린다.
+        if (!speaker) {
+            if (routed == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                recoverEarphoneRoute(track)
+            } else {
+                earphoneRouteRecoveries = 0
+                earphoneRouteNeedsRebuild = false
+            }
+        }
         if (speaker) {
             if (routed == loggedSpeakerRoute) return
             loggedSpeakerRoute = routed
@@ -731,6 +785,31 @@ internal class GeminiLiveAudioIo(
             Log.w(TAG, "Interpreter speaker chunk left the phone speaker (routed=${deviceTypeName(routed)}); re-asserting")
             speakerRouteNeedsReassert = true
         }
+    }
+
+    /**
+     * 🌐 v9: 이어폰 덩어리가 폰 스피커로 잡혔을 때의 복구 — 통화 스피커폰 경로를 한 번 더 강제로 풀고,
+     * `earphoneTrack` 의 선호 장치를 다시 건다. 그래도 다음 덩어리까지 같은 트랙이 폰 스피커로 잡히면
+     * 그 덩어리에서 트랙을 새로 만든다([earphoneRouteNeedsRebuild], 복구 횟수 제한).
+     */
+    private fun recoverEarphoneRoute(track: AudioTrack) {
+        Log.w(
+            TAG,
+            "Interpreter earphone chunk left for the phone speaker (mode=${audioManager.mode} " +
+                "commDevice=${communicationDeviceName()} speakerphone=${speakerphoneOn()}); recovering",
+        )
+        // 1) 스피커폰 경로를 다시 한 번 강제로 풀다(v9 의 핵심: MODE_IN_COMMUNICATION 이 살아 있으면
+        //    USAGE_MEDIA 이어폰 트랙도 폰 스피커로 라우팅된다).
+        releaseSpeakerphone()
+        // 2) 이어폰 장치로 다시 못박는다. 이어폰이 빠졌으면 복구할 곳이 없다.
+        val device = earphoneOutput() ?: return
+        val applied = runCatching { track.setPreferredDevice(device) }.getOrDefault(false)
+        Log.i(TAG, "Interpreter EARPHONE route re-asserted preferred=$applied device=${deviceTypeName(device.type)}")
+        // 3) 선호 장치 재적용만으로는 라우팅이 안 바뀌는 단말도 있다: 다음 이어폰 덩어리에서 트랙을 새로
+        //    만든다(트랙 재생성). 무한 재생성을 막게 한 세션에서 몇 번까지만 한다.
+        if (earphoneRouteRecoveries >= MAX_EARPHONE_ROUTE_RECOVERIES) return
+        earphoneRouteRecoveries++
+        earphoneRouteNeedsRebuild = true
     }
 
     private fun writeTo(track: AudioTrack, bytes: ByteArray, onWritten: (Int) -> Unit, speakerOutput: Boolean) {
@@ -820,7 +899,10 @@ internal class GeminiLiveAudioIo(
         }
         val existing = if (speaker) speakerTrack else earphoneTrack
         val existingId = if (speaker) speakerTrackDeviceId else earphoneTrackDeviceId
-        if (existing != null && existingId == device.id) return existing
+        // 🌐 v9: 이어폰 덩어리가 폰 스피커로 잡혔던 트랙은 재사용하지 않고 새로 만든다(경로 복구).
+        val rebuild = !speaker && earphoneRouteNeedsRebuild
+        if (rebuild) earphoneRouteNeedsRebuild = false
+        if (existing != null && existingId == device.id && !rebuild) return existing
         existing?.let { old ->
             runCatching { old.pause() }
             runCatching { old.flush() }
@@ -1085,6 +1167,8 @@ internal class GeminiLiveAudioIo(
         speakerTrackDeviceId = -1
         earphoneTrack = null
         earphoneTrackDeviceId = -1
+        earphoneRouteNeedsRebuild = false
+        earphoneRouteRecoveries = 0
         loggedSpeakerRoute = -1
         loggedEarphoneRoute = -1
         // 🌐 v7: 재생 트랙을 모두 버렸으니 통화 스피커폰 경로도 원상복구한다.
@@ -1169,6 +1253,8 @@ internal class GeminiLiveAudioIo(
         const val INTERPRETER_ECHO_TAIL_MS = 400L
         /** 통역 출력 장치 목록(스피커·이어폰)을 다시 읽는 최소 간격. */
         const val INTERPRETER_DEVICE_CACHE_MS = 1_000L
+        /** 🌐 v9: 이어폰 덩어리가 폰 스피커로 잡혔을 때 트랙을 새로 만드는 복구 횟수 상한. */
+        const val MAX_EARPHONE_ROUTE_RECOVERIES = 4
         /** 통화 장치를 폰 스피커로 바꾼 직후 오디오 경로가 옮겨갈 때까지의 짧은 대기(v7). */
         const val SPEAKER_ROUTE_SETTLE_MS = 40L
         /** 폰 스피커 버퍼가 끝난 뒤 스피커폰을 풀기 전에 두는 여유(v7). */
