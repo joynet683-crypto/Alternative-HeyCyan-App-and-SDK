@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `7` / `1.0.6` (v7, 2026-12-17) |
+| versionCode / versionName | `8` / `1.0.7` (v8, 2026-12-17) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -50,10 +50,13 @@ Live 아래에 안경 대시보드가 깔리지 않고 뒤로 가면 포켓 홈�
   `AudioSessionCoordinator`/`BluetoothCommunicationRoute`가 SCO(또는 Android 12+ 통신 기기)로
   자동 라우팅합니다. 안경 BLE 연결 여부와 무관합니다.
 - Live 화면 상단에도 `🎧/📱` 오디오 경로 칩을 두어 세션 중에도 확인할 수 있습니다.
-- **🌐 마주보기 통역(v6 → v7)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
+- **🌐 마주보기 통역(v6 → v7 → v8)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
   내 번역은 **폰 스피커**, 상대 번역은 **A2DP 이어폰**으로 나눠 보냅니다. v7부터 폰 스피커 출력은
   OS 통화 스피커폰 경로(`MODE_IN_COMMUNICATION` + `setCommunicationDevice(TYPE_BUILTIN_SPEAKER)`)로
-  강제하므로 A2DP 이어폰이 붙어 있어도 이어폰으로 새지 않습니다. 아래 v6·v7 절 참고.
+  강제하므로 A2DP 이어폰이 붙어 있어도 이어폰으로 새지 않습니다. v8부터는 **화자가 확정되기 전의
+  번역 오디오를 최대 600ms 모아 두었다가**(`InterpreterAudioHold`) 화자가 정해지는 즉시 그 방향으로
+  내보내므로, 상대 영어의 한국어 번역이 폰 스피커로 새지 않고 처음부터 이어폰으로만 나갑니다.
+  아래 v6·v7·v8 절 참고.
 
 ## 크기
 
@@ -454,6 +457,76 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   이어폰으로 나뉘는지 ② 스피커 재생 중 반대편 목소리가 되들어가 재번역되지 않는지 ③ 통역을 끄면 일반 모드의
   이어폰 마이크·SCO 라우트로 정상 복귀하는지 ④ 통화와 겹칠 때 이 경로를 건드리지 않는지.
   참고: 폰 스피커 출력이 통화 사용량(`USAGE_VOICE_COMMUNICATION`)이라 볼륨은 미디어가 아니라 **통화 볼륨**을 따릅니다.
+
+## v8 (2026-12-17) — 🌐 통역 화자 확정 대기 버퍼 (v7 실기 "외국어(영어)로 말하는 것이 이어폰으로 안 들리고 휴대폰 스피커로 바로 나옴")
+
+성종님이 v7 실기 테스트 후 제보했습니다: **"외국어(영어)로 말하는 것이 이어폰으로 안 들리고 휴대폰
+스피커로 바로 나옴"**. 원인은 화자 판별의 **타이밍**이었습니다.
+
+1. `InterpreterMode.onTurnComplete()` 가 매 턴 끝에 `outputSpeakerOutput = null` 로 초기화합니다(다음 발화의
+   입력 전사가 화자를 다시 정할 때까지 기본값).
+2. Gemini Live 서버는 번역 음성(`audio/pcm`)을 먼저 스트리밍하고 `inputTranscription` 은 그보다 수백 ms 늦게
+   보냅니다.
+3. 그래서 상대가 영어로 말한 턴에서도 **첫 오디오 청크 시점에는 `speaker == null`** 이고,
+   `InterpreterOutputRouting.device(AUTO, null, headsetConnected = true)` 가 `SPEAKER` 로 판정해
+   `engageSpeakerphone()` 이 켜졌습니다. 뒤늦게 `PARTNER` 가 확정되어도 이미 스피커폰이 켜진 상태라
+   문장 대부분이 폰 스피커로 나갔습니다.
+
+### 1) 화자 확정 대기 버퍼 — `InterpreterAudioHold`(순수 Kotlin, 단위 테스트)
+
+- `AUTO` + 이어폰 연결 + 화자 미확정(`InterpreterOutputRouting.waitsForSpeaker`)이면 번역 덩어리를 즉시
+  재생하지 않고 버퍼에 모읍니다. **첫 덩어리를 붙잡은 시각**을 기록하고, **최대 600ms** 까지만 기다립니다
+  (24kHz PCM16 600ms ≈ 28.8KB, 64KB 안전 상한을 넘으면 시간을 기다리지 않고 내보냅니다).
+- 화자가 `ME`/`PARTNER` 로 확정되는 즉시(`InterpreterMode.onTranscript` →
+  `InterpreterMode.audioHoldListener.onSpeakerResolved`) 모아 둔 덩어리를 들어온 순서 그대로, 확정된 방향으로
+  한꺼번에 내보냅니다. 그래서 `PARTNER` 턴은 `engageSpeakerphone()` 이 **한 번도 호출되지 않고** 처음부터
+  끝까지 `earphoneTrack`(`USAGE_MEDIA` + A2DP)으로만 나갑니다.
+- 600ms 가 지나도 화자를 모르면 안전 폴백으로 내보냅니다(`Reason.TIMEOUT`). 턴이 끝났는데 버퍼가 남아 있으면
+  `turns.snapshot().speaker` 또는 폰 스피커로 내보내고 비웁니다(`Reason.TURN_COMPLETE`, 서비스·화면 콜백이
+  메인 스레드라 오디오 IO 코루틴에서 처리). `interruptPlayback()`·`stopPlayback()`·`InterpreterMode.deactivate()`
+  에서는 남은 버퍼를 재생하지 않고 폐기합니다.
+- 통역 트랙 쓰기는 `interpreterWriteLock` 으로 직렬화합니다(소켓 콜백 스레드와 600ms 타이머가 동시에 쓸 수 있음).
+  버퍼에 담은 덩어리의 `onWritten`(출력 오디오 미터) 콜백은 flush 때 그대로 씁니다.
+- 로그: `Interpreter audio held until the speaker is known bytes=… chunks=… held=…`,
+  `Interpreter pending audio flush reason=SPEAKER_RESOLVED|TIMEOUT|TURN_COMPLETE chunks=… bytes=… speaker=…`,
+  `Interpreter pending audio discarded reason=INTERRUPTED|STOPPED|DEACTIVATED …`.
+
+### 2) 스피커폰 해제·턴 전환 보강 — `releaseSpeakerphoneForEarphone()`
+
+- 이어폰(PARTNER) 덩어리를 내보내기 전에, 이전 `ME` 턴의 `speakerEchoGate.playbackEndsAt()` 가 **이미 지났으면**
+  기다리지 않고 즉시 `releaseSpeakerphone()` — `MODE_NORMAL` + `clearCommunicationDevice()` +
+  `isSpeakerphoneOn = false`. 아직 폰 스피커 버퍼·울림 꼬리가 남았을 때만 v7 의
+  `releaseSpeakerphoneAfterTail()`(끝난 뒤 + 120ms)로 풉니다.
+
+### 3) 그대로 유지한 것
+
+- v5~v7 기능과 UI/UX, `ME` → 폰 스피커 강제 출력(통화 스피커폰 경로), 폰 내장 마이크 `VOICE_RECOGNITION`,
+  출력 칩 3단계(AUTO → 모두 폰 스피커 → 모두 이어폰), `speakerEchoGate`, 민감 권한 0건, `w630-v60` 브랜치.
+- 순수 Kotlin 판단은 단위 테스트로 검증합니다: `InterpreterOutputRoutingTest`(방향·폴백·칩 순환) +
+  `InterpreterAudioHoldTest`(순서·600ms 경계·바이트 상한·새 대기 타이머 리셋·폐기 이유·동시 hold/drain 무손실·
+  `waitsForSpeaker` 판단). CI 는 `assembleDebug` 만 돌리므로 이 테스트는 CI 단계에서 실행되지는 않습니다.
+  버퍼 로직은 Kotlin 컴파일러로 따로 컴파일해 같은 항목을 직접 실행해 확인했습니다(전 항목 통과).
+
+### v8 빌드 기록
+
+- 1차 빌드 run [50057411565](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50057411565) 은
+  구문 오류(`} val`, 문장 경계 줄바꿈 누락)로 실패해 `ed7b22c5` 로 고쳤습니다.
+- 최종 run [50058963203](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50058963203) **success**
+  (2026-12-17T13:01:51Z → 13:08:16Z, 6분 25초), 코드 `ed7b22c5`, versionCode **8**, versionName **1.0.7**.
+- APK `downloads/gemini-pocket/app-debug-v8.apk`, **153,100,432 bytes (146.0 MB)**,
+  SHA256 `aa9e362262451c606261912394cf80879fc4854b2e0b819c516b5fbb5d53b6a8`.
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v8.apk` **PASS**: 패키지 `com.joynet.geminipocket`,
+  versionCode 8 / versionName 1.0.7, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**,
+  `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB(llama·vlc 0개),
+  백업 제외 7/14·시크릿 prefs 4/4, v5 매니페스트 5/5(`foregroundServiceType=0xA0`)·위젯 리소스 2/2·
+  Live 레이아웃 버튼 문구 7/7 유지, DEX 문자열 v5 32종 + v6 10종 + v7 12종 + **v8 11종**
+  (`InterpreterAudioHold`·`waitsForSpeaker`·`pendingInterpreterAudio`·`flushPendingInterpreter`·
+  `discardPendingInterpreter`·대기/flush/폐기 로그 3종·`onSpeakerResolved`·`audioHoldListener`·
+  `releaseSpeakerphoneForEarphone`) 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T13:08:08Z**.
+- **실기 미검증**: ① 이어폰을 낀 채 상대가 영어로 말할 때 한국어 번역이 **처음부터 이어폰으로만** 들리는지
+  ② 내가 한국어로 말할 때는 그대로 폰 스피커로 나가는지 ③ 화자가 늦게 잡히는 발화에서 0.6초 이내 지연만
+  생기고 문장이 잘리거나 순서가 뒤바뀌지 않는지 ④ 인터럽트·통역 종료 뒤에 남은 번역이 뒤늦게 나오지 않는지.
 
 ## 빌드
 
