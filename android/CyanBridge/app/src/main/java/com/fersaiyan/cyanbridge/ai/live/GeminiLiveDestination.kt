@@ -4,13 +4,17 @@ import com.fersaiyan.cyanbridge.ui.nav.NavScreen
 import com.fersaiyan.cyanbridge.ui.pocket.PocketAudioRoute
 import android.Manifest
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -104,6 +108,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -170,6 +175,43 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     /** How the waiting destination will be travelled. */
     private var pendingNavigationMode: NavTravelMode = NavTravelMode.TRANSIT
 
+    // ── 📺 화면 공유 코치 · 🛡️ 과금 가드레일 (v5) ───────────────────────────────────────
+
+    /** True while [ScreenShareCoachService] holds a MediaProjection for this session. */
+    private var screenShareActive = false
+
+    /** The one line the guard chip shows; empty while there is nothing to warn about. */
+    private val guardLine = MutableStateFlow("")
+
+    /** The alert minute is announced once per session, not every tick. */
+    private var guardAlertShown = false
+
+    /** 📴 백그라운드 자동 종료: the timer that ends a normal-mode session left in the background. */
+    private var backgroundStopJob: Job? = null
+
+    /** The ongoing notification's ⏹ 중지 behaves like the screen's own stop button. */
+    private val liveStopReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != PocketLiveNotifications.ACTION_STOP) return
+            guardLine.value = "⏹ 알림에서 Live를 중지했습니다"
+            runCatching { viewModel.stop() }
+        }
+    }
+
+    /**
+     * 📺 화면 공유 코치: the system's consent dialog (`createScreenCaptureIntent()`) answer becomes the
+     * MediaProjection the foreground service mirrors.
+     */
+    private val screenShareConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            startScreenShareNow(result.resultCode, data)
+        } else {
+            if (::statusView.isInitialized) statusView.text = "📺 화면 공유를 시작하지 않았습니다"
+            Toast.makeText(this, "화면 공유를 시작하지 않았습니다", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private lateinit var cameraCard: View
     private lateinit var cameraPreview: TextureView
     private lateinit var cameraLabel: TextView
@@ -195,6 +237,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
     private lateinit var docentButton: MaterialButton
     private lateinit var tutorButton: MaterialButton
     private lateinit var meetingButton: MaterialButton
+    private lateinit var speakingButton: MaterialButton
+    private lateinit var menuButton2: MaterialButton
+    private lateinit var screenShareButton: MaterialButton
     private var phoneCameraStarted = false
     private var sessionActive = false
     private var shortsBusy = false
@@ -410,6 +455,27 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         if (running != null) running.exitInterpreter() else InterpreterMode.deactivate(this@GeminiLiveDestination)
                     },
                 )
+                // 🍽️ 해외 메뉴판·주문 (v5): 직원에게 보여 줄 현지어 주문 문장을 큰 글씨 카드로 덮어 보여 준다.
+                val orderCard by MenuOrderState.state.collectAsState()
+                orderCard?.let { order ->
+                    MenuOrderCardOverlay(
+                        order = order,
+                        onClose = { MenuOrderState.dismiss() },
+                        onCopy = {
+                            val copied = W630NoteShare.copyText(this@GeminiLiveDestination, order.plainText)
+                            Toast.makeText(
+                                this@GeminiLiveDestination,
+                                if (copied) "주문 문장을 복사했습니다" else "복사할 문장이 없습니다",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        onShare = {
+                            if (!W630NoteShare.shareText(this@GeminiLiveDestination, "주문 · ${order.language}", order.plainText)) {
+                                Toast.makeText(this@GeminiLiveDestination, "공유할 앱을 찾지 못했습니다", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
             }
         }
         // A face-to-face interpreter keeps the phone awake on the table between two people.
@@ -465,12 +531,37 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         docentButton = findViewById(R.id.gemini_live_docent)
         tutorButton = findViewById(R.id.gemini_live_tutor)
         meetingButton = findViewById(R.id.gemini_live_meeting)
+        speakingButton = findViewById(R.id.gemini_live_speaking)
+        menuButton2 = findViewById(R.id.gemini_live_menu)
+        screenShareButton = findViewById(R.id.gemini_live_screenshare)
         modeButton.setOnClickListener { chooseAssistantMode() }
         whisperButton.setOnClickListener { askWhisperTerm() }
         studyButton.setOnClickListener { askStudySolution() }
         docentButton.setOnClickListener { askDocentNarration() }
         tutorButton.setOnClickListener { askTutorMark() }
         meetingButton.setOnClickListener { askMeetingSummary() }
+        // 🎙️ 영어·면접 스피킹 코치: 방금 교정한 표현을 스피킹 노트에 바로 저장한다.
+        speakingButton.setOnClickListener { askSpeakingSave() }
+        // 🍽️ 해외 메뉴판·주문: 고른 메뉴를 현지어 큰 글씨 카드로 띄워 그대로 읽어 준다.
+        menuButton2.setOnClickListener { askMenuOrderCard() }
+        // 📺 화면 공유 코치: 시스템 화면 공유 승인 팝업 → mediaProjection 포그라운드 서비스로 캐처.
+        screenShareButton.setOnClickListener { requestScreenShare() }
+        updateScreenShareButton()
+        // 🛡️ 과금 가드레일: 알림의 ⏹ 중지가 화면의 중지와 같게 동작하도록 리시버를 등록한다.
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                liveStopReceiver,
+                IntentFilter(PocketLiveNotifications.ACTION_STOP),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        // 📺 화면 공유가 이미 돌고 있으면(회전·다시 들어오기) 그 프레임을 이 세션으로 이어 받는다.
+        screenShareActive = ScreenShareCoach.isActive()
+        if (screenShareActive) {
+            ScreenShareCoach.frameSink = { jpeg, atMs -> session?.onScreenFrame(jpeg, atMs) }
+        }
+        startGuardTicker()
         // 🎓 과외 Study Panel / 📝 회의·칠판 요약 패널: 스크롤과 하단 독 사이의 ComposeView 가 차지한다.
         // 패널이 있을 때는 스크롤 뷰 높이가 줄어 미리보기도 그만큼 작아지고, 패널·미리보기·필수 버튼이 겹치지 않는다.
         val panelHost = findViewById<ComposeView>(R.id.gemini_live_panel_host)
@@ -505,6 +596,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 }
                 val tutorState by TutorSessionState.state.collectAsState()
                 val meetingState by MeetingSummaryState.state.collectAsState()
+                // 🛡️ 세션 시간·요금 가드: 1분이 지났거나 제한에 다가가면 한 줄로 알린다.
+                val liveGuard by activity.guardLine.collectAsState()
+                if (liveGuard.isNotBlank()) LiveGuardChip(liveGuard)
                 if (tutorActive) {
                     TutorStudyPanel(
                         state = tutorState,
@@ -513,6 +607,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         onAnswer = { sendTutorAnswer() },
                         onSave = { sendTutorSave() },
                         onSubject = { cycleTutorSubject() },
+                        onExamScan = { askExamScan() },
+                        onMockExam = { buildMockExam() },
                     )
                 } else if (meetingActive) {
                     MeetingSummaryPanel(
@@ -554,7 +650,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 sessionActive = state.active
                 startButton.visibility = if (state.active) View.GONE else View.VISIBLE
                 stopButton.visibility = if (state.active) View.VISIBLE else View.GONE
-                if (state.active && PhoneCameraLive.shouldUse(this@GeminiLiveDestination)) {
+                if (state.active && PhoneCameraLive.shouldUse(this@GeminiLiveDestination) &&
+                    !screenShareActive && !isVoiceOnlyMode()
+                ) {
                     val wasHidden = cameraCard.visibility != View.VISIBLE
                     cameraCard.visibility = View.VISIBLE
                     cameraButtonsRow.visibility = View.VISIBLE
@@ -609,6 +707,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
             )
         }
         viewModel.setIdleSleepMs(AssistantSecretary.idleSleepMinutes(this) * 60_000L)
+        // 📺 화면 공유 코치로 열렸으면: 세션의 눈을 화면으로 잡고, 승인 창을 바로 띄운다.
+        val openForScreenShare = intent.getBooleanExtra(EXTRA_SCREEN_SHARE, false)
+        if (openForScreenShare && !ScreenShareCoach.isActive()) {
+            session?.enterScreenShare()
+            requestScreenShare()
+        }
         viewModel.onCreate(autoStart = intent.getBooleanExtra(EXTRA_AUTO_START, false))
     }
 
@@ -684,13 +788,63 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         if (::meetingButton.isInitialized) {
             meetingButton.visibility = if (mode == AssistantMode.MEETING_SUMMARY) View.VISIBLE else View.GONE
         }
+        if (::speakingButton.isInitialized) {
+            speakingButton.visibility = if (mode == AssistantMode.SPEAKING_COACH) View.VISIBLE else View.GONE
+        }
+        if (::menuButton2.isInitialized) {
+            menuButton2.visibility = if (mode == AssistantMode.MENU_ORDER) View.VISIBLE else View.GONE
+        }
+        if (mode != AssistantMode.MENU_ORDER) MenuOrderState.dismiss()
+        // 🎙️ 영어·면접 · 📻 복습 라디오는 카메라가 필요 없고, 📺 화면 공유 중에는 화면이 눈이다.
+        applyVisionSourceForMode(mode)
         if (::modeActionBar.isInitialized) {
             val anyVisible = (::whisperButton.isInitialized && whisperButton.visibility == View.VISIBLE) ||
                 (::studyButton.isInitialized && studyButton.visibility == View.VISIBLE) ||
                 (::docentButton.isInitialized && docentButton.visibility == View.VISIBLE) ||
                 (::tutorButton.isInitialized && tutorButton.visibility == View.VISIBLE) ||
-                (::meetingButton.isInitialized && meetingButton.visibility == View.VISIBLE)
+                (::meetingButton.isInitialized && meetingButton.visibility == View.VISIBLE) ||
+                (::speakingButton.isInitialized && speakingButton.visibility == View.VISIBLE) ||
+                (::menuButton2.isInitialized && menuButton2.visibility == View.VISIBLE)
             modeActionBar.visibility = if (anyVisible) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** 🎙️ 스피킹 · 📻 복습 라디오 (v5): 마이크만 쓰는 모드 — 카메라 카드를 띄우지 않는다. */
+    private fun isVoiceOnlyMode(): Boolean {
+        val mode = AssistantSecretary.mode(this)
+        return mode == AssistantMode.SPEAKING_COACH || mode == AssistantMode.REVIEW_RADIO
+    }
+
+    /**
+     * 🎙️ 영어·면접 · 📻 복습 라디오는 마이크만 쓰고, 📺 화면 공유는 카메라 대신 공유 화면을 쓴다.
+     * 모드가 바뀌면 그 자리에서 프레임 소스를 바꾸고 카메라 카드도 감춘다.
+     */
+    private fun applyVisionSourceForMode(mode: AssistantMode) {
+        val voiceOnly = mode == AssistantMode.SPEAKING_COACH || mode == AssistantMode.REVIEW_RADIO
+        if (screenShareActive || ScreenShareCoach.isActive()) {
+            if (phoneCameraStarted) {
+                phoneCamera.stop()
+                phoneCameraStarted = false
+            }
+            if (::cameraCard.isInitialized && cameraCard.visibility == View.VISIBLE) cameraCard.visibility = View.GONE
+            if (::cameraButtonsRow.isInitialized && cameraButtonsRow.visibility == View.VISIBLE) cameraButtonsRow.visibility = View.GONE
+            return
+        }
+        if (voiceOnly) {
+            if (phoneCameraStarted) {
+                phoneCamera.stop()
+                phoneCameraStarted = false
+            }
+            if (::cameraCard.isInitialized && cameraCard.visibility == View.VISIBLE) cameraCard.visibility = View.GONE
+            if (::cameraButtonsRow.isInitialized && cameraButtonsRow.visibility == View.VISIBLE) cameraButtonsRow.visibility = View.GONE
+            session?.stopVisionForVoiceOnly()
+            return
+        }
+        if (sessionActive && PhoneCameraLive.shouldUse(this) && !phoneCameraStarted) {
+            if (::cameraCard.isInitialized && cameraCard.visibility != View.VISIBLE) cameraCard.visibility = View.VISIBLE
+            if (::cameraButtonsRow.isInitialized && cameraButtonsRow.visibility != View.VISIBLE) cameraButtonsRow.visibility = View.VISIBLE
+            growCameraPreview()
+            startPhoneCamera()
         }
     }
 
@@ -857,6 +1011,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         onAnswer: () -> Unit,
         onSave: () -> Unit,
         onSubject: () -> Unit,
+        onExamScan: () -> Unit,
+        onMockExam: () -> Unit,
     ) {
         var collapsed by remember { mutableStateOf(false) }
         var zoom by remember { mutableStateOf(false) }
@@ -934,6 +1090,12 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TutorPanelChip("✅ 정답 보기", Modifier.weight(1f), onAnswer)
                         TutorPanelChip("📌 오답 저장", Modifier.weight(1f), onSave)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    // 📄 시험지 통째 스캔 · 🧪 쌓인 내 오답 5문항 모의고사 PDF (v5).
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TutorPanelChip("📄 오답 스캔", Modifier.weight(1f), onExamScan)
+                        TutorPanelChip("🧪 5문항 모의고사", Modifier.weight(1f), onMockExam)
                     }
                 }
             }
@@ -1092,6 +1254,197 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
     }
 
+    // ── 📺 화면 공유 코치 (v5) ───────────────────────────────────────────────────────
+
+    /** 📺 화면 공유 시작/중지: the system consent dialog decides, and the service mirrors the screen. */
+    private fun requestScreenShare() {
+        if (screenShareActive || ScreenShareCoach.isActive()) {
+            stopScreenShare()
+            return
+        }
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            Toast.makeText(this, "이 기기에서는 화면 공유를 지원하지 않습니다", Toast.LENGTH_LONG).show()
+            return
+        }
+        statusView.text = "📺 화면 공유 승인 창을 기다리는 중…"
+        runCatching { screenShareConsent.launch(manager.createScreenCaptureIntent()) }
+            .onFailure {
+                statusView.text = "📺 화면 공유 승인 창을 열지 못했습니다"
+                Toast.makeText(this, "화면 공유 승인 창을 열지 못했습니다", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    /** The consent came back: the service starts, the session switches to the screen as its eyes. */
+    private fun startScreenShareNow(resultCode: Int, data: Intent) {
+        screenShareActive = true
+        AssistantSecretary.setEnabled(this, true)
+        ScreenShareCoach.frameSink = { jpeg, atMs -> session?.onScreenFrame(jpeg, atMs) }
+        val running = session
+        running?.enterScreenShare()
+        ScreenShareCoach.start(this, resultCode, data)
+        updateScreenShareButton()
+        statusView.text = ScreenShareCoach.STATUS
+        if (running == null) {
+            Toast.makeText(this, "Live 세션을 만들지 못해 화면 공유를 시작할 수 없습니다", Toast.LENGTH_LONG).show()
+            stopScreenShare()
+            return
+        }
+        if (!sessionActive) {
+            // No session yet: Live starts with the screen-share instruction as its first turn.
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                viewModel.onMicrophoneResult(granted = true)
+            } else {
+                microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    /** 📺 중지: the projection is released and the session goes back to voice. */
+    private fun stopScreenShare() {
+        screenShareActive = false
+        ScreenShareCoach.frameSink = null
+        ScreenShareCoach.stop(this)
+        session?.exitScreenShare()
+        updateScreenShareButton()
+        statusView.text = "📺 화면 공유를 마쳤습니다"
+    }
+
+    /** The dock button says what a tap will do: start, or stop the share that is running. */
+    private fun updateScreenShareButton() {
+        if (!::screenShareButton.isInitialized) return
+        val on = screenShareActive || ScreenShareCoach.isActive()
+        screenShareButton.text = ScreenShareCoach.buttonLabel(on)
+    }
+
+    // ── 🎙️ 영어·면접 스피킹 코치 · 📄 오답 스캔 · 🧪 5문항 모의고사 (v5) ───────────────────
+
+    /** 📌 표현 저장: the correction in flight goes into the day's speaking note. */
+    private fun askSpeakingSave() {
+        pushTutorTurn(SpecializedModePrompts.speakingSaveRequest(), "📌 스피킹 노트에 저장을 요청했습니다")
+    }
+
+    /** 🍽️ 주문 카드: the picked menu becomes one local-language sentence in huge letters. */
+    private fun askMenuOrderCard() {
+        pushTutorTurn(SpecializedModePrompts.menuOrderCardRequest(), "🍽️ 현지어 주문 카드를 만드는 중")
+    }
+
+    /** 📄 오답 스캔: Gemini reads the whole test page and keeps only the wrong/checked problems. */
+    private fun askExamScan() {
+        TutorSessionState.onNewProblem()
+        pushTutorTurn(SpecializedModePrompts.examScanRequest(), "📄 시험지에서 틀린 문제를 추리는 중")
+    }
+
+    /** 🧪 내 오답 5문항: the accumulated wrong answers become a PDF with 문제 first, 정답·해설 after. */
+    private fun buildMockExam() {
+        Toast.makeText(this, "🧪 내 오답으로 모의고사를 만드는 중…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            guardLine.value = "🧪 내 오답으로 5문항 모의고사를 만드는 중…"
+            val questions = ExamMock.questions(applicationContext)
+            if (questions.isEmpty()) {
+                guardLine.value = "🧪 오답 기록이 아직 없습니다 · 🎓 과외 모드에서 문제를 저장하거나 📄 오답 스캔을 먼저 해 두세요"
+                return@launch
+            }
+            val pdf = ExamMock.writePdf(applicationContext, questions)
+            if (pdf == null) {
+                guardLine.value = "🧪 모의고사 PDF를 만들지 못했습니다"
+                return@launch
+            }
+            guardLine.value = "🧪 ${ExamMock.savedLine(pdf)}"
+            if (!ExamMock.share(this@GeminiLiveDestination, pdf, open = false)) {
+                Toast.makeText(
+                    this@GeminiLiveDestination,
+                    "모의고사 PDF를 저장했습니다: ${pdf.documentPath}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    // ── 🛡️ API 과금 가드레일 (v5) ────────────────────────────────────────────────────
+
+    /** Watches the running session's wall clock and turns it into the time guard + the cost estimate. */
+    private fun startGuardTicker() {
+        lifecycleScope.launch {
+            while (!isFinishing) {
+                delay(GUARD_TICK_MS)
+                if (isFinishing) break
+                applySessionGuard()
+            }
+        }
+    }
+
+    private fun applySessionGuard() {
+        val snapshot = LiveSessionTelemetry.state.value
+        if (!snapshot.active) {
+            guardAlertShown = false
+            if (guardLine.value.startsWith("🛡️")) guardLine.value = ""
+            return
+        }
+        val seconds = snapshot.elapsedSeconds()
+        val state = LiveCostGuard.timeState(seconds, LiveCostGuard.timeLimitMinutes(this))
+        when (state.guard) {
+            LiveCostGuard.TimeGuard.ALERT -> if (!guardAlertShown) {
+                guardAlertShown = true
+                guardLine.value = state.line
+                statusView.text = state.line
+                Toast.makeText(this, state.line, Toast.LENGTH_LONG).show()
+                PocketLiveNotifications.show(
+                    this,
+                    "🛡️ Live ${LiveSessionTelemetry.clock(seconds)} 경과",
+                    "${state.line} · ${LiveCostGuard.detailLine(seconds, snapshot.framesSent)}",
+                )
+            }
+            LiveCostGuard.TimeGuard.SOON -> guardLine.value = state.line
+            LiveCostGuard.TimeGuard.STOPPED -> {
+                guardLine.value = state.line
+                Toast.makeText(this, state.line, Toast.LENGTH_LONG).show()
+                viewModel.stop()
+            }
+            LiveCostGuard.TimeGuard.NONE -> if (guardLine.value.startsWith("🛡️")) guardLine.value = ""
+        }
+    }
+
+    /**
+     * 📴 Leaving the app with a session still open: a normal camera/voice session is closed after the
+     * chosen minutes (and says so in the ongoing notification), while a 📺 화면 공유 코치 must keep
+     * running — that is the whole point of the mode, the user is in another app watching the lesson.
+     */
+    private fun onBackgroundForGuard() {
+        if (!sessionActive) return
+        if (screenShareActive || ScreenShareCoach.isActive()) return
+        val minutes = LiveCostGuard.backgroundMinutes(this)
+        backgroundStopJob?.cancel()
+        if (minutes > 0) {
+            backgroundStopJob = lifecycleScope.launch {
+                delay(minutes * 60_000L)
+                if (sessionActive && !screenShareActive) {
+                    guardLine.value = "📴 백그라운드 ${minutes}분 자동 종료로 Live를 마쳤습니다"
+                    PocketLiveNotifications.cancel(this@GeminiLiveDestination)
+                    runCatching { viewModel.stop() }
+                }
+            }
+            PocketLiveNotifications.show(
+                this,
+                "🎧 Live 진행 중 · ${minutes}분 뒤 자동 종료",
+                "돌아오면 그대로 이어집니다 · 알림의 ⏹ 중지로 바로 끌 수 있어요.",
+            )
+        } else {
+            PocketLiveNotifications.show(
+                this,
+                "🎧 Live 진행 중",
+                "화면을 나간 동안에도 세션이 열려 있습니다 · 알림의 ⏹ 중지로 끌 수 있어요.",
+            )
+        }
+    }
+
+    /** Back on the screen: no background clock, no notification. */
+    private fun onForegroundForGuard() {
+        backgroundStopJob?.cancel()
+        backgroundStopJob = null
+        PocketLiveNotifications.cancel(this)
+    }
+
     /**
      * 🎧 용어/팩트: one tap asks for the most recent unfamiliar term or claim, one whispered line.
      */
@@ -1231,6 +1584,9 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         super.onResume()
         viewModel.onResume()
         updateModeButtons()
+        updateScreenShareButton()
+        // 🛡️ 화면에 돌아오면 백그라운드 자동 종료 시계와 진행 중 알림을 거둔다.
+        onForegroundForGuard()
         LiveNavigationControl.host = this
         // Returning to the screen while Live is still running brings the camera back.
         if (::cameraCard.isInitialized && sessionActive && PhoneCameraLive.shouldUse(this)) {
@@ -1245,10 +1601,14 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
 
     override fun onPause() {
         // The camera belongs to this screen: release it while the app is in the background.
+        // (📺 화면 공유 중에는 카메라가 소스가 아니므로 그대로 둔다.)
         if (phoneCameraStarted) {
             phoneCamera.stop()
             phoneCameraStarted = false
         }
+        // 🛡️ 일반 모드: 백그라운드 N분 뒤 자동 종료 + 중지 버튼이 있는 진행 중 알림.
+        //    📺 화면 공유 코치: 다른 앱(강의·PDF)을 보면서 코칭을 듣는 모드라 백그라운드에서도 유지한다.
+        onBackgroundForGuard()
         if (LiveNavigationControl.host === this) LiveNavigationControl.host = null
         viewModel.onPause()
         super.onPause()
@@ -1258,6 +1618,15 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         // 화면을 완전히 닫을 때(백 버튼·다른 화면으로 교체): 남은 통역 상태와 세션을 정리한다. 그러지
         // 않으면 다시 들어왔을 때 전체 화면 통역 오버레이가 다른 조작을 모두 가로챈다.
         if (isFinishing) {
+            runCatching { unregisterReceiver(liveStopReceiver) }
+            // 📺 화면 공유: 화면이 사라지면 프레임을 받을 곳이 없으므로 공유도 함께 마친다.
+            backgroundStopJob?.cancel()
+            PocketLiveNotifications.cancel(this)
+            ScreenShareCoach.frameSink = null
+            if (screenShareActive || ScreenShareCoach.isActive()) {
+                screenShareActive = false
+                ScreenShareCoach.stop(this)
+            }
             if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
             // 🎓 P18: a closed Live screen ends the study session's ladder (a new session starts at 대기).
             TutorSessionState.reset()
@@ -1292,12 +1661,20 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         /** The interpreter's target language id; the stored choice when absent. */
         const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
         /**
+         * v5: opens straight into 📺 화면 공유 코치 — Live starts and the system's screen-share consent
+         * dialog appears in the same tap (the Pocket home tile, the home widget, or a voice request).
+         */
+        const val EXTRA_SCREEN_SHARE = "gemini_live_screen_share"
+        /**
          * v4: 폰 카메라 미리보기의 최소 높이. 실제 높이는 「화면 폭 × 프레임 비율(16/9)」로 잡고, 아주 좀은
          * 화면에서만 이 값이 바닥이 된다(412dp 폭 실기 기준 약 733dp).
          */
         const val PREVIEW_MIN_DP = 460
         /** v4: 카메라가 프레임 크기를 알려주기 전에 쓰는 기본 세로/가로 비율(720×1280). */
         const val PREVIEW_FRAME_RATIO = 16f / 9f
+
+        /** 🛡️ 과금 가드레일: how often the elapsed clock turns into a guard check. */
+        const val GUARD_TICK_MS = 5_000L
     }
 }
 
@@ -1361,8 +1738,49 @@ private class AndroidGeminiLiveSession(
         )
         // 제미나이 포켓: the phone camera is always this session's vision source — this edition has no
         // glasses camera, no BLE thumbnail and no hotspot, so the glasses stream/still path never starts.
-        visionController.startPhoneCameraSource()
+        // v5: 📺 화면 공유는 공유한 화면이 눈이고, 🎙️ 스피킹 · 📻 복습 라디오는 마이크만 쓰는 음성 모드다.
+        when {
+            screenShareActive -> visionController.startScreenShareSource()
+            voiceOnlyMode() -> Unit
+            else -> visionController.startPhoneCameraSource()
+        }
         client.start(language, defaultImageQuestion)
+    }
+
+    /**
+     * 📺 화면 공유 코치 (v5): the session's vision source becomes the shared screen and the opening turn
+     * tells the model what it is looking at. Nothing else about the session changes.
+     */
+    fun enterScreenShare() {
+        screenShareActive = true
+        visionController.startScreenShareSource()
+        if (setupDone) {
+            client.sendTextTurn(SpecializedModePrompts.screenShareStartRequest())
+        } else {
+            pendingPrompt = SpecializedModePrompts.screenShareStartRequest()
+        }
+    }
+
+    /** 📺 공유 종료: frames stop, and the session is told the camera is not there any more. */
+    fun exitScreenShare() {
+        screenShareActive = false
+        visionController.stop()
+        if (setupDone) {
+            client.sendTextTurn(
+                "[SCREEN_SHARE_STOP] 화면 공유가 끝났습니다. 이제부터는 화면을 볼 수 없으니 음성으로만 대화하십시오.",
+            )
+        }
+    }
+
+    /** One JPEG of the shared screen (from [ScreenShareCoachService]) into the ordinary frame gate. */
+    fun onScreenFrame(jpeg: ByteArray, atMs: Long) = visionController.onScreenFrame(jpeg, atMs)
+
+    /** 🎙️ 스피킹 · 📻 복습 라디오: no camera, so the vision controller stays idle. */
+    fun stopVisionForVoiceOnly() = visionController.stop()
+
+    private fun voiceOnlyMode(): Boolean {
+        val mode = AssistantSecretary.mode(context)
+        return mode == AssistantMode.SPEAKING_COACH || mode == AssistantMode.REVIEW_RADIO
     }
 
     /** 🌐 마주보기 실시간 통역: turns the split screen on and tells the running session at once. */
@@ -1426,16 +1844,41 @@ private class AndroidGeminiLiveSession(
     override fun stop() {
         setupDone = false
         LiveSessionTelemetry.stop()
+        // 📺 화면 공유는 세션의 눈이다: 세션이 끝나면 공유도 함께 마친다(서비스·투사 해제).
+        if (screenShareActive || ScreenShareCoach.isActive()) {
+            screenShareActive = false
+            ScreenShareCoach.frameSink = null
+            ScreenShareCoach.stop(context)
+        }
         // The split screen belongs to the session: when it ends the ordinary Live screen returns.
         if (InterpreterMode.isActive()) InterpreterMode.deactivate(context)
         // 🧭 길안내's GPS turns belong to the session too; nothing keeps tracking after it.
         if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
         client.stop()
     }
-    override fun startVision() = visionController.startPhoneCameraSource()
-    override fun stopVision() = visionController.stop()
-    override fun pause() = client.pauseForBackground()
+    override fun startVision() {
+        when {
+            screenShareActive -> visionController.startScreenShareSource()
+            voiceOnlyMode() -> Unit
+            else -> visionController.startPhoneCameraSource()
+        }
+    }
+
+    /** 📺 화면 공유 중에는 백그라운드로 내려가도 프레임과 마이크를 그대로 쓴다(모드의 존재 이유). */
+    override fun stopVision() {
+        if (screenShareActive) return
+        visionController.stop()
+    }
+
+    override fun pause() {
+        if (screenShareActive) return
+        client.pauseForBackground()
+    }
+
     override fun resume() = client.resumeAfterForeground()
+
+    /** True while the MediaProjection service is feeding this session. */
+    private var screenShareActive = false
 
     override fun setImageButtonEnabled(enabled: Boolean) {
         if (enabled && !imageButtonRegistered) {
@@ -1551,6 +1994,16 @@ private class AndroidGeminiLiveSession(
             RecipeGuide.markAnnouncedToday(context)
             client.sendTextTurn(RecipeGuide.dailyPrompt(context))
         }
+        // 📻 5분 복습 라디오 (v5): the session opens with today's review list as its first turn, so one
+        // tap on the earphones starts a 3~5 minute show about the user's own wrong answers.
+        if (queued == null && initialPrompt.isNullOrBlank() && initialImagePath.isNullOrBlank() &&
+            !screenShareActive && AssistantSecretary.mode(context) == AssistantMode.REVIEW_RADIO
+        ) {
+            scope.launch {
+                val digest = runCatching { ReviewRadio.digest(context) }.getOrDefault("")
+                client.sendTextTurn(SpecializedModePrompts.reviewRadioPrompt(digest))
+            }
+        }
     }
 
     override fun onUserSpeechActivity(active: Boolean) {
@@ -1639,6 +2092,29 @@ private fun GazeFixStatusChip() {
 }
 
 /**
+ * 🛡️ 세션 시간·요금 가드 칩 (v5): `🛡️ 10분이 지났습니다 · ≈₩41 추정 · …`, or the auto-stop countdown.
+ * Compose only, so the XML Live layout keeps its shape and the chip is absent while there is nothing
+ * to say.
+ */
+@Composable
+private fun LiveGuardChip(line: String) {
+    Surface(
+        color = Color(0xCC3A2A08),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = line,
+            color = Color(0xFFFFD98A),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/**
  * ⏱🖼 API·배터리 텔레메트리 칩 (#2098): `⏱ 01:23 · 🖼 12장` — how long this session has run and how
  * many camera frames it has sent. Hidden while no session is listening, so the screen is unchanged
  * outside a session.
@@ -1660,9 +2136,9 @@ private fun LiveTelemetryBadge() {
         modifier = Modifier.padding(horizontal = 12.dp),
     ) {
         Text(
-            text = LiveSessionTelemetry.badge(snapshot.elapsedSeconds(nowMs), snapshot.framesSent),
+            text = LiveCostGuard.badge(snapshot.elapsedSeconds(nowMs), snapshot.framesSent),
             color = Color(0xFF9FE8FF),
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }

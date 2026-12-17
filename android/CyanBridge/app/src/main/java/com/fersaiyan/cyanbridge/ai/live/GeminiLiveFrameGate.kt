@@ -60,6 +60,18 @@ object GeminiLiveFrameGate {
      */
     const val MEETING_IDLE_INTERVAL_MS = 3_000L
 
+    /**
+     * 🎙️ 영어·면접 스피킹 코치 · 📻 5분 복습 라디오 (v5): voice-only modes — the camera stays off — so
+     * this cadence is only the fallback for a session that still holds a frame source.
+     */
+    const val SPEAKING_IDLE_INTERVAL_MS = 5_000L
+
+    /**
+     * 📺 화면 공유 코치 (v5): the shared screen is the lesson, so slides, subtitles and a moving chart
+     * stay current at 3 s while the user is quiet.
+     */
+    const val SCREEN_SHARE_IDLE_INTERVAL_MS = 3_000L
+
     /** The automatic cadence for [mode]. */
     fun intervals(mode: AssistantMode): Intervals = when (mode) {
         AssistantMode.DEFAULT -> Intervals(DEFAULT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
@@ -72,14 +84,29 @@ object GeminiLiveFrameGate {
         AssistantMode.ART_DOCENT -> Intervals(DOCENT_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.TUTOR_COACH -> Intervals(TUTOR_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
         AssistantMode.MEETING_SUMMARY -> Intervals(MEETING_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.SPEAKING_COACH -> Intervals(SPEAKING_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.REVIEW_RADIO -> Intervals(SPEAKING_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
+        AssistantMode.MENU_ORDER -> Intervals(INSPECTION_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
     }
+
+    /**
+     * 📺 화면 공유 코치: the frame source is the shared screen rather than the camera, and its content
+     * changes as the video or the PDF moves on, so it keeps its own 3 s cadence whatever mode holds.
+     */
+    fun screenShareIntervals(): Intervals = Intervals(SCREEN_SHARE_IDLE_INTERVAL_MS, SPEECH_INTERVAL_MS)
 
     fun intervalMs(mode: AssistantMode, userSpeaking: Boolean): Long =
         if (userSpeaking) SPEECH_INTERVAL_MS else intervals(mode).idleMs
 
     /** True when the next frame is due; the first frame of a session always is. */
     fun isDue(nowMs: Long, lastFrameSentMs: Long, mode: AssistantMode, userSpeaking: Boolean): Boolean =
-        lastFrameSentMs <= 0L || nowMs - lastFrameSentMs >= intervalMs(mode, userSpeaking)
+        isDue(nowMs, lastFrameSentMs, intervals(mode), userSpeaking)
+
+    /** The same rule for a frame source with its own cadence (📺 화면 공유). */
+    fun isDue(nowMs: Long, lastFrameSentMs: Long, intervals: Intervals, userSpeaking: Boolean): Boolean {
+        val due = if (userSpeaking) intervals.speechMs else intervals.idleMs
+        return lastFrameSentMs <= 0L || nowMs - lastFrameSentMs >= due
+    }
 
     /** The cadence in words, for the status line and the help screen ("평소 4초 · 말할 때 1초"). */
     fun describe(mode: AssistantMode): String {

@@ -84,10 +84,11 @@ android {
         // Meta DAT declares minSdk 29.
         minSdk = 29
         targetSdk = 36
-        // 2026-12-16 (v4): 카메라 미리보기 높이를 「화면 폭 × 16/9」로 잡아 9:16 center-fit 영상이 화면 폭을
-        // 꽉 채우게 되돌린 버전(v3 의 시스템 바 인셋·고정 하단 독·모드 패널은 그대로).
-        versionCode = 4
-        versionName = "1.0.3"
+        // 2026-12-17 (v5): 📺 화면 공유 코치(MediaProjection) · 🎙️ 영어·면접 스피킹 코치 · 📻 5분 복습 라디오 ·
+        // 🍽️ 해외 메뉴판·주문 모드, 📄 시험지 오답 스캔 + 🧪 내 오답 5문항 모의고사 PDF,
+        // 🛡️ API 과금 가드레일(세션 시간 제한·추정 요금·백그라운드 자동 종료)과 📱 홈 위젯.
+        versionCode = 5
+        versionName = "1.0.4"
         if (testAbi != null && !testAbi.trim().isEmpty()) {
             ndk.abiFilters.add(testAbi.trim())
         }

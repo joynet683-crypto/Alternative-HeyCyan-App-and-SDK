@@ -109,6 +109,14 @@ class GeminiLiveVisionController(
     @Volatile private var phonePreferred = false
     private val latestPhoneFrame = AtomicReference<PhoneFrame?>(null)
 
+    /**
+     * 📺 화면 공유 코치 (v5): the frames are the phone's own screen, captured by
+     * [ScreenShareCoachService] with `MediaProjection`. They take the same gate as the camera frames
+     * ([onScreenFrame] replaces the newest frame), so nothing downstream changes: the JPEG goes out on
+     * `realtimeInput.video` and lands in [GeminiLiveFrameArchive] like a camera frame.
+     */
+    @Volatile private var screenShareActive = false
+
     private class PhoneFrame(val jpeg: ByteArray, val atMs: Long)
 
     /** Shared with the physical photo button so two captures never run on the glasses at once. */
@@ -181,6 +189,7 @@ class GeminiLiveVisionController(
         active = false
         userSpeaking = false
         phoneCameraActive = false
+        screenShareActive = false
         latestPhoneFrame.set(null)
         metaFramePendingForSpeechWindow = false
         stillJob?.cancel()
@@ -407,6 +416,32 @@ class GeminiLiveVisionController(
         feedGazeFixJpeg(jpeg, atMs)
     }
 
+    /**
+     * 📺 화면 공유 코치 (v5): switches this session's vision to the shared phone screen. The frames
+     * arrive from [ScreenShareCoachService] and the same gate sends them; the camera is not used.
+     */
+    fun startScreenShareSource() {
+        screenShareActive = true
+        phonePreferred = true
+        if (active) {
+            phoneCameraActive = true
+            return
+        }
+        active = true
+        phoneCameraActive = true
+        lastGatedFrameMs = 0L
+        lastSentSignature = null
+        onStatus("📺 화면 공유 코치: 공유한 휴대전화 화면을 봅니다 (평소 3초 · 말할 때 1초)")
+        startAssistantGating(always = true)
+    }
+
+    /** One JPEG of the shared screen; the gate decides when it reaches Gemini. */
+    fun onScreenFrame(jpeg: ByteArray, atMs: Long) {
+        if (!active || !phoneCameraActive || jpeg.isEmpty()) return
+        latestPhoneFrame.set(PhoneFrame(jpeg, atMs))
+        // The stillness detector belongs to the camera modes; a shared screen is not a held view.
+    }
+
     // ── 🌿 시선 고정 ([GAZE_FIXED]) ────────────────────────────────────────────────────────
 
     private fun gazeFixModeActive(): Boolean {
@@ -525,7 +560,9 @@ class GeminiLiveVisionController(
         if (now - frame.atMs > PHONE_FRAME_MAX_AGE_MS) return
         val mode = AssistantSecretary.mode(appContext)
         val lastSent = maxOf(lastGatedFrameMs, lastVideoFrameSentMs)
-        if (!GeminiLiveFrameGate.isDue(now, lastSent, mode, userSpeaking)) return
+        val intervals = if (screenShareActive) GeminiLiveFrameGate.screenShareIntervals()
+        else GeminiLiveFrameGate.intervals(mode)
+        if (!GeminiLiveFrameGate.isDue(now, lastSent, intervals, userSpeaking)) return
         val signature = jpegSignature(frame.jpeg) ?: return
         if (!sceneChanged(signature)) {
             lastGatedFrameMs = now

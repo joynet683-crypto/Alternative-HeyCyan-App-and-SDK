@@ -62,6 +62,36 @@ internal object GeminiLiveTools {
     const val SEARCH_MY_NOTES = "search_my_notes"
     const val MEMORY_QUERY_ARG = "query"
 
+    /** 🎙️ 영어·면접 스피킹 코치 (v5): 교정한 표현·모범 답변을 SpeakingNotes 노트에 남긴다. */
+    const val SAVE_SPEAKING_NOTE = "save_speaking_note"
+    const val SPEAKING_KIND_ARG = "kind"
+    const val SPEAKING_PHRASE_ARG = "phrase"
+    const val SPEAKING_BETTER_ARG = "better"
+    const val SPEAKING_TIP_ARG = "tip"
+    const val SPEAKING_EXAMPLE_ARG = "example"
+
+    /** 📄 시험지 통째 스캔 (v5): 틀린 문제·체크된 문제만 추려 오답 노트와 시험 노트에 쌓는다. */
+    const val SAVE_EXAM_SCAN = "save_exam_scan"
+
+    /** 🍽️ 해외 메뉴판·주문 (v5): 현지어 주문 문장을 큰 글씨 카드로 띄운다. */
+    const val SHOW_ORDER_CARD = "show_order_card"
+    const val ORDER_LANGUAGE_ARG = "language"
+    const val ORDER_TEXT_ARG = "order_text"
+    const val ORDER_READING_ARG = "reading"
+    const val ORDER_KOREAN_ARG = "korean"
+    const val ORDER_ITEMS_ARG = "items"
+    const val ORDER_ALLERGY_ARG = "allergy_note"
+    const val EXAM_SUBJECT_ARG = "subject"
+    const val EXAM_TITLE_ARG = "title"
+    const val EXAM_PROBLEMS_ARG = "problems"
+    const val EXAM_NUMBER_ARG = "number"
+    const val EXAM_SUMMARY_ARG = "summary"
+    const val EXAM_MY_ANSWER_ARG = "my_answer"
+    const val EXAM_ANSWER_ARG = "answer"
+    const val EXAM_REASON_ARG = "reason"
+    const val EXAM_SOLUTION_ARG = "solution"
+    const val EXAM_UNIT_ARG = "unit"
+
     /** 🌐 마주보기 실시간 통역 모드: entering and leaving it by voice ([InterpreterMode]). */
     const val START_INTERPRETER = "start_interpreter_mode"
     const val STOP_INTERPRETER = "stop_interpreter_mode"
@@ -94,6 +124,9 @@ internal object GeminiLiveTools {
         SAVE_STUDY_SOLUTION,
         SAVE_TUTOR_NOTE,
         SAVE_MEETING_SUMMARY,
+        SAVE_SPEAKING_NOTE,
+        SAVE_EXAM_SCAN,
+        SHOW_ORDER_CARD,
     )
 
     /** 🧠 개인 기억: declared while the memory is on, in every assistant mode. */
@@ -478,6 +511,117 @@ internal object GeminiLiveTools {
                         ),
                 ),
         )
+        if (SAVE_SPEAKING_NOTE in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_SPEAKING_NOTE)
+                .put(
+                    "description",
+                    "Save one English speaking correction or mock-interview feedback line: what the user said, " +
+                        "the more natural expression, why, and an example. Call it when the user says 저장해 줘 / " +
+                        "방금 표현 노트에 남겨 줘 / 교정한 거 저장, presses the 📌 표현 저장 button ([SPEAKING_SAVE]), or " +
+                        "finishes an interview answer worth reviewing. The app appends it to " +
+                        "Documents/W630_Memos/SpeakingNotes/<YYYY-MM-DD>.md. Then say \"스피킹 노트에 저장했어요.\" one line.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    SPEAKING_KIND_ARG,
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "표현 (a phrase worth keeping), 교정 (a correction of what the user said) or 면접피드백 (mock-interview feedback).")
+                                        .put("enum", JSONArray().put("표현").put("교정").put("면접피드백")),
+                                )
+                                .put(SPEAKING_PHRASE_ARG, JSONObject().put("type", "STRING").put("description", "What the user actually said, verbatim (English)."))
+                                .put(SPEAKING_BETTER_ARG, JSONObject().put("type", "STRING").put("description", "The more natural native expression (or the model answer skeleton for a 면접피드백)."))
+                                .put(SPEAKING_TIP_ARG, JSONObject().put("type", "STRING").put("description", "One short Korean line: why the new expression is better (grammar, preposition, tense or nuance)."))
+                                .put(SPEAKING_EXAMPLE_ARG, JSONObject().put("type", "STRING").put("description", "One short English example sentence using the better expression (optional)."))
+                        )
+                        .put("required", JSONArray().put(SPEAKING_KIND_ARG).put(SPEAKING_PHRASE_ARG).put(SPEAKING_BETTER_ARG)),
+                ),
+        )
+        if (SAVE_EXAM_SCAN in names) functions.put(
+            JSONObject()
+                .put("name", SAVE_EXAM_SCAN)
+                .put(
+                    "description",
+                    "Save the wrong or checked problems of a whole exam page / workbook page the camera is looking at: " +
+                        "only the problems the student got wrong or marked, each with the number, a one-line summary, the " +
+                        "student's answer, the correct answer, the mistake tag and a two- or three-line re-solve. Call it " +
+                        "when the user says 오답 스캔 / 시험지 스캔 / 틀린 문제만 추려 줘 / 모의고사 만들 오답 저장, or " +
+                        "presses the 📄 오답 스캔 button ([EXAM_SCAN]). The app writes " +
+                        "Documents/W630_Memos/ExamNotes/<YYYY-MM-DD>.md and adds each problem to the 🎓 과외 노트, " +
+                        "which the 🧪 5문항 모의고사 PDF and the 📻 5분 복습 라디오 read. If no wrong/checked problem is " +
+                        "readable, do not save: ask the user to show the page closer.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(EXAM_SUBJECT_ARG, JSONObject().put("type", "STRING").put("description", "영어, 수학 or the subject printed on the page (e.g. 영어, 수학, 국어, 과학)."))
+                                .put(EXAM_TITLE_ARG, JSONObject().put("type", "STRING").put("description", "The test/workbook title and range when printed (e.g. 2학기 중간고사, 쎈 3-2 유리수). Use \"오답 스캔\" when there is none."))
+                                .put(
+                                    EXAM_PROBLEMS_ARG,
+                                    JSONObject()
+                                        .put("type", "ARRAY")
+                                        .put("description", "Only the problems the student got wrong or marked, in page order.")
+                                        .put(
+                                            "items",
+                                            JSONObject()
+                                                .put("type", "OBJECT")
+                                                .put(
+                                                    "properties",
+                                                    JSONObject()
+                                                        .put(EXAM_NUMBER_ARG, JSONObject().put("type", "STRING").put("description", "The number printed on the page (e.g. 3, 12, 서술형 2)."))
+                                                        .put(EXAM_SUMMARY_ARG, JSONObject().put("type", "STRING").put("description", "One short Korean line: what the problem asks."))
+                                                        .put(EXAM_MY_ANSWER_ARG, JSONObject().put("type", "STRING").put("description", "What the student wrote, when the page shows it (손글씨 답)."))
+                                                        .put(EXAM_ANSWER_ARG, JSONObject().put("type", "STRING").put("description", "The correct answer (정답지/해설이 보이면 그대로, 아니면 직접 풀이한 답)."))
+                                                        .put(EXAM_REASON_ARG, JSONObject().put("type", "STRING").put("description", "오답 원인: 개념부족·조건누락·식세우기·계산실수·시간부족·어휘·구문 중 하나 (모르면 비움)."))
+                                                        .put(EXAM_SOLUTION_ARG, JSONObject().put("type", "STRING").put("description", "Two or three lines of how to solve it correctly."))
+                                                        .put(EXAM_UNIT_ARG, JSONObject().put("type", "STRING").put("description", "단원·유형 (optional, e.g. 이차방정식, 관계대명사).")),
+                                                )
+                                                .put("required", JSONArray().put(EXAM_NUMBER_ARG).put(EXAM_SUMMARY_ARG)),
+                                        ),
+                                ),
+                        )
+                        .put("required", JSONArray().put(EXAM_SUBJECT_ARG).put(EXAM_TITLE_ARG).put(EXAM_PROBLEMS_ARG)),
+                ),
+        )
+        if (SHOW_ORDER_CARD in names) functions.put(
+            JSONObject()
+                .put("name", SHOW_ORDER_CARD)
+                .put(
+                    "description",
+                    "Show the local-language order sentence in huge letters on the phone so the user can hand it to the " +
+                        "waiter, and say the same sentence aloud. Call it when the user picks food from the menu board and " +
+                        "asks you to order for them (이거 2개랑 물 하나 주문해 줘, 땅콩 빼 달라고 해 줘, 이거로 할게요) or presses " +
+                        "the 🍽️ 주문 카드 button ([MENU_ORDER_CARD]). Fill language, order_text (the sentence to show), " +
+                        "reading (한글 발음), korean (한국어 뜻), items (메뉴·수량) and allergy_note (빼 달라는 재료·주의 사항).",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(ORDER_LANGUAGE_ARG, JSONObject().put("type", "STRING").put("description", "The menu-board language in Korean: 태국어, 영어, 일본어, 중국어, 베트남어, 스페인어, 프랑스어, 이탈리아어 등."))
+                                .put(ORDER_TEXT_ARG, JSONObject().put("type", "STRING").put("description", "The order sentence exactly as the staff should read it, in that language, polite and short."))
+                                .put(ORDER_READING_ARG, JSONObject().put("type", "STRING").put("description", "The same sentence written in 한글 발음, so the user can read it out."))
+                                .put(ORDER_KOREAN_ARG, JSONObject().put("type", "STRING").put("description", "What the sentence means in Korean."))
+                                .put(ORDER_ITEMS_ARG, JSONObject().put("type", "STRING").put("description", "The items and quantities, e.g. 팟타이 2 · 물 1."))
+                                .put(ORDER_ALLERGY_ARG, JSONObject().put("type", "STRING").put("description", "Allergy handling: 땅콩 제외 요청, 갑각류 제외 요청, or a warning when the board does not say. Empty when not needed.")),
+                        )
+                        .put("required", JSONArray().put(ORDER_LANGUAGE_ARG).put(ORDER_TEXT_ARG)),
+                ),
+        )
         if (SEARCH_MY_NOTES in names) functions.put(
             JSONObject()
                 .put("name", SEARCH_MY_NOTES)
@@ -594,7 +738,8 @@ internal object GeminiLiveTools {
                     "Switch the secretary's operating mode when the user asks for 점검 모드, 침묵 모드 / 조용히 해, " +
                         "초서 모드 / 초서 & 사색, 말없는 동행자 / 산책 해설사 모드, 팩트체크 / 귓속말 모드, " +
                         "문제 풀이 / 수학·영어 풀이 모드, 도슨트 / 그림 도슨트 모드, 과외 / 고등학생 과외 모드, " +
-                        "회의 요약 / 회의록 / 칠판 정리 모드, or back to 기본 모드. " +
+                        "회의 요약 / 회의록 / 칠판 정리 모드, 스피킹 / 영어 회화 / 면접 연습 모드, " +
+                        "복습 라디오 / 5분 복습, 메뉴판 / 주문 도우미 모드, or back to 기본 모드. " +
                         "Then say the one-sentence confirmation the prompt asks for.",
                 )
                 .put(
@@ -612,14 +757,17 @@ internal object GeminiLiveTools {
                                         "DEFAULT (기본), INSPECTION (점검), PASSIVE (침묵 대기), CHOSEO (📖 초서 & 사색 짝꿍), " +
                                             "SILENT_COMPANION (🌿 말없는 동행자), WHISPER_FACT_CHECK (🎧 팩트체크·용어 귓속말), " +
                                             "STUDY_TUTOR (📚 수학·영어 풀이), ART_DOCENT (🎨 그림 도슨트), " +
-                                            "TUTOR_COACH (🎓 고등학생 1:1 과외), MEETING_SUMMARY (📝 회의·칠판 요약).",
+                                            "TUTOR_COACH (🎓 고등학생 1:1 과외), MEETING_SUMMARY (📝 회의·칠판 요약), " +
+                                            "SPEAKING_COACH (🎙️ 영어·면접 스피킹 코치), REVIEW_RADIO (📻 5분 복습 라디오), " +
+                                            "MENU_ORDER (🍽️ 해외 메뉴판·주문).",
                                     )
                                     .put(
                                         "enum",
                                         JSONArray().put("DEFAULT").put("INSPECTION").put("PASSIVE")
                                             .put("CHOSEO").put("SILENT_COMPANION").put("WHISPER_FACT_CHECK")
                                             .put("STUDY_TUTOR").put("ART_DOCENT").put("TUTOR_COACH")
-                                            .put("MEETING_SUMMARY"),
+                                            .put("MEETING_SUMMARY").put("SPEAKING_COACH").put("REVIEW_RADIO")
+                                            .put("MENU_ORDER"),
                                     ),
                             ),
                         )

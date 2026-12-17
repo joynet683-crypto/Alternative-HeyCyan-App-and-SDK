@@ -376,14 +376,39 @@ class GeminiDirectDestination : NavScreen() {
         AssistantMode.ART_DOCENT ->
             "\"도슨트 기록\"이라고 하면 art_docent 메모로 남깁니다."
         AssistantMode.TUTOR_COACH ->
-            "과외 노트는 Documents/W630_Memos/TutorNotes/<과목>/<날짜>.md 에 쌓입니다."
+            "과외 노트는 Documents/W630_Memos/TutorNotes/<과목>/<날짜>.md 에 쌓입니다. 📄 오답 스캔과 🧪 5문항 모의고사 PDF도 같은 오답을 씁니다."
         AssistantMode.MEETING_SUMMARY ->
             "요약은 Documents/W630_Memos/MeetingNotes/<날짜>.md 에 쌓이고, Live 화면의 📝 패널에서 📤 공유로 삼성 노트·카카오톡에 바로 보냅니다."
+        AssistantMode.SPEAKING_COACH ->
+            "교정한 표현은 Documents/W630_Memos/SpeakingNotes/<날짜>.md 에 쌓이고, Live 화면의 📌 저장 버튼으로 바로 남깁니다."
+        AssistantMode.REVIEW_RADIO ->
+            "과외 노트의 +3/+7/+14일 복습 대상·오답·교정 표현·최근 메모를 모아 시작하므로, 카메라 없이 이어폰만으로 들을 수 있습니다."
+        AssistantMode.MENU_ORDER ->
+            "주문 문장은 Live 화면의 🍽️ 주문 카드 버튼으로 다시 띄울 수 있습니다."
         else -> null
     }
 
-    /** Writes one real memo, so the Documents path can be checked before the glasses arrive. */
-    private fun writeTestMemo() {
+    /** 🧪 내 오답 5문항 모의고사 (v5): build the PDF and open the share sheet for it. */
+    private fun makeMockExamPdf() {
+        lifecycleScope.launch {
+            val questions = ExamMock.questions(applicationContext)
+            if (questions.isEmpty()) {
+                Toast.makeText(this@GeminiDirectDestination, "오답 기록이 아직 없습니다. 과외 모드나 오답 스캔으로 먼저 쌓아 주세요.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val pdf = ExamMock.writePdf(applicationContext, questions)
+            if (pdf == null) {
+                Toast.makeText(this@GeminiDirectDestination, "모의고사 PDF를 만들지 못했습니다", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            Toast.makeText(this@GeminiDirectDestination, ExamMock.savedLine(pdf), Toast.LENGTH_LONG).show()
+            if (!ExamMock.share(this@GeminiDirectDestination, pdf, open = false)) {
+                Toast.makeText(this@GeminiDirectDestination, "PDF를 저장했습니다: ${pdf.documentPath}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Writes one real memo, so the Documents path can be checked before the glasses arrive. */    private fun writeTestMemo() {
         lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
@@ -731,6 +756,9 @@ class GeminiDirectDestination : NavScreen() {
         var showAdvanced by remember { mutableStateOf(false) }
         // 📌 즐겨찾기 고정 편집은 기본 접힘: 화면을 열 때마다 16개 칩이 펼쳐져 있지 않게 한다.
         var pinEditorOpen by remember { mutableStateOf(false) }
+        // 🛡️ API 과금 가드레일 (v5): 세션 시간 제한과 백그라운드 자동 종료 선택.
+        var guardTimeMinutes by remember { mutableStateOf(LiveCostGuard.timeLimitMinutes(applicationContext)) }
+        var guardBackgroundMinutes by remember { mutableStateOf(LiveCostGuard.backgroundMinutes(applicationContext)) }
         val scope = rememberCoroutineScope()
 
         PluginSettingsScaffold(
@@ -1015,6 +1043,61 @@ class GeminiDirectDestination : NavScreen() {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(12.dp))
+                // 🛡️ API 과금 가드레일 (v5): 세션 시간 제한과 백그라운드 자동 종료.
+                PluginFieldLabel(LiveCostGuard.settingLabel(guardTimeMinutes))
+                Spacer(Modifier.height(4.dp))
+                ChipWrap {
+                    LiveCostGuard.TIME_CHOICES.forEach { minutes ->
+                        PluginFilterChip(
+                            selected = guardTimeMinutes == minutes,
+                            onClick = {
+                                LiveCostGuard.setTimeLimitMinutes(applicationContext, minutes)
+                                guardTimeMinutes = LiveCostGuard.timeLimitMinutes(applicationContext)
+                            },
+                            label = LiveCostGuard.timeLabel(minutes),
+                        )
+                    }
+                }
+                Text(
+                    when (guardTimeMinutes) {
+                        LiveCostGuard.TIME_UNLIMITED ->
+                            "무제한: 시간으로는 끊지 않고, 무발화 절전과 알림의 중지 버튼으로만 마칩니다."
+                        LiveCostGuard.TIME_STOP_15 ->
+                            "Live 화면 상단에 경과 시간과 추정 요금을 계속 보여 주고, 14분부터 종료 카운트다운을, " +
+                                "15분이 되면 자동으로 세션을 끊습니다."
+                        else ->
+                            "10분이 지나면 알림음과 함께 \"10분이 지났습니다 · 추정 요금\"을 화면과 알림으로 한 번 알려 줍니다" +
+                                "(자동 종료는 없습니다)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                PluginFieldLabel(LiveCostGuard.backgroundSettingLabel(guardBackgroundMinutes))
+                Spacer(Modifier.height(4.dp))
+                ChipWrap {
+                    LiveCostGuard.BACKGROUND_CHOICES.forEach { minutes ->
+                        PluginFilterChip(
+                            selected = guardBackgroundMinutes == minutes,
+                            onClick = {
+                                LiveCostGuard.setBackgroundMinutes(applicationContext, minutes)
+                                guardBackgroundMinutes = LiveCostGuard.backgroundMinutes(applicationContext)
+                            },
+                            label = LiveCostGuard.backgroundLabel(minutes),
+                        )
+                    }
+                }
+                Text(
+                    if (guardBackgroundMinutes <= 0) {
+                        "끔: 화면을 나가도 Live가 스스로 끝나지 않습니다. 알림의 ⏹ 중지로 직접 끌 수 있습니다."
+                    } else {
+                        "카메라·음성 모드에서 화면을 나가면 중지 버튼이 있는 알림을 띄우고, " +
+                            "${guardBackgroundMinutes}분 뒤에 Live를 자동으로 끊습니다. 📺 화면 공유 코치는 이 규칙에서 제외됩니다(다른 앱을 보면서 코칭을 들어야 하므로)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (screen.assistantEnabled) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1041,6 +1124,21 @@ class GeminiDirectDestination : NavScreen() {
                 Text(
                     "과외 모드에서 저장한 단어·문장·오답을 카드로 모아 봅니다. 오늘 복습(+3·+7·+14일), 오답 태그별 필터, " +
                         "정답 가리기, 변형문제 5문항·3·7·14일 단어장·주간 학부모 리포트를 만들 수 있습니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // 🧪 내 오답 5문항 미니 모의고사 (v5): 쌓인 오답만으로 문제지 + 정답·해설을 나눈 PDF.
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = ::makeMockExamPdf,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("w630_mock_exam_pdf"),
+                ) { Text(ExamMock.buttonLabel()) }
+                Text(
+                    "🎓 과외 노트와 📄 시험 오답 스캔에 쌓인 오답만으로 5문항을 뽑아, 문제지를 먼저 두고 정답·해설을 " +
+                        "뒤에 붙인 PDF를 만듭니다(Documents/W630_Memos/ExamMocks). 만든 뒤 공유 화면이 바로 뜨고, " +
+                        "인쇄·카톡·드라이브로 보낼 수 있습니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

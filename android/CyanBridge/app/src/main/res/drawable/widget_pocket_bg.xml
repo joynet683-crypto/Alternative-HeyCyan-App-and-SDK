@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 위젯 배경: 어두운 남색 카드에 둥근 모서리(제미나이 포켓 앱 카드와 같은 톤). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#F2121F2B" />
+    <corners android:radius="20dp" />
+</shape>

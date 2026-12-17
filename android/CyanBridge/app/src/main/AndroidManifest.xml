@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 제미나이 포켓 v5: 📺 화면 공유 코치. MediaProjection은 mediaProjection 타입 포그라운드 서비스에서만
+         허용되며, 서비스는 알림을 먼저 띄운 뒤 투사 권한을 받는다. 오버레이(SYSTEM_ALERT_WINDOW)는 쓰지 않는다. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Legacy Android 7-9 compatibility only. Android 10+ uses scoped MediaStore/app storage. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -218,6 +221,12 @@
             android:process=":benchmark_mtp_on" />
         <service android:name=".ai.AiQuestionForegroundService" android:exported="false" android:foregroundServiceType="connectedDevice|dataSync|microphone" />
         <service android:name=".ai.live.GeminiLiveForegroundService" android:exported="false" android:foregroundServiceType="microphone|connectedDevice|mediaPlayback|dataSync" />
+        <!-- 📺 화면 공유 코치 (v5): MediaProjection을 보관하는 포그라운드 서비스. 화면 프레임만 보내고,
+             같은 앱의 Live 세션이 쓰는 마이크를 백그라운드에서도 유지하기 위해 microphone 타입을 함께 갖는다. -->
+        <service
+            android:name=".ai.live.ScreenShareCoachService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|microphone" />
         <service android:name=".devices.eyevue.EyevueLiveForegroundService" android:exported="false" android:foregroundServiceType="connectedDevice|mediaPlayback" />
         <service android:name=".devices.heycyan.HeyCyanLiveForegroundService" android:exported="false" android:foregroundServiceType="connectedDevice|mediaPlayback" />
         <service android:name=".devices.tunebuds.TuneBudsLiveForegroundService" android:exported="false" android:foregroundServiceType="connectedDevice|mediaPlayback" />
@@ -227,6 +236,18 @@
         <service android:name=".plugins.handsfreetranslator.HandsFreeTranslatorService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".plugins.errandbrain.ErrandBrainService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".plugins.visualdiary.VisualDiaryService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <!-- 📱 홈 위젯 (v5): 「제미나이 포켓 빠른 실행」 — ▶ Live · 🌐 통역 · 🎓 과외 · 📺 화면 공유를 1탭으로. -->
+        <receiver
+            android:name=".ui.pocket.PocketWidgetProvider"
+            android:exported="true"
+            android:label="@string/pocket_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pocket_widget_info" />
+        </receiver>
         <receiver android:name=".plugins.autodiary.AutoDiaryTaskerCaptureReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="com.fersaiyan.cyanbridge.TASKER_AUTO_DIARY_CAPTURE" />

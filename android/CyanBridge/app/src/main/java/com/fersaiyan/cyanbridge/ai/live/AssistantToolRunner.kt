@@ -19,6 +19,7 @@ import org.json.JSONObject
  * - `save_study_solution` → [StudySolutionSaver] (`Documents/W630_Memos/StudyNotes/<수학|영어>/<날짜>.md`)
  * - `save_tutor_note` → [TutorNoteSaver] (`Documents/W630_Memos/TutorNotes/<영어|수학>/<날짜>.md`)
  * - `save_meeting_summary` → [MeetingSummarySaver] (`Documents/W630_Memos/MeetingNotes/<날짜>.md`)
+ * - `save_speaking_note` → [SpeakingNoteSaver] (`Documents/W630_Memos/SpeakingNotes/<날짜>.md`)
  * - `search_my_notes` → [PersonalMemory] (the notes already stored on the phone)
  * - `set_assistant_mode` → [AssistantSecretary] (the mode is applied at once, and [onModeSwitched]
  *   carries the new mode's rules into the running session)
@@ -70,6 +71,18 @@ class AssistantToolRunner(
             }
             GeminiLiveTools.SAVE_MEETING_SUMMARY -> {
                 scope.launch { respond(saveMeetingSummary(args)) }
+                return true
+            }
+            GeminiLiveTools.SHOW_ORDER_CARD -> {
+                respond(showOrderCard(args))
+                return true
+            }
+            GeminiLiveTools.SAVE_EXAM_SCAN -> {
+                scope.launch { respond(saveExamScan(args)) }
+                return true
+            }
+            GeminiLiveTools.SAVE_SPEAKING_NOTE -> {
+                scope.launch { respond(saveSpeakingNote(args)) }
                 return true
             }
             GeminiLiveTools.SEARCH_MY_NOTES -> {
@@ -404,6 +417,135 @@ class AssistantToolRunner(
         }
     }
 
+    /**
+     * 🍽️ 해외 메뉴판·주문 (v5): the big order card the staff reads, plus the same sentence spoken by the
+     * session (the tool answer tells the model to read it out). Nothing is stored.
+     */
+    private fun showOrderCard(args: JSONObject): JSONObject {
+        val orderText = args.optString(GeminiLiveTools.ORDER_TEXT_ARG).trim()
+        if (orderText.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "주문 문장이 비어 있습니다. 무엇을 몇 개 주문할지 한 문장으로 되물으세요.")
+        }
+        val order = MenuOrderUi(
+            language = args.optString(GeminiLiveTools.ORDER_LANGUAGE_ARG).trim(),
+            orderText = orderText,
+            reading = args.optString(GeminiLiveTools.ORDER_READING_ARG).trim(),
+            korean = args.optString(GeminiLiveTools.ORDER_KOREAN_ARG).trim(),
+            items = args.optString(GeminiLiveTools.ORDER_ITEMS_ARG).trim(),
+            allergyNote = args.optString(GeminiLiveTools.ORDER_ALLERGY_ARG).trim(),
+        )
+        MenuOrderState.show(order)
+        AssistantFeedback.modeChanged(appContext)
+        return JSONObject()
+            .put("result", "shown")
+            .put("language", order.language)
+            .put("message", "주문 카드를 화면에 크게 띄웠습니다. 이제 order_text를 그 언어로 또박또박 읽어 주고, " +
+                "\"이대로 보여 주시면 돼요\"라고 한 문장만 덧붙이십시오.")
+    }
+
+    /**
+     * 📄 시험지 통째 스캔 (v5): only the wrong/checked problems of the page go into the day's exam note
+     * and the 🎓 과외 노트, which the 🧪 5문항 모의고사 and the 📻 5분 복습 라디오 read.
+     */
+    private suspend fun saveExamScan(args: JSONObject): JSONObject {
+        val subject = args.optString(GeminiLiveTools.EXAM_SUBJECT_ARG).trim()
+        val title = args.optString(GeminiLiveTools.EXAM_TITLE_ARG).trim()
+        val problems = parseExamProblems(args.opt(GeminiLiveTools.EXAM_PROBLEMS_ARG))
+        if (problems.isEmpty()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "틀린 문제를 찾지 못했습니다. 저장하지 말고 \"틀린 문제가 잘 안 보여요. 조금 더 가까이 비춰 주세요.\"라고 한 문장 안내하십시오.")
+        }
+        AssistantFeedback.working(appContext)
+        return runCatching {
+            val saved = ExamScanSaver(appContext).save(subject = subject, title = title, problems = problems)
+            AssistantSecretary.recordMemoSaved(appContext, saved.markdownPath)
+            AssistantFeedback.memoStored(appContext)
+            JSONObject()
+                .put("ok", true)
+                .put("result", "saved")
+                .put("path", saved.markdownPath)
+                .put("subject", saved.subject)
+                .put("date", saved.date)
+                .put("problem_count", saved.problems)
+                .put("notebook", "🎓 과외 노트에 오답으로 쌓였습니다. 🧪 5문항 모의고사 PDF와 📻 5분 복습 라디오가 이 오답을 읽습니다.")
+                .put("message", "틀린 문제 ${saved.problems}개를 오답 노트에 저장했습니다. 한 문장만 알리십시오.")
+        }.getOrElse { error ->
+            Log.w(TAG, "save_exam_scan failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("ok", false)
+                .put("result", "error")
+                .put("message", "시험 오답을 저장하지 못했습니다. 한 문장으로 알리고 대화를 계속하십시오.")
+        }
+    }
+
+    /** The `problems` array of `save_exam_scan`, tolerating one object or a JSON string. */
+    private fun parseExamProblems(value: Any?): List<ExamProblem> {
+        val items: List<JSONObject> = when (value) {
+            is JSONArray -> (0 until value.length()).mapNotNull { index -> value.optJSONObject(index) }
+            is JSONObject -> listOf(value)
+            is String -> runCatching { JSONArray(value) }.getOrNull()
+                ?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }
+                .orEmpty()
+            else -> emptyList()
+        }
+        return items.mapNotNull { item ->
+            val number = item.optString(GeminiLiveTools.EXAM_NUMBER_ARG).trim()
+            val summary = item.optString(GeminiLiveTools.EXAM_SUMMARY_ARG).trim()
+            if (number.isBlank() && summary.isBlank()) return@mapNotNull null
+            ExamProblem(
+                number = number.ifBlank { "?" },
+                summary = summary,
+                myAnswer = item.optString(GeminiLiveTools.EXAM_MY_ANSWER_ARG).trim(),
+                answer = item.optString(GeminiLiveTools.EXAM_ANSWER_ARG).trim(),
+                reason = item.optString(GeminiLiveTools.EXAM_REASON_ARG).trim(),
+                solution = item.optString(GeminiLiveTools.EXAM_SOLUTION_ARG).trim(),
+                unit = item.optString(GeminiLiveTools.EXAM_UNIT_ARG).trim(),
+            )
+        }.take(MAX_EXAM_PROBLEMS)
+    }
+
+    /**
+     * 🎙️ 영어·면접 스피킹 코치 (v5): one correction or interview feedback line becomes a section in
+     * the day's speaking note, and the response carries the real path so the coach says it was saved.
+     */
+    private suspend fun saveSpeakingNote(args: JSONObject): JSONObject {
+        val phrase = args.optString(GeminiLiveTools.SPEAKING_PHRASE_ARG).trim()
+        val better = args.optString(GeminiLiveTools.SPEAKING_BETTER_ARG).trim()
+        if (better.isBlank() && phrase.isBlank()) {
+            return JSONObject()
+                .put("result", "error")
+                .put("message", "저장할 표현이 비어 있습니다. 방금 교정한 표현을 먼저 한 번 더 짚어 주세요.")
+        }
+        AssistantFeedback.working(appContext)
+        return runCatching {
+            val saved = SpeakingNoteSaver(appContext).save(
+                kind = args.optString(GeminiLiveTools.SPEAKING_KIND_ARG),
+                phrase = phrase,
+                better = better,
+                tip = args.optString(GeminiLiveTools.SPEAKING_TIP_ARG).trim(),
+                example = args.optString(GeminiLiveTools.SPEAKING_EXAMPLE_ARG).trim(),
+            )
+            AssistantSecretary.recordMemoSaved(appContext, saved.markdownPath)
+            AssistantFeedback.memoStored(appContext)
+            JSONObject()
+                .put("ok", true)
+                .put("result", "saved")
+                .put("path", saved.markdownPath)
+                .put("kind", saved.kind)
+                .put("date", saved.date)
+                .put("message", "스피킹 노트에 저장했습니다. 사용자에게 '스피킹 노트에 저장했어요.'라고 한 문장만 하십시오.")
+        }.getOrElse { error ->
+            Log.w(TAG, "save_speaking_note failed: ${error.javaClass.simpleName}")
+            JSONObject()
+                .put("ok", false)
+                .put("result", "error")
+                .put("message", "스피킹 노트를 저장하지 못했습니다. 한 문장으로 알리고 대화를 계속하십시오.")
+        }
+    }
+
     /** 🧠 개인 기억: the real notes that answer [query], with their dates and paths. */
     private suspend fun searchMyNotes(args: JSONObject): JSONObject {
         val query = args.optString(GeminiLiveTools.MEMORY_QUERY_ARG).trim()
@@ -548,5 +690,7 @@ class AssistantToolRunner(
         const val TAG = "AssistantToolRunner"
         const val DEFAULT_SHORTS_SEC = 30
         const val MAX_KEY_POINTS = 12
+        /** One scanned page rarely holds more than this many wrong problems; keep the note readable. */
+        const val MAX_EXAM_PROBLEMS = 25
     }
 }

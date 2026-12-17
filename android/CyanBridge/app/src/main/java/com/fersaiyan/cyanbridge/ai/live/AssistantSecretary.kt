@@ -17,6 +17,8 @@ import com.fersaiyan.cyanbridge.shared.prefs.set
  * 아홉 번째 모드로 붙었습니다.
  * 2026-12-15(P19)에는 📝 회의·칠판 요약(카메라로 비춘 회의·칠판·문서를 핵심 안건·결정사항·할 일로
  * 정리해 마크다운으로 저장하고, 삼성 노트·카카오톡으로 바로 공유)이 열 번째 모드로 붙었습니다.
+ * 2026-12-17(v5)에는 🎙️ 영어·면접 스피킹 코치(블루투스 이어폰으로 영어 프리토킹·모의면접을 이끌고,
+ * 어색한 표현을 원어민 표현으로 즉석 교정해 SpeakingNotes 노트에 남김)가 열한 번째 모드로 붙었습니다.
  */
 enum class AssistantMode(
     val id: String,
@@ -98,6 +100,27 @@ enum class AssistantMode(
         help = "회의·칠판·문서를 비추고 요청하면 핵심 안건·결정사항·할 일로 정리해 저장하고, 삼성 노트·카카오톡으로 바로 보냅니다.",
         currentModeLine = "현재 모드: 📝 회의·칠판 요약. 화면의 회의·칠판·문서를 읽어 핵심 안건·결정사항·할 일을 정리하고, 요청이 오면 반드시 save_meeting_summary로 저장합니다.",
     ),
+    SPEAKING_COACH(
+        id = "SPEAKING_COACH",
+        label = "🎙️ 영어·면접 스피킹 코치",
+        shortLabel = "🎙️ 스피킹",
+        help = "영어 프리토킹과 대입·취업 모의면접: 이어폰으로 듣고 대화를 이어가며, 어색한 표현은 원어민 표현으로 바로 교정해 노트에 남깁니다.",
+        currentModeLine = "현재 모드: 🎙️ 영어·면접 스피킹 코치. 영어로 대화를 이끌고, 어색한 표현·교정 요청에는 더 자연스러운 원어민 표현과 면접 답변 팁을 짚으며, 사용자가 저장을 요청하면 반드시 save_speaking_note로 남깁니다.",
+    ),
+    REVIEW_RADIO(
+        id = "REVIEW_RADIO",
+        label = "📻 5분 복습 라디오",
+        shortLabel = "📻 복습",
+        help = "등교·출근길에 이어폰으로 듣는 3~5분 복습: 오늘 복습할 오답·교정 표현을 라디오처럼 읽어 주고, 중간중간 말로 퀴즈를 냅니다.",
+        currentModeLine = "현재 모드: 📻 5분 복습 라디오. 시작할 때 받은 복습 목록만 근거로 3~5분짜리 라디오를 차분히 진행하고, 중간중간 가벼운 말 퀴즈로 확인합니다.",
+    ),
+    MENU_ORDER(
+        id = "MENU_ORDER",
+        label = "🍽️ 해외 메뉴판·주문",
+        shortLabel = "🍽️ 주문",
+        help = "외국어 메뉴판을 비추면 메뉴·가격·알레르기를 한국어로 읽어 주고, 고른 메뉴를 현지어 음성과 큰 글씨 카드로 대신 주문합니다.",
+        currentModeLine = "현재 모드: 🍽️ 해외 메뉴판·주문. 메뉴판을 읽어 메뉴·특징·가격·알레르기를 한국어로 설명하고, 주문은 현지어 문장을 정해 show_order_card로 큰 글씨 카드를 띄운 뒤 그 문장을 그대로 말합니다.",
+    ),
     ;
 
     companion object {
@@ -160,6 +183,51 @@ enum class AssistantMode(
             "1대1 과외" to TUTOR_COACH,
             "1:1 과외" to TUTOR_COACH,
             "🎓 과외" to TUTOR_COACH,
+            "SPEAKING_COACH" to SPEAKING_COACH,
+            "speaking_coach" to SPEAKING_COACH,
+            "SPEAKING" to SPEAKING_COACH,
+            "SPEAKING_MODE" to SPEAKING_COACH,
+            "ENGLISH_SPEAKING" to SPEAKING_COACH,
+            "INTERVIEW" to SPEAKING_COACH,
+            "INTERVIEW_COACH" to SPEAKING_COACH,
+            "MOCK_INTERVIEW" to SPEAKING_COACH,
+            "스피킹" to SPEAKING_COACH,
+            "영어 스피킹" to SPEAKING_COACH,
+            "스피킹 코치" to SPEAKING_COACH,
+            "영어 코치" to SPEAKING_COACH,
+            "영어·면접" to SPEAKING_COACH,
+            "영어·면접 코치" to SPEAKING_COACH,
+            "영어 면접" to SPEAKING_COACH,
+            "면접" to SPEAKING_COACH,
+            "면접 연습" to SPEAKING_COACH,
+            "모의면접" to SPEAKING_COACH,
+            "🎙️ 스피킹" to SPEAKING_COACH,
+            "REVIEW_RADIO" to REVIEW_RADIO,
+            "review_radio" to REVIEW_RADIO,
+            "RADIO" to REVIEW_RADIO,
+            "REVIEW" to REVIEW_RADIO,
+            "REVIEW_MODE" to REVIEW_RADIO,
+            "MORNING_RADIO" to REVIEW_RADIO,
+            "복습 라디오" to REVIEW_RADIO,
+            "5분 복습" to REVIEW_RADIO,
+            "5분 복습 라디오" to REVIEW_RADIO,
+            "복습" to REVIEW_RADIO,
+            "라디오" to REVIEW_RADIO,
+            "출근길 복습" to REVIEW_RADIO,
+            "등굣길 복습" to REVIEW_RADIO,
+            "📻 복습" to REVIEW_RADIO,
+            "MENU_ORDER" to MENU_ORDER,
+            "menu_order" to MENU_ORDER,
+            "MENU" to MENU_ORDER,
+            "MENU_TRANSLATOR" to MENU_ORDER,
+            "ORDER_FOOD" to MENU_ORDER,
+            "메뉴판" to MENU_ORDER,
+            "메뉴 주문" to MENU_ORDER,
+            "메뉴판 주문" to MENU_ORDER,
+            "해외 메뉴판" to MENU_ORDER,
+            "주문" to MENU_ORDER,
+            "주문 모드" to MENU_ORDER,
+            "🍽️ 주문" to MENU_ORDER,
             "MEETING_SUMMARY" to MEETING_SUMMARY,
             "MEETING" to MEETING_SUMMARY,
             "MEETING_SUMMARY_MODE" to MEETING_SUMMARY,
@@ -229,7 +297,9 @@ object AssistantPrompt {
         "(mode: DEFAULT=기본, INSPECTION=점검, PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, " +
         "SILENT_COMPANION=🌿 말없는 동행자, WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, " +
         "STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, TUTOR_COACH=🎓 고등학생 1:1 과외, " +
-        "MEETING_SUMMARY=📝 회의·칠판 요약). " +
+        "MEETING_SUMMARY=📝 회의·칠판 요약, " +
+        "SPEAKING_COACH=🎙️ 영어·면접 스피킹 코치, REVIEW_RADIO=📻 5분 복습 라디오, " +
+        "MENU_ORDER=🍽️ 해외 메뉴판·주문). " +
         "도구가 성공하면 위의 한 문장만 말하십시오.\n" +
         "- 메모·쇼츠 도구가 실패하면 한 문장으로만 알리고 대화를 계속하십시오."
 
@@ -242,7 +312,9 @@ object AssistantPrompt {
             "- 모드를 바꿀 때는 set_assistant_mode 도구를 호출하십시오 (mode: DEFAULT=기본, INSPECTION=점검, " +
             "PASSIVE=침묵 대기, CHOSEO=📖 초서 & 사색 짝꿍, SILENT_COMPANION=🌿 말없는 동행자, " +
             "WHISPER_FACT_CHECK=🎧 팩트체크·용어 귓속말, STUDY_TUTOR=📚 수학·영어 풀이, ART_DOCENT=🎨 그림 도슨트, " +
-            "TUTOR_COACH=🎓 고등학생 1:1 과외, MEETING_SUMMARY=📝 회의·칠판 요약). " +
+            "TUTOR_COACH=🎓 고등학생 1:1 과외, MEETING_SUMMARY=📝 회의·칠판 요약, " +
+            "SPEAKING_COACH=🎙️ 영어·면접 스피킹 코치, " +
+            "REVIEW_RADIO=📻 5분 복습 라디오, MENU_ORDER=🍽️ 해외 메뉴판·주문). " +
             "도구가 성공하면 \"○○ 모드로 전환합니다\"라고 한 문장만 " +
             "말하십시오.\n" +
             "- 사용자가 \"방금 거 저장\", \"방금 내용 저장해 줘\", \"하이라이트 저장\"이라고 하면 그 자리에서 즉시 " +
@@ -267,6 +339,9 @@ object AssistantPrompt {
             AssistantMode.ART_DOCENT -> append(SpecializedModePrompts.ART_DOCENT)
             AssistantMode.TUTOR_COACH -> append(SpecializedModePrompts.TUTOR_COACH)
             AssistantMode.MEETING_SUMMARY -> append(SpecializedModePrompts.MEETING_SUMMARY)
+            AssistantMode.SPEAKING_COACH -> append(SpecializedModePrompts.SPEAKING_COACH)
+            AssistantMode.REVIEW_RADIO -> append(SpecializedModePrompts.REVIEW_RADIO)
+            AssistantMode.MENU_ORDER -> append(SpecializedModePrompts.MENU_ORDER)
             else -> {
                 append(SYSTEM_PROMPT)
                 append('\n')

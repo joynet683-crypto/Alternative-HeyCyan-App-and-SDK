@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 제미나이 포켓 빠른 실행 위젯 (v5): RemoteViews가 그릴 수 있는 뷰만 씁니다(LinearLayout·TextView).
+     각 버튼은 PocketWidgetProvider의 PendingIntent로 PocketHomeActivity를 열고, 그 화면이
+     EXTRA_WIDGET_ACTION 값에 따라 Live·통역·과외·화면 공유를 바로 시작합니다. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_pocket_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="🎧 제미나이 포켓"
+        android:textColor="#FFECF4F8"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_live"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pocket_button"
+            android:gravity="center"
+            android:text="▶ Live"
+            android:textColor="#FF35E0D0"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_interpreter"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pocket_button"
+            android:gravity="center"
+            android:text="🌐 통역"
+            android:textColor="#FFECF4F8"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_tutor"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pocket_button"
+            android:gravity="center"
+            android:text="🎓 과외"
+            android:textColor="#FFECF4F8"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/widget_screen"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pocket_button"
+            android:gravity="center"
+            android:text="📺 화면 공유"
+            android:textColor="#FFECF4F8"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

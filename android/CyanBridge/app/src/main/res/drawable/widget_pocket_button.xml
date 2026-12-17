@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 위젯 1탭 버튼: 2×2 그리드의 각 칸. 누르면 PocketHomeActivity가 해당 모드로 Live를 연다. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF1B2E3B" />
+    <corners android:radius="14dp" />
+    <stroke
+        android:width="1dp"
+        android:color="#3335E0D0" />
+</shape>

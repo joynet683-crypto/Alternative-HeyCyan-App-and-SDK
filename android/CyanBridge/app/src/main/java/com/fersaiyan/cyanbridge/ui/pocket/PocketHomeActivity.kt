@@ -1,6 +1,7 @@
 package com.fersaiyan.cyanbridge.ui.pocket
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -80,6 +81,11 @@ import kotlinx.coroutines.withContext
  */
 class PocketHomeActivity : ComponentActivity() {
 
+    companion object {
+        /** 📱 홈 위젯이 어느 버튼으로 열었는지 — [PocketWidgetProvider.ACTIONS] 중 하나. */
+        const val EXTRA_WIDGET_ACTION = "pocket_widget_action"
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioRoute by mutableStateOf("")
     /** 보관함 카드에 표시할 폴더별 파일 수 — 메모, 사진, 영상, 쇼츠 순서. */
@@ -111,6 +117,7 @@ class PocketHomeActivity : ComponentActivity() {
                     onStartLive = { openLive() },
                     onStartInterpreter = { openLive(interpreter = true) },
                     onMode = { mode -> openLive(mode = mode) },
+                    onScreenShare = { openLive(screenShare = true) },
                     onPersonalMemory = { openLive(mode = AssistantMode.DEFAULT, personalMemory = true) },
                     onNavigation = {
                         openLive(mode = AssistantMode.DEFAULT)
@@ -123,6 +130,28 @@ class PocketHomeActivity : ComponentActivity() {
                     onOpenDirect = { openRoute(AppRoute.GEMINI_DIRECT) },
                 )
             }
+        }
+        // 📱 홈 위젯(제미나이 포켓 빠른 실행)에서 열렸으면 바로 그 모드로 Live를 시작한다.
+        handleWidgetAction(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetAction(intent)
+    }
+
+    /** 위젯의 1탭(▶ Live · 🌐 통역 · 🎓 과외 · 📺 화면 공유)을 그대로 모드 시작으로 옮긴다. */
+    private fun handleWidgetAction(raw: Intent?) {
+        val intent = raw ?: return
+        val action = intent.getStringExtra(EXTRA_WIDGET_ACTION)?.takeIf { it.isNotBlank() } ?: return
+        // 같은 인텐트로 다시 시작되지 않도록 한 번만 처리한다.
+        intent.removeExtra(EXTRA_WIDGET_ACTION)
+        when (action) {
+            PocketWidgetProvider.ACTION_LIVE -> openLive()
+            PocketWidgetProvider.ACTION_INTERPRETER -> openLive(interpreter = true)
+            PocketWidgetProvider.ACTION_TUTOR -> openLive(mode = AssistantMode.TUTOR_COACH)
+            PocketWidgetProvider.ACTION_SCREEN_SHARE -> openLive(screenShare = true)
         }
     }
 
@@ -167,11 +196,12 @@ class PocketHomeActivity : ComponentActivity() {
         )
     }
 
-    /** One Live session for [mode] (stored first), the interpreter, personal memory or plain Live. */
+    /** One Live session for [mode] (stored first), the interpreter, personal memory, screen share or plain Live. */
     private fun openLive(
         mode: AssistantMode? = null,
         interpreter: Boolean = false,
         personalMemory: Boolean = false,
+        screenShare: Boolean = false,
     ) {
         if (mode != null) {
             AssistantSecretary.setEnabled(this, true)
@@ -185,6 +215,7 @@ class PocketHomeActivity : ComponentActivity() {
             putExtra(GeminiLiveDestination.EXTRA_AUTO_START, true)
             putExtra(MainActivity.EXTRA_POCKET_NO_ROOT, true)
             if (interpreter) putExtra(GeminiLiveDestination.EXTRA_INTERPRETER, true)
+            if (screenShare) putExtra(GeminiLiveDestination.EXTRA_SCREEN_SHARE, true)
         }
         startActivity(intent)
     }
@@ -241,6 +272,8 @@ private data class PocketMode(
     val interpreter: Boolean = false,
     val personalMemory: Boolean = false,
     val navigation: Boolean = false,
+    /** 📺 화면 공유 코치 (v5): MediaProjection으로 폰 화면을 보며 코칭. */
+    val screenShare: Boolean = false,
 )
 
 private val POCKET_MODES = listOf(
@@ -310,6 +343,31 @@ private val POCKET_MODES = listOf(
         subtitle = "내 메모를 기억하고 답하기",
         personalMemory = true,
     ),
+    // ── v5 (2026-12-17) 새 모드 ──────────────────────────────────────────────
+    PocketMode(
+        emoji = "📺",
+        title = "화면 공유 코치",
+        subtitle = "인강·PDF·차트를 화면째로",
+        screenShare = true,
+    ),
+    PocketMode(
+        emoji = "🎙️",
+        title = "영어·면접 코치",
+        subtitle = "프리토킹·모의면접 즉석 교정",
+        mode = AssistantMode.SPEAKING_COACH,
+    ),
+    PocketMode(
+        emoji = "📻",
+        title = "5분 복습 라디오",
+        subtitle = "오답·교정 표현을 귀로 3~5분",
+        mode = AssistantMode.REVIEW_RADIO,
+    ),
+    PocketMode(
+        emoji = "🍽️",
+        title = "해외 메뉴판·주문",
+        subtitle = "메뉴판 번역 · 현지어 주문",
+        mode = AssistantMode.MENU_ORDER,
+    ),
 )
 
 /** 보관함 요약 줄과 카드가 같은 순서로 쓰는 폴더 목록. */
@@ -349,6 +407,7 @@ private fun PocketHomeScreen(
     onStartLive: () -> Unit,
     onStartInterpreter: () -> Unit,
     onMode: (AssistantMode?) -> Unit,
+    onScreenShare: () -> Unit,
     onPersonalMemory: () -> Unit,
     onNavigation: () -> Unit,
     onMemoFolder: () -> Unit,
@@ -406,7 +465,7 @@ private fun PocketHomeScreen(
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "11가지 AI 모드 — 누르면 그 모드로 Live가 시작합니다",
+                text = "15가지 AI 모드 — 누르면 그 모드로 Live가 시작합니다",
                 color = PocketMuted,
                 fontSize = 12.sp,
             )
@@ -425,6 +484,7 @@ private fun PocketHomeScreen(
                             ModeTile(mode) {
                                 when {
                                     mode.interpreter -> onStartInterpreter()
+                                    mode.screenShare -> onScreenShare()
                                     mode.personalMemory -> onPersonalMemory()
                                     mode.navigation -> onNavigation()
                                     else -> onMode(mode.mode)
