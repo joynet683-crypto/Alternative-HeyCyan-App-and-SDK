@@ -551,7 +551,7 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   약 5초분 24kHz PCM16)**. 화자를 모르는 동안 폰 스피커 폴백이 먼저 터질 여지를 없했습니다.
 - 자막(`onTranscript`)이 도착하면 2.5초를 기다리지 않고 즉시 `SPEAKER_RESOLVED` 로 flush 되므로, 정상
   발화에서는 0.7~1.5초 안에 이어폰으로 재생되고 **0.6초 만에 폰 스피커로 새는 경로가 사라졌습니다**.
-  2.5초·240KB 는 „끝내 화자를 모르는” 발화(잡음·짧은 감탄사)에서만 쓰는 안전 상한입니다.
+  2.5초·240KB 는 '끝내 화자를 모르는' 발화(잡음·짧은 감탄사)에서만 쓰는 안전 상한입니다.
 - `InterpreterAudioHoldTest`: 600ms 경계 테스트를 **2.5초 경계**로 갱신(`5_000` 기준 `7_499` 미만료 /
   `7_500` 만료, `waitMs` 2_500 → 1 → 0), 기본값 단언(2_500ms·240KB), 2초분(96KB) 대기 지속,
   240KB 바이트 상한이 시간보다 먼저 flush 하는지 테스트를 추가했습니다.
@@ -566,7 +566,7 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   뒤에도, **뒤늦게 PARTNER 가 확정되는 순간** `speakerTrack` 을 pause/flush 하고 `releaseSpeakerphone()`
   으로 이어폰 경로를 확보합니다(`onSpeakerResolved(PARTNER)` → 이 후크 → 대기 버퍼 flush 순서).
 - `recoverEarphoneRoute()` (신규): `logRoutedDevice` 에서 `speaker == false` 인데
-  `track.routedDevice?.type == TYPE_BUILTIN_SPEAKER` 로 잡혔으면① `releaseSpeakerphone()` 을 한 번 더
+  `track.routedDevice?.type == TYPE_BUILTIN_SPEAKER` 로 잡혔으면 ① `releaseSpeakerphone()` 을 한 번 더
   강제 실행하고 ② `earphoneTrack.setPreferredDevice(earphoneOutput())` 을 재적용하며 ③ 그래도 다음
   덩어리까지 폰 스피커로 잡히면 `earphoneRouteNeedsRebuild` 로 **이어폰 트랙을 재생성**합니다(한 세션
   `MAX_EARPHONE_ROUTE_RECOVERIES = 4` 회 상한, 이어폰 장치 변경·재생 해제 때 카운터 리셋).
