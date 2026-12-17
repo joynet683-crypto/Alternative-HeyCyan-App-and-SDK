@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `3` / `1.0.2` (v3, 2026-12-16) |
+| versionCode / versionName | `5` / `1.0.4` (v5, 2026-12-17) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -24,9 +24,10 @@
 - 상단: 오디오 경로 칩 — `🎧 <이어폰 이름> · 이어폰 마이크` 또는 `📱 폰 스피커 · 폰 마이크`
   (`AudioDeviceCallback`으로 이어폰 연결/해제 시 즉시 갱신)
 - `▶ Gemini Live 시작` — 바로 Live 세션
-- 11가지 AI 모드 타일: AI 비서관 · 초서 & 사색 · 말없는 동행자 · 팩트체크 귓속말 ·
+- 17가지 AI 모드 타일(v5): AI 비서관 · 초서 & 사색 · 말없는 동행자 · 팩트체크 귓속말 ·
   마주보기 통역(`EXTRA_INTERPRETER`) · 수학·영어 풀이 · 그림 도슨트 · 고등학생 과외 ·
-  회의·칠판 요약 · 턴바이턴 길안내 · 개인 기억 (v3에서 분실물 기억 제거)
+  회의·칠판 요약 · 턴바이턴 길안내 · 개인 기억 (v3에서 분실물 기억 제거) ·
+  화면 공유 코치 · 영어·면접 코치 · 5분 복습 라디오 · 해외 메뉴판·주문 · 텍스트·표 복사 · 가전·차량 진단 (v5)
 - 보관함: `W630_Memos` / `W630_Photos` / `W630_Videos`·`W630_Shorts` 파일 수와 폴더 열기,
   전체 기록(녹음·통역·노트)
 - `🔑 Gemini 직접 연결` — API 키·모델·연결 시험 화면
@@ -164,6 +165,121 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
 - `python3 work/pocket-verify.py` **PASS**: 패키지 `com.joynet.geminipocket`, versionCode 4 / versionName 1.0.3, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**, 권한 31개·**민감 권한 0건**, 네이티브 31개 24.7MB(llama·vlc 0개), 백업 제외 7/14·시크릿 prefs 4/4, DEX `11가지 AI 모드`·`PocketHomeActivity`·`pocket_no_root` 등 확인. 컴파일된 `res/layout/activity_gemini_live.xml`에서 미리보기 `FrameLayout` 높이 **480.000000dip**, 헤더·ScrollView·ComposeView·하단 독 구조 유지 확인. DEX 에 v4 코드(`previewAspectRatio`·`PREVIEW_FRAME_RATIO`·`growCameraPreview`·`PaneContent`) 존재 확인.
 - 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-30T14:40:36Z**.
 - 실기 미검증: ① Live 시작 시 미리보기가 화면 폭을 꽉 채우는지(과외/회의 패널을 켰을 때도 같은 크기인지) ② 미리보기 아래 상태 문구가 스크롤로 잘 내려가는지, 하단 독이 그대로 눌리는지 ③ 마주보기 통역에서 여러 줄 문장의 행간이 읽기 편한지.
+
+## v5 (2026-12-17) — 6모드 추가(화면 공유·영어면접·복습라디오·메뉴판·텍스트복사·가전진단) · 시험 오답 스캔/모의고사 PDF · API 과금 가드레일 · 홈 위젯 · 자동 모드 연결/TOP3/커스텀 모드 · 연속 촬영·녹음 요약
+
+성종님이 2026-12-17에 일곱 번에 나눠 요청한 기능을 모두 한 버전으로 묶었습니다. 홈은 **17가지 AI 모드**가
+되었고, 그중 6개가 이번에 새로 붙었습니다(나머지 요청은 모드가 아닌 도구·화면·위젯입니다).
+
+### 1) 📺 화면 공유 코치 (`ScreenShareCoach`, `ScreenShareCoachService`)
+
+- 카메라 대신 폰 화면 자체(인강·유튜브·PDF 문제집·차트)를 Gemini의 눈으로 씁니다. Live 화면의
+  `📺 화면 공유 코치 시작`(또는 홈 타일·위젯)을 누르면 시스템 화면 공유 승인 창
+  (`MediaProjectionManager.createScreenCaptureIntent()`)이 뜨고, 승인 결과가 곧바로 포그라운드 서비스로 갑니다.
+- **Android 14+ 순서 준수**: `mediaProjection|microphone` 타입으로 `startForeground`(중지 버튼 달린 알림)를 먼저
+  띄운 뒤 `getMediaProjection()`을 부르고, `MediaProjection.Callback`을 등록합니다. 종료 시
+  `ImageReader.close()` → `VirtualDisplay.release()` → `MediaProjection.stop()` → `stopForeground`를 한 번만 수행합니다.
+  `SYSTEM_ALERT_WINDOW` 오버레이는 쓰지 않습니다.
+- 캡처는 `ImageReader(RGBA_8888)`, 화면을 **폭 540px**로 축소 미러링하고 **0.7초 간격**으로 JPEG(품질 55)을 만들어
+  `GeminiLiveVisionController.onScreenFrame()` → `client.sendContextFrame()`(`realtimeInput.video`)으로 보냅니다.
+  프레임 게이트는 화면 공유용 3초(평소)·1초(말할 때) 간격을 씁니다.
+- **백그라운드 예외**: 화면 공유 중에는 `stopVision()`·`pause()`가 세션을 멈추지 않아, 사용자가 강의 앱·PDF 뷰어로
+  넘어가도 이어폰으로 코칭이 계속됩니다. Live 세션이 끝나거나 화면을 닫으면 공유도 함께 해제됩니다.
+  서비스는 30초 동안 붙은 Live 세션이 없으면 스스로 종료합니다.
+
+### 2) 🎙️ 영어·면접 스피킹 코치 (`AssistantMode.SPEAKING_COACH`)
+
+- 영어 프리토킹 파트너 + 대입/취업 모의면접 면접관. 사용자 발화를 듣고 영어로 대화를 이어가며, "고쳐 줘"·
+  어색한 표현에는 ① 원문 인용 ② 더 자연스러운 원어민 표현 ③ 이유 한 줄 ④ 예문 순서로 짧게 교정합니다.
+  모의면접은 한 번에 질문 하나 → 좋았던 점 · STAR 보완점 · 모범 답변 뼈대 순서로 피드백합니다.
+- `save_speaking_note` 도구 → `Documents/W630_Memos/SpeakingNotes/<날짜>.md`(하루 한 파일, `## [HH:mm:ss] 표현 · <문구>`
+  아래 내가 한 말·더 자연스러운 표현·왜·예문). Live 화면 하단 독의 `📌 방금 교정한 표현 저장` 버튼으로 원터치 저장.
+- 카메라를 쓰지 않는 음성 전용 모드입니다(프레임 소스 시작 안 함, 미리보기 카드 숨김).
+
+### 3) 🛡️ API 과금 가드레일 (`LiveCostGuard`, `PocketLiveNotifications`)
+
+- Live 상단 텔레메트리가 `⏱ 12:30 · 🖼 12 · ≈₩41`로 바뀌어 **경과 시간 + 보낸 프레임 + 추정 요금**을 한눈에 보여 줍니다.
+  추정은 Gemini Live API 공개 단가(오디오 입력 $3/1M, 오디오 출력 $12/1M, 영상 입력 $3/1M 토큰)와 초당 32토큰·
+  프레임당 258토큰 가정으로 계산하며, 화면에는 항상 `≈`(추정)로 표시합니다.
+- **세션 시간 제한**(`Gemini 직접 연결` 설정): `10분 알림`(기본, 10분에 화면 칩·토스트·알림으로 한 번) /
+  `15분 자동 종료`(14분부터 카운트다운, 15분에 세션 자체 종료) / `무제한`.
+- **무발화 자동 절전은 그대로**(끔·3·5분)이고, 종료 시 🔋 안내 문구가 상태줄·토스트로 명확히 나옵니다.
+- **백그라운드 가드**: 카메라·음성 모드에서 화면을 나가면 `⏹ 중지` 버튼이 있는 진행 알림을 띄우고, 설정한
+  `📴 백그라운드 자동 종료`(끔/3/5분, 기본 5분) 뒤 세션을 끊습니다. 알림의 중지는 화면의 중지와 동일하게 동작합니다.
+  화면 공유 코치는 이 규칙에서 제외됩니다.
+
+### 4) 📱 홈 위젯 「제미나이 포켓 빠른 실행」 (`PocketWidgetProvider`)
+
+- 4×2 Material 카드(`widget_gemini_pocket.xml`, `pocket_widget_info.xml`)에 `▶ Live` · `🌐 통역` · `🎓 과외` ·
+  `📺 화면 공유` 네 버튼. 각 버튼은 `PendingIntent`로 `PocketHomeActivity`를 열고 `EXTRA_WIDGET_ACTION`을 실어
+  해당 모드로 Live를 바로 시작합니다. 제목을 누르면 포켓 홈만 열립니다.
+
+### 5) 📄 시험지 통째 스캔 · 🧪 내 오답 5문항 미니 모의고사 (`ExamScan`, `ExamMock`)
+
+- 🎓 과외 모드의 Study Panel에 `📄 오답 스캔`·`🧪 5문항 모의고사` 칩을 추가했습니다. `[EXAM_SCAN]` 요청을 받으면
+  Gemini가 페이지에서 **틀렸거나 체크된 문제만** 골라 `save_exam_scan`으로 넘기고, 앱은
+  `Documents/W630_Memos/ExamNotes/<날짜>.md`에 기록하면서 각 문제를 🎓 과외 노트(`TutorNotebookStore`, kind `오답코칭`)에도
+  쌓습니다(3/7/14일 복습·📻 복습 라디오와 같은 저장소).
+- `🧪`는 쌓인 오답에서 5문항(오늘 복습 대상 우선 → 오답 태그 있는 것 → 최신)을 뽑아 **문제지와 정답·해설을 분리한 PDF**를
+  Android `PdfDocument`로 만듭니다(A4, 문항당 답란, 새 페이지에서 정답·해설). `Documents/W630_Memos/ExamMocks/mock_<시각>.pdf`에
+  저장하고 캐시 사본을 FileProvider로 공유 시트에 넘깁니다. 설정 화면의 `🧪 내 오답 5문항 모의고사 PDF` 버튼으로도 만들 수 있습니다.
+
+### 6) 📻 5분 복습 라디오 (`AssistantMode.REVIEW_RADIO`, `ReviewRadio`)
+
+- 실행하면 `TutorNotebookStore`의 오늘 복습 대상(+3/+7/+14일)·오답, `SpeakingNotes`의 최근 교정 표현,
+  🧠 개인 기억의 최근 메모를 모아 **시작 프롬프트**로 넣고, 3~5분짜리 라디오를 3~4개 구간으로 진행하며
+  구간 사이에 말 퀴즈를 냅니다. 카메라 없이 이어폰만으로 동작하고, 기록이 없으면 오늘 복습할 주제를 한 가지 묻습니다.
+
+### 7) 🍽️ 해외 메뉴판·주문 (`AssistantMode.MENU_ORDER`, `MenuOrderCard`)
+
+- 외국어 메뉴판을 비추면 메뉴 이름(현지어+한국어 뜻)·한 줄 설명·가격·**알레르기 위험**(표기·재료상 분명한 것만)을
+  한국어로 읽어 주고, 한 번에 3~5개만 다룹니다.
+- "이거 2개랑 물 하나 주문해 줘" → `show_order_card` 도구가 **현지어 주문 문장(30sp 큰 글씨)·한글 발음·한국어 뜻·
+  메뉴·알레르기 제외 요청**을 전면 카드로 띄우고, 같은 문장을 음성으로 읽습니다. 카드의 `📤 직원에게 보여 주기`(공유 시트)·
+  `📋 복사`로 바로 건네줄 수 있습니다. Live 하단 독의 `🍽️ 주문 카드` 버튼으로 다시 띄웁니다.
+
+### 8) 📋 텍스트·표 복사 (`AssistantMode.TEXT_COPY`, `ClipboardCopy`)
+
+- 칠판 시간표·손글씨 메모·책 속 표를 비추고 `📋 지금 화면 복사`(또는 "복사해 줘")라고 하면, 표는 **마크다운 표**,
+  글은 줄바꿈만 잡은 텍스트로 정리해 `copy_to_clipboard` 도구로 `ClipboardManager`에 넣습니다. 읽기 어려운 글자는 `(?)`로
+  표시하고, 복사 뒤 `📋 시간표 · 12줄 · 84자 복사됨` 칩을 8초간 보여 줍니다. "메모에도 저장"이라고 하면 `W630_Memos`에도 남깁니다.
+
+### 9) 🔧 가전·차량 진단 (`AssistantMode.APPLIANCE_FIX`)
+
+- 보일러·세탁기·에어컨 에러코드(E4·CH05·4E·UE 등), 자동차 계기판 경고등을 비추면 **안전 조치 먼저**(가스·CO·연기·감전,
+  주행 중 경고등은 정차 우선) → 기기·코드 의미 → 지금 바로 할 **1~2단계 체크리스트** → A/S 전 준비물(모델명·구입 시기·
+  코드가 뜬 상황·해 본 조치) 순서로 2~3문장씩 안내합니다. 직접 분해·수리는 지시하지 않습니다.
+
+### 10) 🤖 말로 모드 자동 연결 (`SpecializedModePrompts.autoRouterInstruction`)
+
+- 홈 최상단 `🤖 말로 모드 자동 연결` 버튼. Live가 이 라우터 지시와 함께 시작해, "영어 면접 연습하자"·"메뉴판 읽어 줘"·
+  "에러코드 봐 줘" 같은 말을 들으면 `set_assistant_mode` 도구로 해당 모드(영어면접·메뉴판·가전진단·복습라디오·텍스트복사·
+  과외·회의·도슨트·초서·동행자·귓속말·통역)로 즉시 전환하고 "○○ 모드로 전환합니다" 한 문장만 말합니다. 화면 공유가
+  필요할 때는 📺 버튼을 한 번 누르라고 안내합니다.
+
+### 11) ⭐ TOP 3 상단 고정 · ➕ 나만의 커스텀 모드 (`PocketModePins`)
+
+- 모드 타일 오른쪽 `☆/⭐`를 누르면 홈 최상단 `⭐ 자주 쓰는 모드`에 큰 카드로 고정됩니다(최대 3개, SharedPreferences 저장,
+  초과 시 안내). 고정 카드는 1탭으로 그 모드를 시작합니다.
+- `➕ 나만의 커스텀 모드 만들기`: 이모지·모드 이름·AI 역할/프롬프트를 적어 저장하고, 타일을 누르면 그 프롬프트를
+  첫 지시로 Live가 시작합니다. `✏️`로 수정, 편집 시트의 `삭제`로 지웁니다(핀도 함께 정리).
+
+### 12) 📚 연속 다중 촬영 → 한 번에 통째 요약 (`BatchScan`)
+
+- Live 화면 `📸 연속 촬영 (n/10)`으로 지금 카메라 프레임을 최대 10장까지 버퍼에 모으고, `📚 n장 한 번에 요약`을 누르면
+  모인 이미지를 **한 번의 멀티이미지 요청**으로 보내 목차별 정리·꼭 외울 것·놓치기 쉬운 포인트를 받아
+  `Documents/W630_Memos/BatchNotes/<날짜>.md`에 저장하고 공유 시트를 띄웁니다.
+
+### 13) 🎙️ 녹음 파일 요약 (`AudioImport`)
+
+- 홈 `🎙️ 녹음 파일 요약` → 시스템 파일 선택기(`ActivityResultContracts.OpenDocument`, `audio/*`)로 `.m4a/.mp3/.wav`를 고르면
+  **권한 없이** content URI를 읽어(최대 18MB) `DirectGeminiClient.analyzeAudio()`의 `inlineData`로 Gemini에 보내고,
+  한 줄 요약·핵심 요약·결정사항·할 일·다시 들을 구간을 `Documents/W630_Memos/AudioNotes/<날짜>_<시각>_<이름>.md`로 저장합니다.
+  개인 Gemini API 키(직접 연결)가 필요하며, 결과는 토스트와 공유 시트로 바로 확인할 수 있습니다.
+
+### v5 빌드 기록
+
+- (아래 최종 기록 참조)
 
 ## 빌드
 

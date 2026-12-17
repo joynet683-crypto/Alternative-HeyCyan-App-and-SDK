@@ -35,7 +35,7 @@ object DirectGeminiClient {
     private const val DEFAULT_MAX_OUTPUT_TOKENS = 700
     private const val MAX_ANALYZE_IMAGES = 10
 
-    /** One inline `audio/*` part is accepted up to roughly 20 MB; a longer recording needs the Files API. */
+    /** One inline audio part is accepted up to roughly 20 MB; a longer recording needs the Files API. */
     private const val MAX_AUDIO_BYTES = 19 * 1024 * 1024
 
     /** A long generated document (변형문제·단어장·주간 리포트) may carry more than a spoken answer. */
@@ -192,7 +192,7 @@ object DirectGeminiClient {
     /**
      * A question about one audio file (🎙️ 녹음 파일 요약, v5): the file travels as one `inlineData` part
      * and the instruction comes last, on the same key, host and SSE stream as [analyze]. Google accepts
-     * `audio/*` inline up to about 20 MB, so a meeting recording fits without the Files API.
+     * an `audio` MIME inline up to about 20 MB, so a meeting recording fits without the Files API.
      */
     suspend fun analyzeAudio(
         context: Context,
