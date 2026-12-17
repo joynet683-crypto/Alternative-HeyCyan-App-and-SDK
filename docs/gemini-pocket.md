@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `9` / `1.0.8` (v9, 2026-12-17) |
+| versionCode / versionName | `10` / `1.0.9` (v10, 2026-12-17) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -27,7 +27,8 @@
 - 17가지 AI 모드 타일(v5): AI 비서관 · 초서 & 사색 · 말없는 동행자 · 팩트체크 귓속말 ·
   마주보기 통역(`EXTRA_INTERPRETER`) · 수학·영어 풀이 · 그림 도슨트 · 고등학생 과외 ·
   회의·칠판 요약 · 턴바이턴 길안내 · 개인 기억 (v3에서 분실물 기억 제거) ·
-  화면 공유 코치 · 영어·면접 코치 · 5분 복습 라디오 · 해외 메뉴판·주문 · 텍스트·표 복사 · 가전·차량 진단 (v5)
+  화면 공유 코치 · 영어·면접 코치 · 5분 복습 라디오 · 해외 메뉴판·주문 · 텍스트·표 복사 · 가전·차량 진단 (v5) ·
+  동시통역 듣기(`EXTRA_LISTEN`, v10) — 합계 18가지
 - 보관함: `W630_Memos` / `W630_Photos` / `W630_Videos`·`W630_Shorts` 파일 수와 폴더 열기,
   전체 기록(녹음·통역·노트)
 - `🔑 Gemini 직접 연결` — API 키·모델·연결 시험 화면
@@ -598,6 +599,90 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   ② 내가 한국어로 말할 때 번역은 그대로 폰 스피커로 가는지 ③ 화자가 늦게 잡히는 발화에서 2.5초 안쪽 지연만
   생기고 문장이 잘리거나 순서가 뒤바뀌지 않는지 ④ 낑겨 쓰는 중간에 말이 끼면(인터럽트) 남은 번역이 뒤늦게
   나오지 않는지.
+
+## v10 (2026-12-17) — 🎧 동시통역 듣기 (영어 세미나·회의·영화를 폰 마이크로 듣고 한국어를 이어폰으로만)
+
+성종님 요청: **"별도로 영어 세미나, 영어회의, 영어 영화등 외국어를 동시통역으로 이어폰으로 들을수 있게
+했으면 좋겠어요"** (v9 로 🌐 마주보기 통역이 잘 동작함을 확인한 뒤). 마주보기 통역과 **완전히 분리된
+일방향 모드**로 만들어, 기존 통역 동작(출력 칩·화자 대기 버퍼·스피커폰 경로)은 한 줄도 건드리지 않았습니다.
+
+### 1) 새 모드의 규칙 (`ListenMode.kt`)
+
+- **입력**: 폰 내장 마이크 고정 (`TYPE_BUILTIN_MIC` + `VOICE_RECOGNITION`). 강단·회의실 탁자·영화/TV
+  스피커 소리를 하나의 마이크로 받습니다. 블루투스 SCO 는 잡지 않습니다(마이크가 이어폰으로 끌려가면
+  강단 소리가 멀어지고 2.4GHz 충돌도 생깁니다).
+- **출력**: 오직 이어폰 — 블루투스 A2DP·유선·USB·BLE 헤드셋을 `USAGE_MEDIA` 트랙으로 씁니다. 폰
+  스피커(`speakerphone`)는 **기본으로 아예 쓰지 않습니다**. 이어폰이 없으면 아무것도 재생하지 않고
+  자막만 보여 주며, 화면 상단에 "이어폰이 연결되지 않았습니다" 배너를 띄웁니다. `🔊 스피커 허용`을
+  직접 켜면 그때만 폰 스피커(통화 스피커폰 경로)를 씁니다(기본 꺼짐, `AssistantPrefs.Listen.speakerAllowed`).
+  결정은 순수 함수 `ListenAudioRouting.target(headsetConnected, speakerAllowed)` → `EARPHONE` /
+  `SPEAKER` / `SILENT` 하나로 모아 단위 테스트로 못박았습니다.
+- **지연**: 화자를 기다릴 필요가 없으므로 v8/v9 의 `InterpreterAudioHold`(최대 2.5초)를 **태우지 않습니다**.
+  `GeminiLiveAudioIo.play()` 가 듣기 모드에서 가장 먼저 `playListenChunk()` 로 분기해 들어온 즉시 이어폰으로
+  내보냅니다(인터프트·중지·트랙 해제는 기존 경로 그대로).
+- **끊지 않는 세션**: 듣기 모드로 시작한 세션은 `activityHandling` 을 `NO_INTERRUPTION` 으로 둡니다.
+  강연·영화 소리는 계속 들어오므로, 새 말이 들릴 때마다 모델의 번역을 끊으면 문장이 조각납니다. 마주보기
+  통역·일반 Live 는 `START_OF_ACTIVITY_INTERRUPTS` 그대로입니다.
+- **전용 프롬프트** (`ListenPrompt.instruction`): "너는 … 실시간 동시통역기다. 들리는 외국어를 즉시
+  자연스러운 한국어로만 구어체 동시통역해라 / 질문에 대답·요약·인사·감탄·해설을 절대 붙이지 마라 /
+  한국어나 박수·배경음만 들릴 때는 아무 말도 하지 말고 기다려라" + 숫자·고유명사 보존·지연 최소화.
+  `stop_simultaneous_listen` 으로 종료.
+
+### 2) 화면 (`ListenOverlay.kt`) — 정방향 동시통역 자막 패널
+
+- 위: 지금 들리는 **원문(외국어)** 과 그 **한국어 통역**(24sp 굵게)을 크게. 아래: 지난 문장이 시간순으로
+  쌓이며 자동 스크롤(`LazyColumn` + `animateScrollToItem`). 마주보기 통역처럼 180° 뒤집지 않습니다.
+- 조작 막대: 언어 칩 6종(영어·일본어·중국어·스페인어·베트남어·태국어, `InterpreterLanguage` 공유) ·
+  `🔇 자막만 보기` · `🎧 이어폰만 / 🔊 스피커 허용` · `📋 전체 복사` · `💾 보관함 저장` · `동시통역 종료`.
+  뒤로 가기 = 종료. 모드가 켜진 동안 화면은 꺼지지 않고(`keepScreenOnWhile`), 카메라는 쓰지 않습니다.
+- `💾 보관함 저장`: 원문+한국어 전문을 `Documents/W630_Memos/동시통역노트/동시통역_<yyyyMMdd_HHmmss>.md`
+  로 남깁니다(`ListenTranscript.markdown`). 보관함 개수에 그대로 잡히고, 종료할 때 아직 저장하지 않은
+  문장이 있으면 자동 저장합니다. **음성 녹음은 하지 않습니다** — 영화관·세미나장에서 남의 말을 소리째
+  파일로 남기지 않습니다(마주보기 통역의 🎙 저장과 다른 점).
+
+### 3) 들어가는 길 세 가지
+
+1. **홈 카드** `🎧 동시통역 듣기` (통역·여행 카테고리, 18번째 모드) → `EXTRA_LISTEN` + `EXTRA_AUTO_START`
+2. **Live 화면 버튼** `🎧 동시통역` (`gemini_live_listen`, 🌐 통역 옆) → 세션이 없으면 마이크 권한 확인 후 바로 시작
+3. **음성** — `start_simultaneous_listen` / `stop_simultaneous_listen` 도구를 모든 세션에 선언하고,
+   `autoRouterInstruction` 에 "동시통역(영어 세미나·회의·강의·영화를 이어폰으로 듣기) → start_simultaneous_listen"
+   을 넣어 `🤖 말로 바로 시작` 에서 "영어 세미나", "영어 회의", "영어 영화", "동시통역" 이 바로 연결됩니다.
+- 두 모드는 서로를 닫고 켜집니다(`InterpreterMode.activate` ↔ `ListenMode.activate`). 세션이 끝나거나
+  화면을 닫으면 남은 자막 패널도 함께 정리됩니다(서비스 `onDestroy`·`stopLive`, 화면 `onDestroy`, 세션 `stop`).
+
+### 4) 그대로 유지한 것
+
+- 🌐 마주보기 통역 v5~v9 동작(출력 칩 3단계·2.5초 화자 대기·스피커폰 경로·경로 복구) 전부 그대로.
+  `InterpreterPrompt`/`InterpreterMode.state`/`InterpreterOverlay` 는 손대지 않았고, 새 코드는 듣기 모드
+  분기(`ListenMode.isActive()`)로만 갈라집니다.
+- 13종 민감 권한 **0건**, 고정 서명키 `acd8de4a…3a6295`, `w630-v60` 브랜치 보존, v5~v9 UI/UX.
+- 단위 테스트: `ListenModeTest`(출력 라우팅 4경우·자막 조립·입력만 온 턴 보류·줄 수 상한·저장 md 형식·지시문),
+  `InterpreterToolsTest` 를 도구 4개(마주보기 2 + 듣기 2)로 갱신. CI 는 `assembleDebug` 만 돌리므로
+  테스트는 CI 에서 실행되지 않습니다.
+
+### v10 빌드 기록
+
+- 1차 run [50076435889](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50076435889)
+  **실패** — Kotlin 문자열 템플릿 `"… ($printedLines문장)"` 에서 `printedLines문장` 을 한 식별자로 읽은
+  구문 오류 1건(`ListenMode.kt:340`). `7424aee0` 로 `${printedLines}문장` 수정.
+- 최종 run [50078455996](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50078455996)
+  **success** (2026-12-17T14:40:22Z 시작, build 14:40:40Z → 14:46:46Z, 6분 6초), 코드 `7424aee0`,
+  versionCode **10**, versionName **1.0.9**.
+- APK `downloads/gemini-pocket/app-debug-v10.apk`, **153,198,800 bytes (146.1 MB)**,
+  SHA256 `925000f8f2cf3747d4b10df8135523ef2f2394b8e8e2d961c9efd1adc7042186`.
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v10.apk` **PASS**(기대값 10 / 1.0.9 + DEX v10 18종):
+  패키지 `com.joynet.geminipocket`, versionCode 10 / versionName 1.0.9, 런처 1개(`.ui.pocket.PocketHomeActivity`),
+  서명 `acd8de4a…3a6295` **MATCH**, `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB
+  (llama·vlc 0개), 백업 제외 7/14·시크릿 prefs 4/4, v5 매니페스트 5/5(`foregroundServiceType=0xA0`)·위젯 2/2·
+  Live 레이아웃 버튼 문구 7/7 유지, DEX 문자열 v5 32 + v6 10 + v7 12 + v8 11 + v9 7 + **v10 18종**
+  (`ListenMode`·`ListenOverlay`·`ListenAudioRouting`·`ListenOutput`·`ListenPrompt`·`ListenTurns`·`ListenTranscript`·
+  `playListenChunk`·`Listen audio routed=`·`start_simultaneous_listen`·`stop_simultaneous_listen`·
+  `18가지 AI 모드`·`동시통역 듣기`·`동시통역노트`·`자막만 보기`·`보관함 저장` 등) 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T14:46:39Z**.
+- **실기 미검증(성종님 폰 필요)**: ① 영어 강연·회의를 들을 때 한국어 번역이 이어폰으로만 나오고 폰
+  스피커는 조용한지 ② 이어폰을 빼면 소리가 전혀 나지 않고 배너·자막만 뜨는지 ③ 번역 지연이 마주보기
+  통역보다 짧은지(대기 버퍼 없음) ④ 영어 영화에서 배경음·음악에 통역이 끼어들지 않는지 ⑤ `💾 보관함
+  저장` 파일이 보관함 개수·메모 폴더에 보이고, 종료 시 자동 저장되는지 ⑥ 화면의 🌐 통역은 예전 그대로인지.
 
 ## 빌드
 
