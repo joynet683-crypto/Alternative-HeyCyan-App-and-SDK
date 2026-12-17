@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `5` / `1.0.4` (v5, 2026-12-17) |
+| versionCode / versionName | `6` / `1.0.5` (v6, 2026-12-17) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -50,6 +50,8 @@ Live 아래에 안경 대시보드가 깔리지 않고 뒤로 가면 포켓 홈�
   `AudioSessionCoordinator`/`BluetoothCommunicationRoute`가 SCO(또는 Android 12+ 통신 기기)로
   자동 라우팅합니다. 안경 BLE 연결 여부와 무관합니다.
 - Live 화면 상단에도 `🎧/📱` 오디오 경로 칩을 두어 세션 중에도 확인할 수 있습니다.
+- **🌐 마주보기 통역(v6)**: 이 모드에서만 통신(SCO) 라우트를 놓고 **폰 내장 마이크**로 듣고,
+  내 번역은 **폰 스피커**, 상대 번역은 **A2DP 이어폰**으로 나눠 보냅니다. 아래 v6 절 참고.
 
 ## 크기
 
@@ -322,6 +324,64 @@ v3는 미리보기 박스 높이를 `스크롤 뷰포트 − 본문 위 패딩 �
   ② ⭐ 길게 누르기·➕ 커스텀 모드 저장/수정/삭제 ③ 화면 공유 승인→코칭→백그라운드 유지→중지
   ④ 위젯 4버튼 1탭 실행 ⑤ 오답 스캔→모의고사 PDF 공유 ⑥ 연속 촬영 요약·녹음 요약(개인 API 키 필요)
   ⑦ 과금 가드레일 10분 알림/15분 자동 종료/백그라운드 자동 종료.
+
+## v6 (2026-12-17) — 🌐 마주보기 통역 양방향 분리 입출력 (내 번역 → 폰 스피커 · 상대 번역 → 이어폰)
+
+성종님이 2026-12-17 18:42~18:43 음성 통화에서 제보했습니다: "이어폰을 낀 상태에서 통역 모드를 실행했는데,
+내가 한국말로 말하면 번역된 영어가 상대방이 들을 수 있게 휴대폰 스피커로 나가야 하는데 지금은 내 이어폰으로
+들려버린다". 이어서 채팅으로 정확한 시나리오를 확정했습니다: **"상대방이 말한 영어는 내 폰을 이용하여 듣고
+내 이어폰에 들을수 있게 해줘요"** — 즉 상대의 영어는 폰 마이크로 듣고, 그 한국어 번역은 내 이어폰으로.
+
+### 1) v5까지 이어폰으로만 나간 이유
+
+- Live 세션은 `AudioSessionRequest.Conversation(COMMUNICATION_BLUETOOTH_PREFERRED)`로 열려
+  `AudioManager.mode = MODE_IN_COMMUNICATION` + `setCommunicationDevice(이어폰 SCO)`를 잡고, 모든 출력을
+  `AudioTrack(USAGE_VOICE_COMMUNICATION)` **하나**로 내보냈습니다. 통신 사용량 트랙은 통신 장치(이어폰)로
+  고정되므로 `setPreferredDevice(스피커)`를 걸어도 삼성 등 대부분 단말이 무시합니다.
+- 같은 이유로 레코더(`VOICE_COMMUNICATION`)도 통신 장치인 **이어폰 마이크**로 붙어, 탁자 건너편 상대 목소리를
+  폰 마이크로 듣기 어려웠습니다.
+
+### 2) v6 구조
+
+- **통역 중에는 통신(SCO) 라우트를 놓습니다** — `GeminiLiveAudioIo.configureAudioRoute()`가 통역 모드에서
+  `AudioSessionHandle.leaveRoute()`를 불러 통신 장치·SCO·통신 모드를 되돌리고, 통역이 끝나면 같은 세션 요청으로
+  다시 잡습니다. SCO 재협상 지연도 없어집니다.
+- **입력(상대의 영어)**: `AudioRecord(VOICE_COMMUNICATION)` + `setPreferredDevice(TYPE_BUILTIN_MIC)`.
+  `InterpreterMode.phoneMicFirstOutput`(🎤 폰 마이크 우선, 기본 켜짐)일 때 적용합니다.
+- **출력 분리**: `USAGE_MEDIA`/`CONTENT_TYPE_SPEECH` 트랙 두 개를 만들어 `setPreferredDevice`로 방향을 나눕니다.
+  - 내가 말한 한국어의 번역(`InterpreterSpeaker.ME`) → **`TYPE_BUILTIN_SPEAKER`** (상대가 듣는다)
+  - 상대가 말한 외국어의 번역(`InterpreterSpeaker.PARTNER`) → **블루투스 A2DP 이어폰**(없으면 폰 스피커).
+    A2DP는 SCO보다 음질이 좋고 모드 전환이 없습니다. A2DP가 없는 SCO 전용 헤드셋은 이 경로에서 쓰지 않습니다.
+- **화자 판별 타이밍**: Live 첫 오디오 덩어리가 입력 전사보다 먼저 오거나 `speaker`가 아직 null일 수 있어,
+  **확실히 PARTNER일 때만** 이어폰으로 보내고 그 외(ME·모름)는 폰 스피커로 보냅니다(`InterpreterOutputRouting`).
+  화자는 입력 전사의 문자(한글/외국어)로 정해지고 모델 턴이 끝나면 초기화됩니다.
+- **에코 방지**: 폰 스피커로 내 번역이 나는 동안만 폰 마이크를 막습니다(`speakerEchoGate`, 꼬리 400ms,
+  바지인 차단). 스피커 소리가 폰 마이크로 되들어가 다시 번역되는 고리를 막기 위한 것으로, 이어폰 출력에는 걸지 않습니다.
+- **출력 칩**(통역 화면 조작 막대): `🔊 내 번역→스피커 · 상대→🎧`(AUTO) → `🔊 모두 폰 스피커` → `🎧 모두 이어폰`.
+  누를 때마다 바뀌고 고른 값은 다음 통역에도 기억됩니다(이어폰이 없으면 AUTO 칩은 `🔊 내 번역 → 폰 스피커`).
+- **통역 시작·종료 훅**: `InterpreterMode.audioRouteListener`가 마이크를 새 경로로 다시 엽니다
+  (`GeminiLiveClient.restartAudioInput()`). 음성 명령·화면 버튼·위젯 어느 경로로 통역을 켜도 같은 훅을 탑니다.
+- **회귀 방지**: 일반 Live와 나머지 17개 모드는 지금까지처럼 통신 라우트(SCO/이어폰)와 이어폰 마이크를 그대로
+  씁니다. 민감 권한 0건, `w630-v60` 브랜치 보존, v5의 기능·UI/UX 디자인 그대로.
+- 순수 함수 `InterpreterOutputRouting`은 단위 테스트(`InterpreterOutputRoutingTest`)로 고정했습니다.
+
+### v6 빌드 기록
+
+- run [50024839924](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50024839924) **success**
+  (빌드 스텝 2026-12-17T09:51:03Z → 09:56:58Z, 5분 55초), 코드 `e7b3ce37`, versionCode **6**, versionName **1.0.5**.
+- APK `downloads/gemini-pocket/app-debug-v6.apk`, **153,067,672 bytes (146.0 MB)**,
+  SHA256 `3bd0c0292f8f1cea54cec0252f6db6fd15db62f5047fea376e40db4478395501`.
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v6.apk` **PASS**: 패키지 `com.joynet.geminipocket`,
+  versionCode 6 / versionName 1.0.5, 런처 1개(`.ui.pocket.PocketHomeActivity`), 서명 `acd8de4a…3a6295` **MATCH**,
+  권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB(llama·vlc 0개), 백업 제외 7/14·시크릿 prefs 4/4,
+  v5 매니페스트 5/5·위젯 리소스 2/2·Live 레이아웃 버튼 문구 7/7 유지, DEX 문자열 32종 + **v6 10종**
+  (`내 번역 → 폰 스피커`·`내 번역→스피커`·`모두 폰 스피커`·`모두 이어폰`·`InterpreterOutputRouting`·
+  `InterpreterOutputRoute`·`speakerEchoGate`·`interpreterTrack`·`outputRouteOutput`·`setHeadsetConnected`) 확인.
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T09:56:58Z**.
+- **실기 미검증**: ① 이어폰을 낀 채 통역 → 내 한국어가 폰 스피커 영어로 나가고, 상대 영어가 이어폰 한국어로
+  들어오는지 ② 폰 마이크가 탁자 건너편 목소리를 잡는지 ③ 이어폰이 A2DP 출력으로 잡히는지(일부 단말은 SCO만
+  노출 → 이때는 상대 번역도 폰 스피커로 나온다) ④ 스피커 재생 중 내 목소리가 잘리지 않는지
+  ⑤ 출력 칩 3단계 전환이 다음 통역에도 유지되는지.
 
 ## 빌드
 
