@@ -84,6 +84,12 @@ internal object GeminiLiveProtocol {
          */
         interpreterInstruction: String = "",
         /**
+         * 🎧 동시통역 듣기 모드's instruction ([ListenPrompt]); appended after [secretaryInstruction] so
+         * its "translate into Korean only, stay silent otherwise" rule wins for this session. Empty
+         * unless a session starts while the listen mode is on.
+         */
+        listenInstruction: String = "",
+        /**
          * The device/app locale, used when [language] is blank. P25: a blank language is the system
          * default, and treating it as "en" skipped the Korean pin entirely.
          */
@@ -94,7 +100,8 @@ internal object GeminiLiveProtocol {
         val effectiveLanguage = language.trim().ifBlank { deviceLanguage }
         // P25: a Korean session is pinned to Korean from the setup frame on. The interpreter keeps the
         // 97-language rule: translating is exactly what it was asked to do.
-        val koreanPinned = interpreterInstruction.isBlank() &&
+        val translatingMode = interpreterInstruction.isNotBlank() || listenInstruction.isNotBlank()
+        val koreanPinned = !translatingMode &&
             effectiveLanguage.lowercase(Locale.ROOT).startsWith("ko")
         // If the token was minted with an exact bidiGenerateContentSetup (Pro Live), echo it exactly
         // to avoid hanging in CONNECTING (server waits for matching setup). Free proxy does
@@ -127,7 +134,13 @@ internal object GeminiLiveProtocol {
                 .put("silenceDurationMs", 500)
             val realtimeInputConfig = JSONObject()
                 .put("automaticActivityDetection", automaticActivityDetection)
-                .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
+                // 🎧 v10 동시통역 듣기: 남의 강연·영화 소리가 계속 들어오는 일방향이라, 새 말이 들릴 때마다
+                // 모델의 번역을 끊으면 문장이 조각난다. 이 모드에서만 끊지 않도록(NO_INTERRUPTION) 두어
+                // 지금 문장을 끝까지 읽고 다음 문장을 받는다. 마주보기 통역·일반 Live 는 예전 그대로다.
+                .put(
+                    "activityHandling",
+                    if (listenInstruction.isNotBlank()) "NO_INTERRUPTION" else "START_OF_ACTIVITY_INTERRUPTS",
+                )
                 .put("turnCoverage", "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO")
             // Build systemInstruction to match token's bidiGenerateContentSetup (see lib/gemini-live.ts buildLiveSystemInstruction)
             // The token's setup is built server-side with the same language/imagePrompt/systemPrompt, and the Live setup we send
@@ -158,6 +171,7 @@ internal object GeminiLiveProtocol {
                 add("Default image question when the user gives no specific question and you have a fresh glasses image: $cleanPrompt")
                 secretaryInstruction.takeIf { it.isNotBlank() }?.let { add(it) }
                 interpreterInstruction.takeIf { it.isNotBlank() }?.let { add(it) }
+                listenInstruction.takeIf { it.isNotBlank() }?.let { add(it) }
             }.joinToString(" ")
             val systemInstruction = JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstructionText)))
             val contextWindowCompression = JSONObject()

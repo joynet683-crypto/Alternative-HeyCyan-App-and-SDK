@@ -564,7 +564,8 @@ object SpecializedModePrompts {
             "- 책 읽기·초서·사색 → CHOSEO\n" +
             "- 산책·주변 해설 → SILENT_COMPANION\n" +
             "- 팩트체크·용어 설명 → WHISPER_FACT_CHECK\n" +
-            "- 통역(마주보기) → start_interpreter_mode\n" +
+            "- 통역(마주보기, 상대와 마주 보고 대화) → start_interpreter_mode\n" +
+            "- 동시통역(영어 세미나·회의·강의·영화를 이어폰으로 듣기) → start_simultaneous_listen\n" +
             "- 그 외 → DEFAULT\n" +
             "[예외]\n" +
             "1. 화면 공유(인강·PDF·유튜브)가 필요하면 set_assistant_mode 대신 \"화면 공유 코치는 화면의 📺 화면 공유 버튼을 " +

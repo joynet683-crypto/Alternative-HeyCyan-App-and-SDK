@@ -115,6 +115,19 @@ object AssistantPrefs {
     }
 
     /**
+     * 🎧 동시통역 듣기(v10): 세미나·회의·영화의 외국어를 이어폰으로 한국어 동시통역으로 듣는 모드.
+     * 마주보기 통역과 별도 파일에 저장해 두 모드의 선택이 서로를 덮지 않는다.
+     */
+    object Listen : PrefsFile("listen_mode") {
+        /** 듣는 외국어: InterpreterLanguage id (ENGLISH, JAPANESE, …). */
+        val language = string("language", "ENGLISH")
+        /** 🔇 자막만 보기: 통역 소리 없이 글자만(기본 꺼짐). */
+        val muted = boolean("muted", false)
+        /** 🔊 스피커 허용: 이어폰이 없을 때만 명시적으로 폰 스피커를 쓰는 토글(기본 꺼짐 — 소리가 새지 않게). */
+        val speakerAllowed = boolean("speaker_allowed", false)
+    }
+
+    /**
      * Personal Gemini API key (Google AI Studio, `AQ.…` auth key or legacy `AIza…`): connects straight
      * to Google instead of the CyanBridge relay. The key itself lives in [GeminiDirectSecrets].
      */

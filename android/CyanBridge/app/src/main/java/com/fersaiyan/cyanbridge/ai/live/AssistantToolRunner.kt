@@ -25,6 +25,8 @@ import org.json.JSONObject
  *   carries the new mode's rules into the running session)
  * - `start_interpreter_mode` / `stop_interpreter_mode` → [InterpreterMode] ([interpreter] carries the
  *   change into the running session)
+ * - `start_simultaneous_listen` / `stop_simultaneous_listen` → [ListenMode] ([listen] carries the
+ *   change into the running session)
  * - `navigate_to_place` / `get_current_location` / `stop_navigation` → [NavigationHelper] (the map
  *   app) and [NavigationMode] (live GPS·compass turns, through [navigation])
  *
@@ -36,6 +38,8 @@ import org.json.JSONObject
 class AssistantToolRunner(
     context: Context,
     private val interpreter: InterpreterBridge? = null,
+    /** 🎧 v10 동시통역 듣기: the mode change reaches the running session through this. */
+    private val listen: ListenBridge? = null,
     private val navigation: NavigationBridge? = null,
     /** Tells the running Live session that the mode changed, so its rules apply to the next turn. */
     private val onModeSwitched: ((AssistantMode) -> Unit)? = null,
@@ -108,6 +112,18 @@ class AssistantToolRunner(
                 InterpreterMode.deactivate(appContext)
                 respond(interpreterStopped())
                 interpreter?.sendInterpreterExitInstruction()
+                return true
+            }
+            GeminiLiveTools.START_LISTEN -> {
+                val language = startListen(args)
+                respond(listenStarted(language))
+                listen?.sendListenInstruction(language)
+                return true
+            }
+            GeminiLiveTools.STOP_LISTEN -> {
+                ListenMode.deactivate(appContext)
+                respond(listenStopped())
+                listen?.sendListenExitInstruction()
                 return true
             }
             GeminiLiveTools.NAVIGATE_TO_PLACE -> {
@@ -675,6 +691,33 @@ class AssistantToolRunner(
     private fun interpreterStopped(): JSONObject = JSONObject()
         .put("result", "interpreter_stopped")
         .put("message", "통역을 마쳤습니다. 이제부터는 평소처럼 짧게 답하십시오.")
+
+    /**
+     * 🎧 동시통역 듣기: the subtitle panel appears as [ListenMode.state] changes and the session is told
+     * (by the bridge) to translate into Korean only from now on. An unnamed language keeps the stored one.
+     */
+    private fun startListen(args: JSONObject): InterpreterLanguage {
+        val language = InterpreterLanguage.fromId(
+            args.optString(GeminiLiveTools.LISTEN_LANGUAGE_ARG),
+            fallback = ListenMode.language(appContext),
+        )
+        ListenMode.activate(appContext, language)
+        AssistantFeedback.modeChanged(appContext)
+        return language
+    }
+
+    private fun listenStarted(language: InterpreterLanguage): JSONObject = JSONObject()
+        .put("result", "listen_started")
+        .put("target_language", language.id)
+        .put(
+            "message",
+            "동시통역 듣기(${language.label} → 한국어, 이어폰 출력)로 전환했습니다. 인사·설명 없이 조용히, " +
+                "다음에 들리는 말부터 한국어 통역만 말하십시오.",
+        )
+
+    private fun listenStopped(): JSONObject = JSONObject()
+        .put("result", "listen_stopped")
+        .put("message", "동시통역을 마쳤습니다. 이제부터는 평소처럼 짧게 답하십시오.")
 
     /**
      * 🧭 길안내: opens the route in the map app the phone has, then starts live GPS·compass turns. The

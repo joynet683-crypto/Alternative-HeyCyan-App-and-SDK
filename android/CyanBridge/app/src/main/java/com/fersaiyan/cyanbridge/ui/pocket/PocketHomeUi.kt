@@ -76,6 +76,8 @@ internal data class PocketMode(
     val category: PocketCategory = PocketCategory.LIFE,
     val mode: AssistantMode? = null,
     val interpreter: Boolean = false,
+    /** 🎧 v10 동시통역 듣기: 세미나·회의·영화의 외국어를 이어폰으로 듣는 일방향 동시통역. */
+    val listen: Boolean = false,
     val personalMemory: Boolean = false,
     val navigation: Boolean = false,
     /** 📺 화면 공유 코치 (v5): MediaProjection으로 폰 화면을 보며 코칭. */
@@ -86,6 +88,7 @@ internal data class PocketMode(
         get() = when {
             screenShare -> "screen_share"
             interpreter -> "interpreter"
+            listen -> "listen"
             personalMemory -> "personal_memory"
             navigation -> "navigation"
             mode != null -> mode.id
@@ -105,7 +108,7 @@ internal data class PocketPinnedItem(
  * 전체 모드 수 표기 — 홈 섹션 부제와 `work/pocket-verify.py`가 같은 문자열을 보도록 한곳에 둡니다.
  * 모드를 더하거나 빼면 이 상수와 POCKET_MODES, pocket-verify.py를 함께 고칩니다.
  */
-internal const val POCKET_MODE_COUNT_LABEL = "17가지 AI 모드"
+internal const val POCKET_MODE_COUNT_LABEL = "18가지 AI 모드"
 
 internal val POCKET_MODES: List<PocketMode> = listOf(
     PocketMode(
@@ -121,6 +124,13 @@ internal val POCKET_MODES: List<PocketMode> = listOf(
         subtitle = "180° 실시간 통역",
         category = PocketCategory.TRAVEL,
         interpreter = true,
+    ),
+    PocketMode(
+        emoji = "🎧",
+        title = "동시통역 듣기",
+        subtitle = "세미나·회의·영화를 이어폰으로",
+        category = PocketCategory.TRAVEL,
+        listen = true,
     ),
     PocketMode(
         emoji = "🍽️",
@@ -271,6 +281,8 @@ internal fun PocketHomeScreen(
     onDeleteCustomMode: (PocketModePins.CustomMode) -> Unit,
     onStartLive: () -> Unit,
     onStartInterpreter: () -> Unit,
+    /** 🎧 v10 동시통역 듣기 카드. */
+    onStartListen: () -> Unit,
     onMode: (AssistantMode?) -> Unit,
     onScreenShare: () -> Unit,
     onAutoRouter: () -> Unit,
@@ -421,6 +433,7 @@ internal fun PocketHomeScreen(
                             onClick = {
                                 when {
                                     mode.interpreter -> onStartInterpreter()
+                                    mode.listen -> onStartListen()
                                     mode.screenShare -> onScreenShare()
                                     mode.personalMemory -> onPersonalMemory()
                                     mode.navigation -> onNavigation()

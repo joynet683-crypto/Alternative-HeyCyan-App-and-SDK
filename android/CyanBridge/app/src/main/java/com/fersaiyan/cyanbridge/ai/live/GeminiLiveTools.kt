@@ -104,6 +104,11 @@ internal object GeminiLiveTools {
     const val STOP_INTERPRETER = "stop_interpreter_mode"
     const val INTERPRETER_LANGUAGE_ARG = "target_language"
 
+    /** 🎧 v10 동시통역 듣기: 세미나·회의·영화의 외국어를 이어폰으로 듣는 일방향 동시통역([ListenMode]). */
+    const val START_LISTEN = "start_simultaneous_listen"
+    const val STOP_LISTEN = "stop_simultaneous_listen"
+    const val LISTEN_LANGUAGE_ARG = "target_language"
+
     /** 🧭 길안내: a map app for the route, plus live GPS·compass turns ([NavigationHelper], [NavigationMode]). */
     const val NAVIGATE_TO_PLACE = "navigate_to_place"
     const val GET_CURRENT_LOCATION = "get_current_location"
@@ -141,7 +146,7 @@ internal object GeminiLiveTools {
     val PERSONAL_MEMORY_TOOLS: List<String> = listOf(SEARCH_MY_NOTES)
 
     /** The interpreter mode's tools; every Live session declares them, secretary mode or not. */
-    val INTERPRETER_TOOLS: List<String> = listOf(START_INTERPRETER, STOP_INTERPRETER)
+    val INTERPRETER_TOOLS: List<String> = listOf(START_INTERPRETER, STOP_INTERPRETER, START_LISTEN, STOP_LISTEN)
 
     /** 🧭 길안내's tools; every Live session declares them, so asking for directions always works. */
     val NAVIGATION_TOOLS: List<String> = listOf(NAVIGATE_TO_PLACE, GET_CURRENT_LOCATION, STOP_NAVIGATION)
@@ -768,6 +773,54 @@ internal object GeminiLiveTools {
                     "description",
                     "Leave the face-to-face interpreter mode and go back to the normal assistant. Call it only when the user " +
                         "says 통역 그만, 통역 끝, 통역 종료, or clearly asks to stop interpreting.",
+                ),
+        )
+        if (START_LISTEN in names) functions.put(
+            JSONObject()
+                .put("name", START_LISTEN)
+                .put(
+                    "description",
+                    "Enter 🎧 동시통역 듣기 — one-way simultaneous interpreting for an English (or other foreign-language) " +
+                        "seminar, meeting, lecture or film the user is listening to: the phone microphone hears the speaker, " +
+                        "and the Korean translation is played only through the user's earphone (never the phone speaker) " +
+                        "while the original and the translation scroll as subtitles. Translate only: no commentary, no " +
+                        "summary, no answering, and silence when nothing foreign is heard. Call it when the user says " +
+                        "동시통역, 동시통역으로 들어줘, 영어 세미나/회의/강의/영화 통역, 이어폰으로 통역해 줘, " +
+                        "or asks to hear a talk or a film interpreted in Korean.",
+                )
+                .put(
+                    "parameters",
+                    JSONObject()
+                        .put("type", "OBJECT")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                LISTEN_LANGUAGE_ARG,
+                                JSONObject()
+                                    .put("type", "STRING")
+                                    .put(
+                                        "description",
+                                        "The language being listened to: ENGLISH (영어), JAPANESE (일본어), CHINESE (중국어), " +
+                                            "SPANISH (스페인어), VIETNAMESE (베트남어), THAI (태국어). Use the stored choice when the user names no language.",
+                                    )
+                                    .put(
+                                        "enum",
+                                        JSONArray()
+                                            .put("ENGLISH").put("JAPANESE").put("CHINESE")
+                                            .put("SPANISH").put("VIETNAMESE").put("THAI"),
+                                    ),
+                            ),
+                        )
+                        .put("required", JSONArray().put(LISTEN_LANGUAGE_ARG)),
+                ),
+        )
+        if (STOP_LISTEN in names) functions.put(
+            JSONObject()
+                .put("name", STOP_LISTEN)
+                .put(
+                    "description",
+                    "Leave 🎧 동시통역 듣기 and go back to the normal assistant. Call it only when the user says " +
+                        "동시통역 그만, 동시통역 끝, 듣기 종료, or clearly asks to stop the simultaneous interpreting.",
                 ),
         )
         if (SET_ASSISTANT_MODE in names) functions.put(

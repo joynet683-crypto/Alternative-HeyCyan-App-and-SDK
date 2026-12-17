@@ -42,7 +42,7 @@ import org.json.JSONObject
  * Other Pro models / local / tasker keep their existing AiQuestionForegroundService
  * 2 min path. Only Live uses this service.
  */
-class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, NavigationBridge {
+class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, ListenBridge, NavigationBridge {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var wakeLock: PowerManager.WakeLock
     private var client: GeminiLiveClient? = null
@@ -57,6 +57,15 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         override fun sendInterpreterExitInstruction() {
             client?.sendTextTurn(InterpreterPrompt.exitInstruction())
         }
+    }
+
+    /** 🎧 v10 동시통역 듣기: the same path for the one-way listening interpreter. */
+    override fun sendListenInstruction(language: InterpreterLanguage) {
+        client?.sendTextTurn(ListenPrompt.instruction(language))
+    }
+
+    override fun sendListenExitInstruction() {
+        client?.sendTextTurn(ListenPrompt.exitInstruction())
     }
 
     /** 🧭 길안내 from the glasses button: the service has no screen, so the permission is asked once by the app. */
@@ -115,6 +124,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         assistantTools = AssistantToolRunner(
             this,
             interpreter = interpreterBridge,
+            listen = this,
             navigation = this,
             onModeSwitched = { mode -> client?.sendTextTurn(AssistantModeSwitch.instruction(mode)) },
         )
@@ -229,6 +239,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         announcementTts = null
         // 서비스가 통지 없이 사라져도 남은 통역 상태가 다음 Live 화면을 덮지 않게 한다.
         if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
+        if (ListenMode.isActive()) ListenMode.deactivate(this)
         if (wakeLock.isHeld) wakeLock.release()
         serviceScope.cancel()
         super.onDestroy()
@@ -351,6 +362,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
         // 🌐 통역 모드도 이 세션에 속한다: 서비스가 끝나면 화면의 통역 오버레이도 함께 닫는다.
         if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
+        // 🎧 동시통역 듣기도 같은 세션 소속이다.
+        if (ListenMode.isActive()) ListenMode.deactivate(this)
         client?.stop()
         startedAtMs = 0L
         isListening = false
@@ -481,6 +494,7 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
     override fun onModelTurnComplete() {
         serviceScope.launch(Dispatchers.Main) {
             InterpreterMode.onTurnComplete()
+            ListenMode.onTurnComplete()
             if (!runPendingEndAction("goodbye spoken")) scheduleResponseIdleTimeout()
         }
     }
@@ -570,6 +584,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         }
         // 🌐 마주보기 통역: the phone screen's two panes are fed from here as well.
         InterpreterMode.onTranscript(input, text)
+        // 🎧 동시통역 듣기: 원문(입력)·한국어 통역(출력)을 자막 패널에 쌓는다.
+        ListenMode.onTranscript(input, text)
         if (text.isNotBlank()) {
             Log.d(TAG, "${if (input) "User" else "Gemini"} transcription chars=${text.length}")
             // Debug builds only: the words, to check answers against the photos during tests.
@@ -584,9 +600,13 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Naviga
         if (InterpreterMode.isActive()) {
             client?.sendTextTurn(InterpreterPrompt.instruction(InterpreterMode.language(this)))
         }
+        // 🎧 동시통역 듣기로 시작한 세션도 같은 방식으로 첫 턴에 지시를 넣는다.
+        if (ListenMode.isActive()) {
+            client?.sendTextTurn(ListenPrompt.instruction(ListenMode.language(this)))
+        }
         // 🍳 오늘의 추천 레시피: once a day, before anything else is said — unless this session was
         // started with a question of the user's own.
-        if (turns.isEmpty() && !InterpreterMode.isActive() && RecipeGuide.shouldAnnounceToday(this)) {
+        if (turns.isEmpty() && !InterpreterMode.isActive() && !ListenMode.isActive() && RecipeGuide.shouldAnnounceToday(this)) {
             RecipeGuide.markAnnouncedToday(this)
             client?.sendTextTurn(RecipeGuide.dailyPrompt(this))
         }

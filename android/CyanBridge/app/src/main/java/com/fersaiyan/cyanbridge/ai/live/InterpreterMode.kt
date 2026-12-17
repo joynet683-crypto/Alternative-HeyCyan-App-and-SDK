@@ -439,6 +439,8 @@ object InterpreterMode {
     fun activate(context: Context) = activate(context, language(context))
 
     fun activate(context: Context, language: InterpreterLanguage) {
+        // 🎧 v10: 마주보기 통역과 동시통역 듣기는 같은 Live 세션에서 함께 켜지지 않는다.
+        if (ListenMode.isActive()) ListenMode.deactivate(context)
         // 언어 칩을 바꾸면 이 함수가 다시 불립니다: 그때는 녹음을 끊지 않고 언어만 갱신합니다.
         val wasActive = active
         setLanguage(context, language)

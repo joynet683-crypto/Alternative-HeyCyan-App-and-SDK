@@ -152,6 +152,7 @@ class PocketHomeActivity : ComponentActivity() {
                     onDeleteCustomMode = { mode -> deleteCustomMode(mode) },
                     onStartLive = { openLive() },
                     onStartInterpreter = { openLive(interpreter = true) },
+                    onStartListen = { openLive(listen = true) },
                     onMode = { mode -> openLive(mode = mode) },
                     onScreenShare = { openLive(screenShare = true) },
                     onAutoRouter = { openLive(autoRouter = true) },
@@ -245,6 +246,7 @@ class PocketHomeActivity : ComponentActivity() {
     private fun openLive(
         mode: AssistantMode? = null,
         interpreter: Boolean = false,
+        listen: Boolean = false,
         personalMemory: Boolean = false,
         screenShare: Boolean = false,
         autoRouter: Boolean = false,
@@ -262,6 +264,7 @@ class PocketHomeActivity : ComponentActivity() {
             putExtra(GeminiLiveDestination.EXTRA_AUTO_START, true)
             putExtra(MainActivity.EXTRA_POCKET_NO_ROOT, true)
             if (interpreter) putExtra(GeminiLiveDestination.EXTRA_INTERPRETER, true)
+            if (listen) putExtra(GeminiLiveDestination.EXTRA_LISTEN, true)
             if (screenShare) putExtra(GeminiLiveDestination.EXTRA_SCREEN_SHARE, true)
             val prompt = when {
                 autoRouter -> SpecializedModePrompts.autoRouterInstruction()
@@ -304,6 +307,7 @@ class PocketHomeActivity : ComponentActivity() {
         val mode = POCKET_MODES.firstOrNull { it.key == item.key } ?: return
         when {
             mode.interpreter -> openLive(interpreter = true)
+            mode.listen -> openLive(listen = true)
             mode.screenShare -> openLive(screenShare = true)
             mode.personalMemory -> openLive(mode = AssistantMode.DEFAULT, personalMemory = true)
             mode.navigation -> {

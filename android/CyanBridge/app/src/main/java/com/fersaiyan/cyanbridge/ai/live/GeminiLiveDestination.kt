@@ -383,13 +383,19 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         // 통역을 요청해 열지 않았고 안경 Live 서비스도 돌고 있지 않다면, 새로 연 화면에서 지운다.
         // (회전처럼 상태를 복원해 다시 만든 경우에는 진행 중인 통역을 건드리지 않는다.)
         val openedForInterpreter = intent.getBooleanExtra(EXTRA_INTERPRETER, false)
+        val openedForListen = intent.getBooleanExtra(EXTRA_LISTEN, false)
         val liveServiceRunning =
             GeminiLiveForegroundService.sessionRunning || GeminiLiveForegroundService.isRunning(this)
-        if (savedInstanceState == null && !openedForInterpreter && !liveServiceRunning && InterpreterMode.isActive()) {
+        if (savedInstanceState == null && !openedForInterpreter && !openedForListen && !liveServiceRunning && InterpreterMode.isActive()) {
             InterpreterMode.deactivate(this)
+        }
+        // 🎧 v10: 같은 이유로 남은 동시통역 듣기 상태도 지운다(다른 화면을 덮지 않게).
+        if (savedInstanceState == null && !openedForListen && !liveServiceRunning && ListenMode.isActive()) {
+            ListenMode.deactivate(this)
         }
         // 화면이 보이기 전에 저장된 통역 언어·토글을 읽어 칩이 실제 값으로 뜨게 한다.
         InterpreterMode.refreshFromStore(this)
+        ListenMode.refreshFromStore(this)
         val layout = LayoutInflater.from(this).inflate(R.layout.activity_gemini_live, null, false)
         setContentView(layout)
         // 🌐 마주보기 실시간 통역 draws over the Live screen and leaves it untouched when the mode is off.
@@ -459,6 +465,34 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         if (running != null) running.exitInterpreter() else InterpreterMode.deactivate(this@GeminiLiveDestination)
                     },
                 )
+                // 🎧 v10 동시통역 듣기: 세미나·회의·영화의 외국어를 이어폰으로 듣는 정방향 자막 패널.
+                // 모드가 꺼져 있으면 아무것도 그리지 않는다.
+                val listenState by ListenMode.state.collectAsState()
+                ListenOverlay(
+                    state = listenState,
+                    onSelectLanguage = { language ->
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.enterListen(language) else ListenMode.activate(this@GeminiLiveDestination, language)
+                    },
+                    onToggleMuted = { ListenMode.toggleMuted(this@GeminiLiveDestination) },
+                    onToggleSpeakerAllowed = { ListenMode.toggleSpeakerAllowed(this@GeminiLiveDestination) },
+                    onCopyAll = {
+                        val text = ListenMode.fullText(this@GeminiLiveDestination)
+                        val copied = W630NoteShare.copyText(this@GeminiLiveDestination, text)
+                        Toast.makeText(
+                            this@GeminiLiveDestination,
+                            if (copied) "동시통역 자막 전체를 복사했습니다" else "복사할 자막이 없습니다",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    onSave = { ListenMode.saveNow(this@GeminiLiveDestination) },
+                    onExit = {
+                        val running = this@GeminiLiveDestination.session
+                        if (running != null) running.exitListen() else ListenMode.deactivate(this@GeminiLiveDestination)
+                        // 듣기를 끝내면 카메라 카드·화면 소스를 원래 모드로 돌린다.
+                        applyVisionSourceForMode(AssistantSecretary.mode(this@GeminiLiveDestination))
+                    },
+                )
                 // 🍽️ 해외 메뉴판·주문 (v5): 직원에게 보여 줄 현지어 주문 문장을 큰 글씨 카드로 덮어 보여 준다.
                 val orderCard by MenuOrderState.state.collectAsState()
                 orderCard?.let { order ->
@@ -484,6 +518,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         }
         // A face-to-face interpreter keeps the phone awake on the table between two people.
         keepScreenOnWhile(InterpreterMode.state.map { it.active })
+        // 🎧 동시통역 듣기도 세미나·영화가 끝날 때까지 화면을 켜 둔다.
+        keepScreenOnWhile(ListenMode.state.map { it.active })
         val status = findViewById<TextView>(R.id.gemini_live_status)
         statusView = status
         val elapsed = findViewById<TextView>(R.id.gemini_live_elapsed)
@@ -523,6 +559,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         startButton.setOnClickListener { viewModel.requestStart() }
         stopButton.setOnClickListener { viewModel.stop() }
         findViewById<MaterialButton>(R.id.gemini_live_interpreter).setOnClickListener { startInterpreterMode() }
+        // 🎧 v10 동시통역 듣기: 세미나·회의·영화를 이어폰으로 한국어 동시통역으로 듣는다.
+        findViewById<MaterialButton>(R.id.gemini_live_listen).setOnClickListener { startListenMode() }
         findViewById<MaterialButton>(R.id.gemini_live_shorts).setOnClickListener { buildShorts() }
         // 🧭 길안내: 목적지를 적으면 지도 앱 + GPS·카메라 음성 안내가 같이 시작된다.
         findViewById<MaterialButton>(R.id.gemini_live_nav).setOnClickListener { askDestinationAndNavigate() }
@@ -673,7 +711,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 startButton.visibility = if (state.active) View.GONE else View.VISIBLE
                 stopButton.visibility = if (state.active) View.VISIBLE else View.GONE
                 if (state.active && PhoneCameraLive.shouldUse(this@GeminiLiveDestination) &&
-                    !screenShareActive && !isVoiceOnlyMode()
+                    !screenShareActive && !isVoiceOnlyMode() && !ListenMode.isActive()
                 ) {
                     val wasHidden = cameraCard.visibility != View.VISIBLE
                     cameraCard.visibility = View.VISIBLE
@@ -728,6 +766,16 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 ),
             )
         }
+        // 🎧 홈의 동시통역 듣기 카드·위젯에서 열렸으면 그 모드로 시작한다.
+        if (intent.getBooleanExtra(EXTRA_LISTEN, false)) {
+            ListenMode.activate(
+                this,
+                InterpreterLanguage.fromId(
+                    intent.getStringExtra(EXTRA_LISTEN_LANGUAGE),
+                    fallback = ListenMode.language(this),
+                ),
+            )
+        }
         viewModel.setIdleSleepMs(AssistantSecretary.idleSleepMinutes(this) * 60_000L)
         // 📺 화면 공유 코치로 열렸으면: 세션의 눈을 화면으로 잡고, 승인 창을 바로 띄운다.
         val openForScreenShare = intent.getBooleanExtra(EXTRA_SCREEN_SHARE, false)
@@ -747,6 +795,33 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         InterpreterMode.activate(this, language)
         if (sessionActive) {
             liveSession?.enterInterpreter(language)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.onMicrophoneResult(granted = true)
+        } else {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /**
+     * 🎧 v10 동시통역 듣기: the panel opens at once and, when no session is running yet, Live starts
+     * the same way the auto-start screen does (the mode's instruction becomes its first turn).
+     */
+    private fun startListenMode() {
+        val language = ListenMode.language(this)
+        ListenMode.activate(this, language)
+        // 듣기 모드는 카메라를 쓰지 않는다(영화·강단을 비출 필요가 없고, 화면 프레임은 통역을 방해한다).
+        runCatching {
+            if (phoneCameraStarted) {
+                phoneCamera.stop()
+                phoneCameraStarted = false
+            }
+            if (::cameraCard.isInitialized) cameraCard.visibility = View.GONE
+            if (::cameraButtonsRow.isInitialized) cameraButtonsRow.visibility = View.GONE
+        }
+        if (sessionActive) {
+            liveSession?.enterListen(language)
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -847,6 +922,17 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
      */
     private fun applyVisionSourceForMode(mode: AssistantMode) {
         val voiceOnly = mode == AssistantMode.SPEAKING_COACH || mode == AssistantMode.REVIEW_RADIO
+        // 🎧 v10 동시통역 듣기: 화면을 비출 일이 없다(세미나·영화를 들으며 자막만 본다). 카메라를 끈다.
+        if (ListenMode.isActive()) {
+            if (phoneCameraStarted) {
+                phoneCamera.stop()
+                phoneCameraStarted = false
+            }
+            if (::cameraCard.isInitialized && cameraCard.visibility == View.VISIBLE) cameraCard.visibility = View.GONE
+            if (::cameraButtonsRow.isInitialized && cameraButtonsRow.visibility == View.VISIBLE) cameraButtonsRow.visibility = View.GONE
+            session?.stopVisionForVoiceOnly()
+            return
+        }
         if (screenShareActive || ScreenShareCoach.isActive()) {
             if (phoneCameraStarted) {
                 phoneCamera.stop()
@@ -1673,7 +1759,7 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         onForegroundForGuard()
         LiveNavigationControl.host = this
         // Returning to the screen while Live is still running brings the camera back.
-        if (::cameraCard.isInitialized && sessionActive && PhoneCameraLive.shouldUse(this)) {
+        if (::cameraCard.isInitialized && sessionActive && PhoneCameraLive.shouldUse(this) && !ListenMode.isActive()) {
             startPhoneCamera()
         }
     }
@@ -1712,6 +1798,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                 ScreenShareCoach.stop(this)
             }
             if (InterpreterMode.isActive()) InterpreterMode.deactivate(this)
+            // 🎧 v10: 남은 동시통역 듣기 자막도 함께 닫는다.
+            if (ListenMode.isActive()) ListenMode.deactivate(this)
             // 🎓 P18: a closed Live screen ends the study session's ladder (a new session starts at 대기).
             TutorSessionState.reset()
             // 📝 P19: the meeting panel's last summary belongs to this screen.
@@ -1744,6 +1832,10 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
         const val EXTRA_INTERPRETER = "gemini_live_interpreter"
         /** The interpreter's target language id; the stored choice when absent. */
         const val EXTRA_INTERPRETER_LANGUAGE = "gemini_live_interpreter_language"
+        /** 🎧 v10: opens straight into 🎧 동시통역 듣기 (the Pocket home card and the listen button). */
+        const val EXTRA_LISTEN = "gemini_live_listen"
+        /** The listen mode's target language id; the stored choice when absent. */
+        const val EXTRA_LISTEN_LANGUAGE = "gemini_live_listen_language"
         /**
          * v5: opens straight into 📺 화면 공유 코치 — Live starts and the system's screen-share consent
          * dialog appears in the same tap (the Pocket home tile, the home widget, or a voice request).
@@ -1768,7 +1860,7 @@ private class AndroidGeminiLiveSession(
     private val initialImagePath: String?,
     private val initialPrompt: String?,
     tokenProvider: GeminiLiveTokenProvider? = null,
-) : GeminiLiveSession, GeminiLiveClient.Listener, InterpreterBridge, NavigationBridge {
+) : GeminiLiveSession, GeminiLiveClient.Listener, InterpreterBridge, ListenBridge, NavigationBridge {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope: CoroutineScope = MainScope()
@@ -1778,6 +1870,7 @@ private class AndroidGeminiLiveSession(
         AssistantToolRunner(
             this.context,
             interpreter = this,
+            listen = this,
             navigation = this,
             // A mode change by voice reaches the running session the same way the screen's dialog does.
             onModeSwitched = { mode -> if (setupDone) client.sendTextTurn(AssistantModeSwitch.instruction(mode)) },
@@ -1864,7 +1957,7 @@ private class AndroidGeminiLiveSession(
 
     private fun voiceOnlyMode(): Boolean {
         val mode = AssistantSecretary.mode(context)
-        return mode == AssistantMode.SPEAKING_COACH || mode == AssistantMode.REVIEW_RADIO
+        return mode == AssistantMode.SPEAKING_COACH || mode == AssistantMode.REVIEW_RADIO || ListenMode.isActive()
     }
 
     /** 🌐 마주보기 실시간 통역: turns the split screen on and tells the running session at once. */
@@ -1879,6 +1972,26 @@ private class AndroidGeminiLiveSession(
 
     override fun sendInterpreterExitInstruction() {
         if (setupDone) client.sendTextTurn(InterpreterPrompt.exitInstruction())
+    }
+
+    /** 🎧 v10 동시통역 듣기: turns the subtitle panel on and tells the running session at once. */
+    fun enterListen(language: InterpreterLanguage) {
+        ListenMode.activate(context, language)
+        sendListenInstruction(language)
+    }
+
+    override fun sendListenInstruction(language: InterpreterLanguage) {
+        if (setupDone) client.sendTextTurn(ListenPrompt.instruction(language))
+    }
+
+    override fun sendListenExitInstruction() {
+        if (setupDone) client.sendTextTurn(ListenPrompt.exitInstruction())
+    }
+
+    /** Leaves 🎧 동시통역 듣기 and hands the session back to the secretary prompt. */
+    fun exitListen() {
+        ListenMode.deactivate(context)
+        sendListenExitInstruction()
     }
 
     /** Leaves the interpreter and hands the session back to the secretary prompt. */
@@ -1936,6 +2049,8 @@ private class AndroidGeminiLiveSession(
         }
         // The split screen belongs to the session: when it ends the ordinary Live screen returns.
         if (InterpreterMode.isActive()) InterpreterMode.deactivate(context)
+        // 🎧 동시통역 듣기도 세션에 속한다: 세션이 끝나면 자막 패널을 닫는다.
+        if (ListenMode.isActive()) ListenMode.deactivate(context)
         // 🧭 길안내's GPS turns belong to the session too; nothing keeps tracking after it.
         if (NavigationMode.isActive()) NavigationMode.stop(notifySession = false)
         client.stop()
@@ -2012,6 +2127,8 @@ private class AndroidGeminiLiveSession(
     override fun onModelTurnComplete() = onMain {
         // The interpreter keeps the finished exchange above the new empty pane.
         InterpreterMode.onTurnComplete()
+        // 🎧 동시통역 듣기는 끝난 문장을 자막 목록으로 내린다.
+        ListenMode.onTurnComplete()
         if (!endAfterGoodbye("goodbye spoken")) viewModel.onModelTurnComplete()
     }
 
@@ -2059,6 +2176,8 @@ private class AndroidGeminiLiveSession(
         viewModel.onSetupComplete()
         // A session that begins while the interpreter is on: the instruction is its first turn.
         if (InterpreterMode.isActive()) sendInterpreterInstruction(InterpreterMode.language(context))
+        // 🎧 동시통역 듣기로 시작한 세션도 같은 방식으로 첫 턴에 지시를 넣는다.
+        if (ListenMode.isActive()) sendListenInstruction(ListenMode.language(context))
         // A prompt the screen queued before the session was ready (🍳 오늘의 레시피).
         val queued = pendingPrompt?.also { pendingPrompt = null }
         queued?.let { client.sendTextTurn(it) }
@@ -2101,6 +2220,8 @@ private class AndroidGeminiLiveSession(
         // 🌐 마주보기 통역: the two panes are built from these fragments (input = microphone side,
         // output = Gemini's translation). Ignored while the mode is off.
         InterpreterMode.onTranscript(input, text)
+        // 🎧 동시통역 듣기: 원문(입력)과 한국어 통역(출력)을 자막 패널에 쌓는다. 모드가 꺼져 있으면 무시.
+        ListenMode.onTranscript(input, text)
         if (text.isNotBlank()) android.util.Log.d(TAG, "${if (input) "User" else "Gemini"} transcription chars=${text.length}")
     }
 

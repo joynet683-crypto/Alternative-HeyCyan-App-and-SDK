@@ -175,6 +175,16 @@
                     android:layout_weight="1"
                     android:text="🌐 통역" />
 
+                <!-- 🎧 v10 동시통역 듣기: 세미나·회의·영화의 외국어를 이어폰으로 한국어로 듣는다. -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/gemini_live_listen"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="🎧 동시통역" />
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/gemini_live_shorts"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"

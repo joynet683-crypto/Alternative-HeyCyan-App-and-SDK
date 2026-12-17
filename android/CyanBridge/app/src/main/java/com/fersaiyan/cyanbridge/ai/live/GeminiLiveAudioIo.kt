@@ -174,6 +174,9 @@ internal class GeminiLiveAudioIo(
     /** OS 가 스피커 덩어리를 폰 스피커가 아닌 곳으로 보냈을 때 다음 덩어리에서 다시 잡게 하는 표시. */
     @Volatile private var speakerRouteNeedsReassert = false
 
+    /** 🎧 v10 동시통역 듣기의 출력 장치 로그(바뀔 때만). */
+    private var lastListenRouteLogState = ""
+
     /**
      * 🌐 v9: 이어폰(상대 번역) 덩어리가 실제로는 폰 스피커로 잡혔을 때, 다음 이어폰 덩어리에서 트랙을
      * 새로 만들어 경로를 다시 잡게 하는 표시(선호 장치 재적용이 OS 라우팅을 못 바꿨을 때의 복구).
@@ -275,6 +278,12 @@ internal class GeminiLiveAudioIo(
 
     fun inputRoute(): GeminiLiveInput {
         val deviceClass = DeviceProfileStore.selectedClass(appContext)
+        // 🎧 v10 동시통역 듣기: 세미나·회의·영화 소리는 폰을 탁자에 두고 듣는다. 언제나 폰 내장
+        // 마이크로 받는다(이어폰 마이크·안경 마이크로 가면 강단·스피커 소리가 멀어진다).
+        if (ListenMode.isActive()) {
+            Log.i(TAG, "Live input route=PHONE_HEADSET (simultaneous listen: phone microphone)")
+            return GeminiLiveInput.PHONE_HEADSET
+        }
         // Interpreter mode defaults to the phone's own microphone: the phone lies on the table and
         // must hear the person across it, while the glasses mic sits on the user's head.
         if (InterpreterMode.isActive() && InterpreterMode.phoneMicFirstOutput) {
@@ -429,10 +438,13 @@ internal class GeminiLiveAudioIo(
         // 🌐 통역(폰 마이크 우선): 통신 장치가 이어폰을 잡고 있어도 폰 내장 마이크로 탁자 건너편
         // 목소리를 듣도록 입력 장치를 못박는다(선택이 거부되면 플랫폼 기본 입력으로 그대로 동작).
         val interpreterPhoneMic = InterpreterMode.isActive() && InterpreterMode.phoneMicFirstOutput
+        // 🎧 v10 동시통역 듣기: 같은 이유로 폰 내장 마이크를 고정한다(VOICE_RECOGNITION + TYPE_BUILTIN_MIC).
+        val listenPhoneMic = ListenMode.isActive()
+        val phoneMicPinned = interpreterPhoneMic || listenPhoneMic
         // 🌐 통역 v7: 통화 스피커폰 경로를 잡았다 놓았다 해도 폰 내장 마이크에 붙어 있도록
         // VOICE_RECOGNITION 으로 열고 preferredDevice(TYPE_BUILTIN_MIC)를 함께 건다.
         // (VOICE_COMMUNICATION 은 통신 장치·통신 모드에 따라 이어폰 마이크로 끌려갈 수 있다.)
-        val source = if (interpreterPhoneMic) {
+        val source = if (phoneMicPinned) {
             MediaRecorder.AudioSource.VOICE_RECOGNITION
         } else {
             MediaRecorder.AudioSource.VOICE_COMMUNICATION
@@ -442,7 +454,7 @@ internal class GeminiLiveAudioIo(
                 source = source,
                 sampleRateHz = INPUT_SAMPLE_RATE_HZ,
                 bufferBytes = { minBuffer -> maxOf(minBuffer, INPUT_CHUNK_BYTES * 4) },
-                preferredDevice = if (interpreterPhoneMic) builtinMicrophone() else null,
+                preferredDevice = if (phoneMicPinned) builtinMicrophone() else null,
             )
         } catch (error: PcmRecorder.OpenException) {
             captureEnabled.set(false)
@@ -475,7 +487,9 @@ internal class GeminiLiveAudioIo(
                     // 🎙 음성 북마크: "방금 거 저장"에 대비해 지난 30초를 링 버퍼에 돌려 둔다.
                     VoiceBookmarkRing.offer(packet)
                     // 🌐 통역: 폰 스피커로 나가는 내 번역이 폰 마이크에 되들어가지 않게 한다.
-                    onPcm(if (interpreterPhoneMic) speakerEchoGate.filter(packet) else packet)
+                    // 🎧 동시통역 듣기: 폰 스피커는 기본으로 아예 쓰지 않고(스피커 허용일 때만), 그때도
+                    // 되들어간 한국어를 다시 통역하지 않게 같은 게이트를 건다.
+                    onPcm(if (phoneMicPinned) speakerEchoGate.filter(packet) else packet)
                 }
             }
         }
@@ -536,6 +550,12 @@ internal class GeminiLiveAudioIo(
 
     /** Blocking write of 24 kHz PCM16; [onWritten] receives each successful write's byte count. */
     fun play(bytes: ByteArray, onWritten: (Int) -> Unit) {
+        // 🎧 v10 동시통역 듣기: 화자를 기다릴 필요가 없다(일방향). 들어오는 즉시 이어폰으로 내보낸다.
+        // (조용한 통역의 playbackMuted 보다 먼저 본다: 듣기 모드의 음소거는 ListenMode.mutedOutput 이다.)
+        if (ListenMode.isActive()) {
+            playListenChunk(bytes, onWritten)
+            return
+        }
         // 조용한 통역: keep the metering honest without touching the speaker.
         if (playbackMuted) {
             discardPendingInterpreter(InterpreterAudioHold.Reason.STOPPED)
@@ -650,6 +670,56 @@ internal class GeminiLiveAudioIo(
             TAG,
             "Interpreter pending audio discarded reason=$reason chunks=${drained.chunks.size} bytes=${drained.byteCount}",
         )
+    }
+
+    /**
+     * 🎧 v10 동시통역 듣기 덩어리 하나를 이어폰으로만 내보낸다.
+     *
+     * 이 모드의 규칙은 셋입니다: ① 이어폰이 있으면 **언제나 이어폰**(A2DP·유선·USB·BLE, `USAGE_MEDIA`
+     * 트랙이라 통화 경로를 잡지 않음) ② 이어폰이 없으면 **아무것도 재생하지 않고** 자막만(폰 스피커로
+     * 소리가 새지 않게) ③ 사용자가 `🔊 스피커 허용`을 직접 켰을 때만 폰 스피커. 그래서 세미나장·
+     * 영화관에서 폰 스피커로 통역이 흘러나오는 일이 없습니다. `🔇 자막만 보기`는 셋보다 먼저입니다.
+     */
+    private fun playListenChunk(bytes: ByteArray, onWritten: (Int) -> Unit) {
+        val earphone = earphoneOutput()
+        ListenMode.setHeadsetConnected(earphone != null)
+        if (ListenMode.mutedOutput) {
+            onWritten(bytes.size)
+            return
+        }
+        val target = ListenAudioRouting.target(
+            headsetConnected = earphone != null,
+            speakerAllowed = ListenMode.speakerAllowedOutput,
+        )
+        if (target == ListenOutput.SILENT) {
+            // 이어폰도 없고 스피커 허용도 꺼져 있다: 재생하지 않고 미터만 맞춘다(자막은 화면에 그대로).
+            onWritten(bytes.size)
+            return
+        }
+        synchronized(interpreterWriteLock) {
+            val speaker = target == ListenOutput.SPEAKER
+            val track = interpreterTrack(speaker = speaker)
+            if (track == null) {
+                Log.w(TAG, "Listen chunk dropped: no ${if (speaker) "speaker" else "earphone"} track")
+                onWritten(bytes.size)
+                return
+            }
+            writeInterpreter(track, bytes, onWritten, speaker = speaker)
+        }
+        logListenRoute(target)
+    }
+
+    /** 🎧 이 덩어리가 어느 장치로 나갔는지(바뀔 때만) 남긴다 — 실기 점검용. */
+    private fun logListenRoute(target: ListenOutput) {
+        val routed = when (target) {
+            ListenOutput.EARPHONE -> runCatching { earphoneTrack?.routedDevice?.type }.getOrNull()
+            ListenOutput.SPEAKER -> runCatching { speakerTrack?.routedDevice?.type }.getOrNull()
+            ListenOutput.SILENT -> null
+        }
+        val state = "${target.name}:${deviceTypeName(routed)}"
+        if (state == lastListenRouteLogState) return
+        lastListenRouteLogState = state
+        Log.i(TAG, "Listen audio routed=${deviceTypeName(routed)} target=${target.name} mode=${audioManager.mode} speakerphone=${speakerphoneOn()}")
     }
 
     /**
@@ -1181,7 +1251,8 @@ internal class GeminiLiveAudioIo(
      * 다시 통신 라우트로 돌아간다(다른 17개 모드·일반 Live 는 이전과 똑같다).
      */
     private fun configureAudioRoute() {
-        if (InterpreterMode.isActive()) {
+        // 🎧 동시통역 듣기도 통신 라우트(SCO)를 잡지 않는다: 마이크는 폰 내장, 출력은 A2DP 미디어다.
+        if (InterpreterMode.isActive() || ListenMode.isActive()) {
             leaveCommunicationRoute()
             if (!liveAudioRouteConfigured) {
                 liveAudioRouteConfigured = true
