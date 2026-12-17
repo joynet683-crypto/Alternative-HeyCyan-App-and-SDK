@@ -550,7 +550,8 @@ internal class GeminiLiveAudioIo(
         if (!InterpreterMode.isActive()) {
             discardPendingInterpreter(InterpreterAudioHold.Reason.DEACTIVATED)
             return false
-        }        val earphone = earphoneOutput()
+        }
+        val earphone = earphoneOutput()
         InterpreterMode.setHeadsetConnected(earphone != null)
         val waits = InterpreterOutputRouting.waitsForSpeaker(
             route = InterpreterMode.outputRouteOutput,
