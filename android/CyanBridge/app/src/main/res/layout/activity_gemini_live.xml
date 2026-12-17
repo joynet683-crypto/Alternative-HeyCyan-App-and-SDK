@@ -37,7 +37,7 @@
                 android:layout_weight="1"
                 android:text="Gemini Live"
                 android:textColor="@color/text_primary"
-                android:textSize="20sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <!-- 오른쪽 끝 Compose LiveTelemetryBadge(⏱ 00:05 · 🖼 0장)가 겹칠 자리를 비워 둔다. -->
@@ -50,15 +50,14 @@
             android:id="@+id/gemini_live_audio_route"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@color/card_bg"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
+            android:paddingHorizontal="0dp"
+            android:paddingVertical="0dp"
             android:text="🎧 오디오 경로 확인 중"
-            android:textColor="@color/cyan_accent"
-            android:textSize="12sp" />
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
     </LinearLayout>
 
     <!-- ② 스크롤 본문: 미리보기·상태·보조 조작. 가중치(weight)로 남는 높이를 모두 차지하고, 모드 패널·하단 독이
@@ -174,7 +173,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="🌐 실시간 통역" />
+                    android:text="🌐 통역" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/gemini_live_shorts"
@@ -209,7 +208,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="🍳 오늘의 레시피" />
+                    android:text="🍳 레시피" />
             </LinearLayout>
 
             <!-- 📖 대화 모드(기본·점검·침묵·초서·동행자·귓속말·풀이·도슨트·과외·회의·스피킹·복습 라디오). -->
@@ -220,7 +219,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:text="📖 모드 · 기본" />
+                android:text="📖 모드" />
 
             <!-- 📺 화면 공유 코치 (v5): 인강·PDF·차트를 화면째로 보며 이어폰으로 코칭. 누르면 시스템 화면 공유
                  승인 창이 뜨고, mediaProjection 포그라운드 서비스가 화면 프레임을 Gemini Live로 보냅니다.
@@ -232,7 +231,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:text="📺 화면 공유 코치 시작" />
+                android:text="📺 화면 공유" />
 
             <!-- 📚 연속 다중 촬영 → 한 번에 통째 요약 (v5): 2~10장을 모아 한 요청으로 정리한다. -->
             <LinearLayout
@@ -248,7 +247,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="📸 연속 촬영 (0/10)" />
+                    android:text="📸 연속 촬영" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/gemini_live_batch_summary"
@@ -257,7 +256,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="📚 한 번에 요약" />
+                    android:text="📚 요약" />
             </LinearLayout>
 
             <TextView
@@ -302,7 +301,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="🎧 용어/팩트"
+                android:text="🎧 용어"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -310,7 +309,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="📚 문제 풀이 · 2.5초 시선 고정"
+                android:text="📚 풀이"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -318,7 +317,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="🎨 그림 도슨트 · 3초 시선 고정"
+                android:text="🎨 도슨트"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -326,7 +325,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="🎓 과외 · 펜 표시 해설"
+                android:text="🎓 과외"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -334,7 +333,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="📝 회의 요약 · 지금 화면 정리"
+                android:text="📝 회의"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -342,7 +341,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="📌 방금 교정한 표현 저장"
+                android:text="📌 저장"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -350,7 +349,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="🍽️ 주문 카드 · 현지어로 크게"
+                android:text="🍽️ 주문"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -358,7 +357,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="📋 지금 화면 복사 · 표는 마크다운으로"
+                android:text="📋 복사"
                 android:visibility="gone" />
         </LinearLayout>
 
@@ -376,7 +375,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="전·후면 전환" />
+                android:text="🔄 전환" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/gemini_live_camera_shot"
@@ -385,20 +384,20 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="사진 저장" />
+                android:text="📸 저장" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/gemini_live_start"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Start Gemini Live" />
+            android:text="▶ 시작" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/gemini_live_stop"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Stop"
+            android:text="⏹ 중지"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

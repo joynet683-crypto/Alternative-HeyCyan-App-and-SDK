@@ -65,7 +65,7 @@ object ScreenShareCoach {
 
     /** Text of the Live screen's share button for the current state. */
     fun buttonLabel(active: Boolean): String =
-        if (active) "⏹ 화면 공유 중지 · 코칭 종료" else "📺 화면 공유 코치 시작"
+        if (active) "⏹ 화면 공유 중지" else "📺 화면 공유"
 
     /** One line of what the mode does, for the Live screen's status area. */
     const val STATUS: String = "📺 화면 공유 코치: 공유한 화면을 보며 이어폰으로 코칭합니다."
