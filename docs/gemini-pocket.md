@@ -10,7 +10,7 @@
 | --- | --- |
 | applicationId | `com.joynet.geminipocket` (안경 빌드 `com.joynet.w630gemini`와 별도 앱으로 공존 설치) |
 | 앱 이름 | 영문 `Gemini Pocket` · 한국어 `제미나이 포켓` (`values/strings.xml`, `values-ko/strings.xml`) |
-| versionCode / versionName | `10` / `1.0.9` (v10, 2026-12-17) |
+| versionCode / versionName | `12` / `1.0.11` (v12, 2026-12-18) |
 | namespace | `com.fersaiyan.cyanbridge` (그대로 — 클래스 경로·BuildConfig 참조 유지) |
 | 서명 | `ci/w630-debug.p12` 고정 디버그 키 (SHA-256 `acd8de4a…3a6295`) |
 | 런처 | `com.joynet.geminipocket/.ui.WelcomeActivity` → `.ui.pocket.PocketHomeActivity` |
@@ -766,6 +766,66 @@ v10 은 패널에 상태 표시가 없어 "연결 중"과 "아무 일도 없음"
 - **실기 확인 필요(성종님 폰)**: ① 홈 `🎧 동시통역 듣기` 카드 → 배지가 `연결 중…` → `🟢 듣는 중` 으로
   바뀌는지 ② 영어 영상·강연에서 한국어 통역이 **이어폰으로만** 들리는지 ③ 자막이 원문+한국어로 쌓이는지
   ④ 이어폰을 빼면 소리 없이 자막만 나오는지 ⑤ 배지가 `연결 오류`로 뜬다면 그 사유 문구.
+
+## v12 (2026-12-18) — Live 첫 턴의 자동 '오늘의 추천 레시피' 안내 제거
+
+성종님 요청: **"오늘의 추천레시피 첫턴 안내 빼줘요"** — Live 를 시작하면 하루 한 번, 첫 턴에
+`RecipeGuide` 가 오늘의 추천 레시피를 먼저 말했다. 동시통역 듣기처럼 바로 소리를 들어야 하는 모드에서도
+그 턴이 끼어들었다.
+
+### 1) 자동 발송 블록 제거 (두 곳)
+
+| 파일 | 이전 | v12 |
+| --- | --- | --- |
+| `GeminiLiveDestination.onSetupComplete()` | `queued == null && 초기 프롬프트·이미지 없음 && !통역` 이면 `shouldAnnounceToday()` → `markAnnouncedToday()` → `dailyPrompt()` 전송 | 블록 삭제(주석만 남김) |
+| `GeminiLiveForegroundService.onSetupComplete()` | `turns.isEmpty() && !통역 && !듣기` 이면 같은 세 함수 호출 | 블록 삭제(주석만 남김) |
+
+- 이제 어떤 경로로 Live 를 시작해도(홈 ▶ 시작 · 모드 타일 · 동시통역 듣기 · 마주보기 통역 · 질문·
+  사진으로 시작 · 안경 버튼 서비스) 세션이 스스로 레시피를 꺼내지 않는다.
+
+### 2) 설정 화면 — 죽은 스위치를 없앴다
+
+- `🍳 오늘의 추천 레시피 자동 안내` 스위치(`PluginSwitchRow` + `screen.autoRecipe`)를 삭제했다. 자동
+  발송이 없어졌으니 스위치를 켜 두어도 아무 일이 없는 상태가 되기 때문이다.
+- 그 자리에 **"🍳 오늘의 레시피는 아래 버튼을 눌렀을 때만 나옵니다. Live를 시작해도 첫 턴에 자동으로
+  끼어들지 않습니다."** 한 줄을 넣고, 재료 조언 설명과 `🍳 오늘의 레시피 보기` 버튼은 그대로 두었다.
+
+### 3) `RecipeGuide` 정리
+
+- 지운 것: `autoEnabled` · `setAutoEnabled` · `lastAnnouncedDate` · `today` · `shouldAnnounceToday` ·
+  `markAnnouncedToday` · `dailyPrompt` · `describeNow`(자동 안내를 설명하던 문구).
+- 남긴 것: `quickPrompt()`(버튼·음성 실행) · `timeSlot()` · `season()` · `SHOPPING_RULES` ·
+  `NAVIGATION_RULES`. `AssistantPrefs` 의 옛 키(`autoRecipe`·`lastAutoRecipeDate`)는 건드리지 않았다
+  (읽는 곳이 없어져 무해, 저장값만 남는다).
+
+### 4) 그대로 유지한 것
+
+- 🍳 오늘의 레시피 **수동** 실행 — 설정의 `🍳 오늘의 레시피 보기` 버튼(`startRecipeGuide()` →
+  `EXTRA_INITIAL_PROMPT`)과 Live 화면의 레시피 버튼(`RecipeGuide.quickPrompt()`).
+- 요리 안내 규칙(`SHOPPING_RULES`)은 AI 비서관 지시문에 그대로 붙어, 재료를 비추고 "뭐 해 먹지"라고
+  물으면 계속 추천한다.
+- 민감 권한 0건·고정 서명키·v5~v11 기능 전부.
+
+### v12 빌드 기록
+
+- run [50156291212](https://github.com/joynet683-crypto/Alternative-HeyCyan-App-and-SDK/actions/runs/50156291212)
+  **success** (2026-12-17T20:59:29Z 시작 → 21:08:51Z, build 9분 14초), 코드 `061f83f5`,
+  versionCode **12**, versionName **1.0.11**.
+- APK `downloads/gemini-pocket/app-debug-v12.apk`, **153,215,188 bytes (146.1 MB)**,
+  SHA256 `c7fee296de2e7f9a9fd591d1ff58fc9a0e33617ce4dd50a691e00ad2039e0569`.
+  (크기는 v11 과 우연히 같은 바이트 수, 내용은 다름 — SHA 다름 + 자동 안내 문자열 부재로 확인.)
+- `python3 work/pocket-verify.py downloads/gemini-pocket/app-debug-v12.apk` **PASS** (기대값 12 / 1.0.11):
+  패키지 `com.joynet.geminipocket`, 런처 1개, 서명 `acd8de4a…3a6295` **MATCH**,
+  `MODIFY_AUDIO_SETTINGS` **OK**, 권한 32개(**민감 권한 0건**), 네이티브 31개 24.7MB(llama·vlc 0),
+  백업 제외 7/14·시크릿 prefs 4/4, v5 매니페스트 5/5·위젯 2/2·Live 레이아웃 7/7 유지,
+  **자동 안내 잔재 부재 OK**(`오늘의 추천 레시피 자동 안내`·`Live를 시작할 때 하루 한 번`·
+  `shouldAnnounceToday`·`markAnnouncedToday`·`dailyPrompt`), **수동 경로 존재 OK**(`RecipeGuide`·
+  `오늘의 레시피 보기`·`오늘의 레시피는 아래 버튼을 눌렀을 때만 나옵니다`·`오늘의 레시피] 오늘(`·
+  `[쇼핑·요리 모드]`).
+- 아티팩트 `cyanbridge-w630-debug-apk` 만료 **2026-12-31T21:08:41Z**.
+- **실기 확인 필요(성종님 폰)**: ① 동시통역 듣기를 켜면 첫 소리가 레시피가 아니라 통역인지 ② 마주보기
+  통역·일반 Live 첫 턴에 레시피가 없고 인사·질문만 있는지 ③ 설정 `🍳 요리 안내`에 스위치가 없고 버튼을
+  누르면 레시피가 나오는지.
 
 ## 빌드
 
