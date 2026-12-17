@@ -116,6 +116,24 @@ class GeminiLiveProtocolTest {
     }
 
     @Test
+    fun `a listen session keeps the verified activity handling`() {
+        // 🎧 v11: v10 은 듣기 모드에 `NO_INTERRUPTION` 을 보냈고, 그 값에서 Live 가 setup 을 받아 주지 않아
+        // 음성·자막이 전혀 나오지 않았다(성종님 실기 제보). 듣기 모드도 마주보기 통역과 같은 검증된 값이어야 한다.
+        val realtimeInput = JSONObject(
+            GeminiLiveProtocol.buildSetup(
+                config(),
+                null,
+                "en",
+                "",
+                "Session.",
+                listenInstruction = "[시스템 지시 · 동시통역] 한국어로만 통역하십시오.",
+            ) { "" }.json,
+        ).getJSONObject("setup").getJSONObject("realtimeInputConfig")
+        assertEquals("START_OF_ACTIVITY_INTERRUPTS", realtimeInput.getString("activityHandling"))
+        assertEquals("TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO", realtimeInput.getString("turnCoverage"))
+    }
+
+    @Test
     fun `server provided setup is flagged`() {
         val setup = GeminiLiveProtocol.buildSetup(config(setupJson = "{}"), "h", "en", "", "") { "" }
         assertEquals(true, setup.serverProvided)

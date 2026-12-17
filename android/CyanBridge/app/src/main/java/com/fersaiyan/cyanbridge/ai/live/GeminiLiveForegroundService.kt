@@ -439,6 +439,8 @@ class GeminiLiveForegroundService : Service(), GeminiLiveClient.Listener, Listen
 
     override fun onStateChanged(state: GeminiLiveState, detail: String) {
         serviceScope.launch(Dispatchers.Main) {
+            // 🎧 v11: 화면의 듣기 배지가 이 세션의 연결 단계를 그대로 보여 준다.
+            ListenMode.onLiveState(state, detail)
             currentDetail = detail.ifBlank { state.name.lowercase().replaceFirstChar(Char::uppercase) }
             val listening = state == GeminiLiveState.LISTENING
             isListening = listening

@@ -492,6 +492,8 @@ class GeminiLiveDestination : NavScreen(), NavigationBridge {
                         // 듣기를 끝내면 카메라 카드·화면 소스를 원래 모드로 돌린다.
                         applyVisionSourceForMode(AssistantSecretary.mode(this@GeminiLiveDestination))
                     },
+                    // 🎧 v11: 세션이 없거나 끝났는데 패널만 열려 있으면, 여기서 바로 다시 시작한다.
+                    onStartSession = { startListenMode() },
                 )
                 // 🍽️ 해외 메뉴판·주문 (v5): 직원에게 보여 줄 현지어 주문 문장을 큰 글씨 카드로 덮어 보여 준다.
                 val orderCard by MenuOrderState.state.collectAsState()
@@ -2113,6 +2115,8 @@ private class AndroidGeminiLiveSession(
     }
 
     override fun onStateChanged(state: GeminiLiveState, detail: String) = onMain {
+        // 🎧 v11: 듣기 모드 배지가 연결 단계를 그대로 보여 준다(연결 중 / 듣는 중 / 오류 사유).
+        ListenMode.onLiveState(state, detail)
         // ⏱🖼 텔레메트리: the pill is alive from the first listening event to the stop.
         when (state) {
             GeminiLiveState.LISTENING -> LiveSessionTelemetry.start()

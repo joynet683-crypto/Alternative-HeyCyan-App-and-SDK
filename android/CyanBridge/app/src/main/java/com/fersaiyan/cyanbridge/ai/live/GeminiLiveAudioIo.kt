@@ -433,7 +433,15 @@ internal class GeminiLiveAudioIo(
     @Synchronized
     fun startPhoneInput(keepRunning: () -> Boolean, onPcm: (ByteArray) -> Unit, onError: (String) -> Unit = onCaptureError) {
         configureAudioRoute()
-        startPlayback(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        // 🎧 v11 동시통역 듣기: 통신(VOICE_COMMUNICATION) 재생 트랙을 함께 열지 않는다. 듣기 모드의
+        // 소리는 오직 이어폰 트랙(USAGE_MEDIA, [playListenChunk])으로만 나간다. 통신 사용량 트랙을
+        // 같이 열면 OS 가 통화 오디오 경로를 잡아 A2DP 이어폰 라우팅과 폰 내장 마이크 경로를 흔들어,
+        // 소리·자막이 함께 멈추는 원인이 된다.
+        if (!ListenMode.isActive()) {
+            startPlayback(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        } else {
+            Log.i(TAG, "Live listen input: no communication playback track (earphone media track only)")
+        }
         val owner = session
         // 🌐 통역(폰 마이크 우선): 통신 장치가 이어폰을 잡고 있어도 폰 내장 마이크로 탁자 건너편
         // 목소리를 듣도록 입력 장치를 못박는다(선택이 거부되면 플랫폼 기본 입력으로 그대로 동작).
@@ -681,6 +689,8 @@ internal class GeminiLiveAudioIo(
      * 영화관에서 폰 스피커로 통역이 흘러나오는 일이 없습니다. `🔇 자막만 보기`는 셋보다 먼저입니다.
      */
     private fun playListenChunk(bytes: ByteArray, onWritten: (Int) -> Unit) {
+        // 🎧 v11: 모델이 번역을 보내고 있는지 화면 배지에 보이게 한다(수신 덩어리 수).
+        ListenMode.onAudioChunk(bytes.size)
         val earphone = earphoneOutput()
         ListenMode.setHeadsetConnected(earphone != null)
         if (ListenMode.mutedOutput) {

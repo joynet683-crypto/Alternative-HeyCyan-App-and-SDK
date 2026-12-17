@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +58,8 @@ fun ListenOverlay(
     onCopyAll: () -> Unit,
     onSave: () -> Unit,
     onExit: () -> Unit,
+    /** 🎧 v11: 세션이 아직 없을 때(IDLE) 패널에서 바로 Live 를 시작한다. */
+    onStartSession: () -> Unit = {},
 ) {
     if (!state.active) return
 
@@ -69,6 +72,33 @@ fun ListenOverlay(
     }
     val silent = !state.headsetConnected && !state.speakerAllowed
     val sourceLabel = "${state.language.nativeName} · ${state.language.label}"
+    // 🎧 v11: 지금 연결이 된 건지, 대기 중인지, 왜 안 되는지 — 머리말 작은 배지 하나로 바로 보이게 한다.
+    var badgeText = "세션 대기"
+    var badgeColor = ListenColors.BadgeIdle
+    when (state.phase) {
+        ListenSessionPhase.LISTENING -> {
+            badgeText = "🟢 듣는 중"
+            badgeColor = ListenColors.BadgeOn
+        }
+        ListenSessionPhase.CONNECTING -> {
+            badgeText = "연결 중…"
+            badgeColor = ListenColors.BadgeBusy
+        }
+        ListenSessionPhase.ERROR -> {
+            badgeText = "연결 오류"
+            badgeColor = ListenColors.BadgeError
+        }
+        ListenSessionPhase.IDLE -> Unit
+    }
+    val badgeHint = when {
+        state.phase == ListenSessionPhase.ERROR ->
+            "연결 실패: ${state.phaseDetail.ifBlank { "Gemini Live 에 연결하지 못했습니다 · 다시 시작을 눌러 주세요" }}"
+        state.phase == ListenSessionPhase.IDLE -> "세션이 아직 시작되지 않았습니다 · 다시 시작을 눌러 주세요"
+        state.phase == ListenSessionPhase.CONNECTING -> "Gemini Live 에 연결하는 중입니다 · 잠시만 기다려 주세요"
+        !state.heardSpeech && !state.modelSpoke -> "첫 말을 기다리는 중입니다 · 소리가 들리면 첫 문장이 나옵니다"
+        state.heardSpeech && !state.modelSpoke -> "말소리는 들리는데 통역이 아직 없습니다 · 조금만 기다려 주세요"
+        else -> ""
+    }
 
     Column(
         modifier = Modifier
@@ -112,6 +142,45 @@ fun ListenOverlay(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             )
+        }
+
+        // ── 🎧 v11 연결 상태 배지: 연결 중 / 듣는 중 / 오류(사유) ─────────────
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ListenColors.Header)
+                .padding(start = 16.dp, end = 16.dp, bottom = if (badgeHint.isBlank()) 8.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(badgeColor, RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(badgeText, color = ListenColors.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            if (badgeHint.isNotBlank()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    badgeHint,
+                    modifier = Modifier.weight(1f),
+                    color = ListenColors.Muted,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (state.phase == ListenSessionPhase.IDLE || state.phase == ListenSessionPhase.ERROR) {
+                Spacer(Modifier.width(6.dp))
+                Button(
+                    onClick = onStartSession,
+                    colors = ButtonDefaults.buttonColors(containerColor = ListenColors.Accent),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text("다시 시작", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ListenColors.Background)
+                }
+            }
         }
 
         // ── 이어폰이 없을 때: 폰 스피커로 소리가 나가지 않게 자막만 (배너) ─────────
@@ -300,4 +369,9 @@ private object ListenColors {
     val ChipOff = Color(0xFF18202A)
     val ChipWarn = Color(0xFF5A3A16)
     val Exit = Color(0xFF7A2530)
+    /** 🎧 v11 연결 상태 배지 — 듣는 중(짬은 청록) · 연결 중(노랑) · 오류(붉은색) · 대기(회색). */
+    val BadgeOn = Color(0xFF1B4D3A)
+    val BadgeBusy = Color(0xFF4A3A12)
+    val BadgeError = Color(0xFF5A1E24)
+    val BadgeIdle = Color(0xFF243040)
 }

@@ -134,13 +134,11 @@ internal object GeminiLiveProtocol {
                 .put("silenceDurationMs", 500)
             val realtimeInputConfig = JSONObject()
                 .put("automaticActivityDetection", automaticActivityDetection)
-                // 🎧 v10 동시통역 듣기: 남의 강연·영화 소리가 계속 들어오는 일방향이라, 새 말이 들릴 때마다
-                // 모델의 번역을 끊으면 문장이 조각난다. 이 모드에서만 끊지 않도록(NO_INTERRUPTION) 두어
-                // 지금 문장을 끝까지 읽고 다음 문장을 받는다. 마주보기 통역·일반 Live 는 예전 그대로다.
-                .put(
-                    "activityHandling",
-                    if (listenInstruction.isNotBlank()) "NO_INTERRUPTION" else "START_OF_ACTIVITY_INTERRUPTS",
-                )
+                // 🎧 v11 (2026-12-18): v10 은 듣기 모드에만 `NO_INTERRUPTION` 을 보냈는데, 그 값이면 현재
+                // Live 모델·엔드포인트가 setup 을 받아 주지 않아 음성도 자막도 전혀 나오지 않았다(성종님
+                // 제보: "동시통역듣기 전혀 안됨" — 화면은 열리고 마주보기 통역은 정상). 마주보기 통역으로
+                // 이미 검증된 값 하나만 쓴다. "번역을 끊지 않는다"는 동작은 프롬프트([ListenPrompt])가 맡는다.
+                .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
                 .put("turnCoverage", "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO")
             // Build systemInstruction to match token's bidiGenerateContentSetup (see lib/gemini-live.ts buildLiveSystemInstruction)
             // The token's setup is built server-side with the same language/imagePrompt/systemPrompt, and the Live setup we send

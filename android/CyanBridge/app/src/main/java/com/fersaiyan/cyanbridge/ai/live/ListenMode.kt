@@ -23,6 +23,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
+ * 🎧 v11: 지금 Live 세션이 어느 단계인지. 화면 위쪽 작은 배지 하나로 "연결 중인지, 듣고 있는지,
+ * 왜 안 되는지"가 바로 보이게 한다(v10 은 아무 표시가 없어 "전혀 안됨"과 "대기 중"을 구별할 수 없었다).
+ */
+enum class ListenSessionPhase {
+    /** 세션이 아직 없다(카드를 눌렀지만 마이크 권한·시작 전). */
+    IDLE,
+
+    /** 토큰 요청·WebSocket 연결·재연결 중. */
+    CONNECTING,
+
+    /** setupComplete 이후 — 마이크가 Gemini 로 가고 있다. */
+    LISTENING,
+
+    /** 세션이 오류로 끝났다(배지에 사유). */
+    ERROR,
+}
+
+/**
  * 🎧 동시통역 듣기 (v10, 2026-12-17) — 성종님 요청: "영어 세미나, 영어회의, 영어 영화등 외국어를
  * 동시통역으로 이어폰으로 들을수 있게 해줬으면 좋겠어요".
  *
@@ -38,6 +56,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * - **자막**: 정방향 패널 — 위에는 지금 원문(외국어)+한국어, 아래에는 지난 문장이 시간순으로 쌓입니다.
  *
  * 상태는 프로세스 공용 객체라 화면과 안경 버튼 서비스가 같은 것을 봅니다.
+ *
+ * 🎧 v11 (2026-12-18): 머리말의 연결 상태 배지([ListenSessionPhase])와 "다시 시작" 단추를 위해
+ * 세션 단계·수신 여부를 상태에 함께 담습니다.
  */
 data class ListenUiState(
     val active: Boolean = false,
@@ -58,6 +79,14 @@ data class ListenUiState(
     val notice: String = "",
     /** 💾 보관함 저장으로 남긴 파일 수(화면 칩에 표시). */
     val savedFiles: Int = 0,
+    /** 🎧 v11: Live 세션 연결 단계(머리말 작은 배지). */
+    val phase: ListenSessionPhase = ListenSessionPhase.IDLE,
+    /** 배지에 함께 보이는 세션 상세(오류 사유·재연결 안내). */
+    val phaseDetail: String = "",
+    /** v11: 이번 세션에서 모델의 통역 오디오가 도착했는지(아직이면 모델이 말하지 않은 것). */
+    val modelSpoke: Boolean = false,
+    /** v11: 이번 세션에서 마이크가 받아 적힌 원문이 있었는지(없으면 마이크 소리가 안 닿는 것). */
+    val heardSpeech: Boolean = false,
 )
 
 /** 한 문장: 들린 외국어 원문과 그 한국어 통역. */
@@ -178,17 +207,19 @@ object ListenAudioRouting {
  */
 object ListenPrompt {
     fun instruction(language: InterpreterLanguage): String =
-        "[시스템 지시 · 🎧 동시통역 듣기 모드 시작] 지금부터 당신은 ${language.label}(${language.nativeName}) " +
-            "세미나·회의·영화를 위한 실시간 동시통역기입니다. " +
-            "들리는 ${language.label}를 즉시 자연스러운 한국어로만 구어체 동시통역해 소리로 읽어 주십시오.\n" +
-            "1. 질문에 대답하거나, 요약하거나, 인사·감탄·해설을 절대 붙이지 마십시오. 오직 들린 말의 한국어 번역만 바로 말하십시오.\n" +
-            "2. 한국어나 박수·배경음만 들릴 때는 아무 말도 하지 말고 조용히 기다리십시오.\n" +
-            "3. 생략하거나 줄이지 말고, 들은 말을 처음부터 끝까지 자연스럽고 정확하게 옮기십시오. " +
-            "말이 끊기는 즉시 번역을 시작해 지연을 최소로 하십시오.\n" +
-            "4. 숫자·이름·금액·시간·고유명사는 그대로 옮기고, 알아듣지 못한 부분은 짐작하지 말고 들은 대로 두십시오.\n" +
-            "5. 이 모드에서는 앞서 정한 '2문장(한국어 40~50자) 이내' 간결 규칙, '자세히' 확장 규칙, " +
-            "메모·쇼츠·점검 모드 규칙을 모두 적용하지 않습니다. 통역문은 문장 수 제한 없이 끝까지 말하십시오.\n" +
-            "6. 사용자가 '동시통역 그만', '통역 끝', '종료'라고 하면 stop_simultaneous_listen 도구를 호출하십시오.\n" +
+        "[시스템 지시 · 🎧 동시통역 듣기 모드 시작] 이 순간부터 당신은 ${language.label}(${language.nativeName}) " +
+            "세미나·회의·영화를 위한 실시간 동시통역기입니다.\n" +
+            "① 지금 들리는 ${language.label} 말소리가 들리면 망설이지 말고 즉시, 한 문장이라도 자연스러운 한국어로만 " +
+            "입으로 통역하십시오. 첫 음절부터 번역입니다.\n" +
+            "② 질문·대답·요약·설명·인사·감탄·해설이나 '궁금한 점이 있으면 물어보세요' 같은 안내를 절대 붙이지 마십시오. " +
+            "오직 들린 말의 번역만 말하십시오.\n" +
+            "③ 들은 말을 줄이거나 요약하지 말고 처음부터 끝까지 그대로 옮기십시오. 이름·숫자·금액·시간·고유명사는 그대로 둡니다.\n" +
+            "④ 알아듣지 못한 부분은 짐작해 채우지 말고 들린 만큼만 옮기십시오.\n" +
+            "⑤ 한국어·박수·배경음·음악만 들릴 때는 아무 말도 하지 말고 조용히 기다리십시오. " +
+            "번역이 끝나면 바로 다음 말을 기다리면 되고, 이 지시나 이전 대화에 대해서는 말하지 마십시오.\n" +
+            "⑥ 이 모드에서는 '2문장(한국어 40~50자) 이내' 간결 규칙·'자세히' 확장 규칙·메모·점검 모드를 모두 " +
+            "적용하지 않습니다. 번역문은 문장 수 제한 없이 끝까지 말합니다.\n" +
+            "⑦ 사용자가 '동시통역 그만', '통역 끝', '종료'라고 하면 stop_simultaneous_listen 도구를 호출하십시오.\n" +
             "이 지시 자체에는 답하지 말고, 다음에 들리는 말부터 통역만 하십시오."
 
     /** Back to the secretary after 동시통역 종료: the brevity rule applies again. */
@@ -276,7 +307,15 @@ object ListenMode {
         turns.reset()
         startedAtMs = System.currentTimeMillis()
         savedLines = 0
-        publish(active = true, notice = "", savedFiles = 0)
+        publish(
+            active = true,
+            notice = "",
+            savedFiles = 0,
+            phase = ListenSessionPhase.IDLE,
+            phaseDetail = "",
+            modelSpoke = false,
+            heardSpeech = false,
+        )
         refreshHeadset(context)
         notifyAudioRoute()
         Log.i(TAG, "동시통역 듣기 시작 language=${language.id} muted=$mutedOutput speaker=$speakerAllowedOutput")
@@ -296,7 +335,17 @@ object ListenMode {
             emptyList()
         }
         turns.reset()
-        publish(active = false, lines = emptyList(), liveForeign = "", liveKorean = "", notice = "")
+        publish(
+            active = false,
+            lines = emptyList(),
+            liveForeign = "",
+            liveKorean = "",
+            notice = "",
+            phase = ListenSessionPhase.IDLE,
+            phaseDetail = "",
+            modelSpoke = false,
+            heardSpeech = false,
+        )
         if (lines.size > savedLines) save(context, lines, autoSaved = true)
         notifyAudioRoute()
         Log.i(TAG, "동시통역 듣기 종료 lines=${lines.size}")
@@ -410,7 +459,41 @@ object ListenMode {
         if (!active || text.isBlank()) return
         if (input) turns.onInputDelta(text) else turns.onOutputDelta(text)
         val snapshot = turns.snapshot()
-        publish(lines = snapshot.lines, liveForeign = snapshot.foreign, liveKorean = snapshot.korean)
+        publish(
+            lines = snapshot.lines,
+            liveForeign = snapshot.foreign,
+            liveKorean = snapshot.korean,
+            heardSpeech = _state.value.heardSpeech || input,
+        )
+    }
+
+    /**
+     * 🎧 v11: Live 세션의 연결 단계를 배지에 그대로 옮긴다(화면·안경 서비스가 같은 함수를 부른다).
+     * "화면은 열렸는데 아무 일도 없다"를 "연결 중 / 듣는 중 / 오류: …"로 구별할 수 있게 한다.
+     */
+    fun onLiveState(state: GeminiLiveState, detail: String) {
+        if (!active) return
+        val phase = when (state) {
+            GeminiLiveState.REQUESTING_TOKEN, GeminiLiveState.CONNECTING, GeminiLiveState.RECONNECTING ->
+                ListenSessionPhase.CONNECTING
+            GeminiLiveState.LISTENING -> ListenSessionPhase.LISTENING
+            GeminiLiveState.ERROR -> ListenSessionPhase.ERROR
+            GeminiLiveState.IDLE, GeminiLiveState.STOPPED -> ListenSessionPhase.IDLE
+        }
+        val detailText = detail.trim().takeIf { it.isNotEmpty() && it.length < 120 }.orEmpty()
+        if (_state.value.phase == phase && _state.value.phaseDetail == detailText) return
+        _state.value = _state.value.copy(phase = phase, phaseDetail = detailText)
+        Log.i(TAG, "동시통역 세션 ${state.name} → ${phase.name} $detailText")
+    }
+
+    /**
+     * 🎧 v11: 모델이 보낸 통역 오디오 한 덩어리가 도착했다. 소리·자막이 모두 멈춘 상황에서
+     * "모델은 말하고 있는데 이어폰 경로가 없다"와 "모델도 말하지 않는다"를 구별하는 표지다.
+     */
+    fun onAudioChunk(bytes: Int) {
+        if (!active || bytes <= 0) return
+        if (_state.value.modelSpoke) return
+        _state.value = _state.value.copy(modelSpoke = true)
     }
 
     /** Gemini finished a translation: the sentence moves into the scrolling list. */
@@ -478,6 +561,10 @@ object ListenMode {
         liveKorean: String = _state.value.liveKorean,
         notice: String = _state.value.notice,
         savedFiles: Int = _state.value.savedFiles,
+        phase: ListenSessionPhase = _state.value.phase,
+        phaseDetail: String = _state.value.phaseDetail,
+        modelSpoke: Boolean = _state.value.modelSpoke,
+        heardSpeech: Boolean = _state.value.heardSpeech,
     ) {
         _state.value = _state.value.copy(
             active = active,
@@ -489,6 +576,10 @@ object ListenMode {
             liveKorean = liveKorean,
             notice = notice,
             savedFiles = savedFiles,
+            phase = phase,
+            phaseDetail = phaseDetail,
+            modelSpoke = modelSpoke,
+            heardSpeech = heardSpeech,
         )
     }
 }

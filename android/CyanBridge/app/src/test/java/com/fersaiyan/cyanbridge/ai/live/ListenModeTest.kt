@@ -93,9 +93,12 @@ class ListenModeTest {
     @Test
     fun `the instruction asks for korean translation only and silence otherwise`() {
         val prompt = ListenPrompt.instruction(InterpreterLanguage.ENGLISH)
-        assertTrue(prompt.contains("한국어"))
-        assertTrue(prompt.contains("질문에 대답하거나"))
+        // v11: "망설이지 말고 즉시" 통역 · 한국어로만 · 해설 금지 · 배경음에는 침묵.
+        assertTrue(prompt.contains("즉시"))
+        assertTrue(prompt.contains("한국어로만"))
+        assertTrue(prompt.contains("질문·대답"))
         assertTrue(prompt.contains("조용히 기다리"))
+        assertTrue(prompt.contains("English"))
         assertTrue(prompt.contains("stop_simultaneous_listen"))
         assertTrue(ListenPrompt.exitInstruction().contains("종료"))
     }
